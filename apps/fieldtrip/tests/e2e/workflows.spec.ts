@@ -79,6 +79,37 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await page.screenshot({ path, fullPage: false })
 })
 
+test("opening hours require evidence and save into a branch without changing the baseline", async ({ page }) => {
+  const cards = page.locator(".activity-card")
+  const inspector = page.getByRole("complementary", { name: "Selected" })
+  let venueIndex = -1
+  for (let index = 0; index < await cards.count(); index += 1) {
+    await activate(page, cards.nth(index).locator(".activity-main"))
+    if (await inspector.getByRole("heading", { name: "Opening hours", exact: true }).count()) { venueIndex = index; break }
+  }
+  expect(venueIndex).toBeGreaterThanOrEqual(0)
+  await activate(page, inspector.getByText("Edit hours and source", { exact: true }))
+  const editor = inspector.locator(".opening-hours-form")
+  await editor.getByLabel("Opens").fill("09:00")
+  await editor.getByLabel("Closes").fill("17:00")
+  await editor.getByLabel("Evidence status").selectOption("verified")
+  await activate(page, editor.getByRole("button", { name: "Save hours" }))
+  await expect(editor.getByRole("alert")).toContainText("Verified hours need")
+  await editor.getByLabel("Official or reference source (HTTPS)").fill("https://example.com/synthetic-opening-hours")
+  await editor.getByLabel("Checked on").fill("2026-11-27")
+  await editor.getByLabel("Valid until").fill("2026-12-01")
+  await activate(page, editor.getByRole("button", { name: "Save hours" }))
+  await expect(inspector.locator(".opening-hours-section .evidence-pill")).toHaveText("verified")
+  await expect(inspector.locator(".opening-hours-section")).toContainText("09:00–17:00")
+  await expect(page.locator(".scenario-select option", { hasText: "Working plan" })).toHaveCount(1)
+  await activate(page, inspector.getByRole("button", { name: "Close" }))
+  await activate(page, page.getByRole("button", { name: "Review changes" }))
+  await expect(page.locator(".diff-row")).toContainText("Opening hours: Unknown → 09:00–17:00 · verified")
+  await page.locator(".scenario-select").selectOption({ label: "Maximum plan" })
+  await activate(page, cards.nth(venueIndex).locator(".activity-main"))
+  await expect(inspector.locator(".opening-hours-section")).toContainText("Unknown")
+})
+
 test("scenario skip keeps the baseline and inserts an unknown reconnection", async ({ page }, testInfo) => {
   await activate(page, page.locator(".date-chip").nth(4))
   await activate(page, page.getByRole("button", { name: "Explore a scenario" }))

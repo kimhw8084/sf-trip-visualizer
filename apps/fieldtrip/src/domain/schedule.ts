@@ -13,6 +13,57 @@ function minutes(value: string | null): number | null {
   return hours * 60 + mins
 }
 
+function openingHoursIssue(activity: Activity, visitDate: string, arrival: string | null, departure: string | null, timingKnown: boolean) {
+  if (activity.transport || !activity.placeId) return null
+  const window = activity.openingWindow
+  if (window?.validUntil && visitDate > window.validUntil) {
+    return {
+      severity: "unknown" as const,
+      code: "opening_hours_stale",
+      message: `${activity.title}: the opening-hours source expires before this visit.`,
+    }
+  }
+  if (!window || window.status !== "verified" || !window.opens || !window.closes) {
+    return {
+      severity: "unknown" as const,
+      code: "opening_hours_unknown",
+      message: `${activity.title}: opening hours are unknown or need a current source.`,
+    }
+  }
+  const arrivalMinutes = minutes(arrival)
+  if (arrivalMinutes === null || !timingKnown) {
+    return {
+      severity: "unknown" as const,
+      code: "opening_check_unknown",
+      message: `${activity.title}: visit timing is too uncertain to check against sourced opening hours.`,
+    }
+  }
+  const opens = minutes(window.opens)!
+  const closes = minutes(window.closes)!
+  const overnight = closes <= opens
+  let adjustedArrival = arrivalMinutes
+  if (overnight && adjustedArrival < closes) adjustedArrival += 1440
+  const closingMinute = overnight && adjustedArrival >= opens ? closes + 1440 : closes
+  const departureMinutes = minutes(departure)
+  const arrivalOutside = adjustedArrival < opens || adjustedArrival >= closingMinute
+  const visitRunsPastClose = departureMinutes !== null && (overnight && departureMinutes < opens ? departureMinutes + 1440 : departureMinutes) > closingMinute
+  if (arrivalOutside || visitRunsPastClose) {
+    return {
+      severity: "blocking" as const,
+      code: "opening_hours_conflict",
+      message: `${activity.title}: planned visit falls outside its sourced opening hours (${window.opens}–${window.closes}).`,
+    }
+  }
+  if (departureMinutes === null) {
+    return {
+      severity: "unknown" as const,
+      code: "opening_check_unknown",
+      message: `${activity.title}: opening is plausible, but visit duration is unknown.`,
+    }
+  }
+  return null
+}
+
 export function nextTravelCheck(day: DayPlan, activity: Activity): "geometry_unknown" | "connection_unknown" | null {
   if (activity.transport?.geometryQuality === "unknown") return "geometry_unknown"
   const routeIssues = calculateDay(day).issues.filter((issue) => issue.activityId === activity.id)
@@ -94,6 +145,8 @@ export function calculateDay(day: DayPlan): DaySchedule {
       issues.push({ id: `end:${activity.id}`, activityId: activity.id, severity: "warning", code: "day_end_target", message: `${activity.title} extends past the day end target.` })
     }
     rows.push({ activity, arrival, departure, dwellMinutes: dwell, travelMinutes: activity.transport ? activity.durationMinutes : knownTravel, timingKnown: arrival !== null && (activity.transport ? activity.durationMinutes !== null : dwell !== null) && (!needsTravel || knownTravel !== null) })
+    const openingIssue = openingHoursIssue(activity, day.date, arrival, departure, rows.at(-1)!.timingKnown)
+    if (openingIssue) issues.push({ id: `opening:${activity.id}`, activityId: activity.id, ...openingIssue })
     cursor = departure
     previous = activity
   }

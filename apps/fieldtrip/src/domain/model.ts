@@ -83,7 +83,7 @@ export interface Activity {
   delayMinutes: number
   fixed: boolean
   fixedReason: string | null
-  openingWindow: { opens: string | null; closes: string | null; status: EvidenceStatus } | null
+  openingWindow: { opens: string | null; closes: string | null; status: EvidenceStatus; validUntil?: string | null } | null
   dependencies: string[]
   evidenceIds?: string[]
   segments?: Segment[]
@@ -161,7 +161,7 @@ export interface DayPlan {
 
 export interface ScenarioEdit {
   id: string
-  action: "skip" | "restore" | "complete" | "move" | "replace" | "delay" | "reorder"
+  action: "skip" | "restore" | "complete" | "move" | "replace" | "delay" | "reorder" | "evidence"
   activityId: string
   before: unknown
   after: unknown

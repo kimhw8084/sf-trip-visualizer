@@ -5,7 +5,7 @@ import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "
 import { calculateDay, connectionTiming, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
-import type { Activity, DayPlan, Scenario, Trip } from "../src/domain/model"
+import type { Activity, DayPlan, Evidence, Scenario, Trip } from "../src/domain/model"
 
 function activity(id: string, values: Partial<Activity> = {}): Activity {
   return {
@@ -61,6 +61,15 @@ describe("legacy SF migration", () => {
     const baseline = store.trips[0].scenarios[0]
     expect(baseline.immutable).toBe(true)
     expect(() => setActivityStatus(baseline, baseline.days[0].activities[0].id, "skipped", "test")).toThrow(/baseline plan cannot be edited/i)
+
+    const unsupportedVerifiedHours = structuredClone(store)
+    const firstActivity = unsupportedVerifiedHours.trips[0].scenarios[0].days.flatMap((item) => item.activities)[0]
+    firstActivity.openingWindow = { opens: "09:00", closes: "17:00", status: "verified" }
+    expect(appStoreSchema.safeParse(unsupportedVerifiedHours).success).toBe(false)
+    const sourceEvidence: Evidence = { id: "opening-source", field: "opening_hours", sourceUrl: "https://example.com/hours", sourceName: "example.com", observedAt: "2026-11-27T12:00:00.000Z", validUntil: null, status: "verified", note: "Synthetic schema fixture." }
+    unsupportedVerifiedHours.trips[0].evidence.push(sourceEvidence)
+    firstActivity.evidenceIds = [sourceEvidence.id]
+    expect(appStoreSchema.safeParse(unsupportedVerifiedHours).success).toBe(true)
   })
 })
 
@@ -141,6 +150,36 @@ describe("scenario re-planning", () => {
     expect(result.rows[1].travelMinutes).toBeNull()
     expect(result.rows[1].timingKnown).toBe(false)
     expect(result.issues.some((issue) => issue.code === "missing_leg" && issue.severity === "blocking")).toBe(true)
+  })
+
+  it("checks sourced opening hours, keeps missing evidence unknown, and handles overnight visits", () => {
+    const unsourced = calculateDay(day([activity("gallery")]))
+    expect(unsourced.issues.find((issue) => issue.code === "opening_hours_unknown" && issue.activityId === "gallery")?.severity).toBe("unknown")
+
+    const verifiedHours = { opens: "09:00", closes: "17:00", status: "verified" as const }
+    const outside = calculateDay(day([activity("early", { targetStart: "08:30", timeStatus: "verified", openingWindow: verifiedHours })]))
+    expect(outside.issues.find((issue) => issue.code === "opening_hours_conflict" && issue.activityId === "early")?.severity).toBe("blocking")
+
+    const inside = calculateDay(day([activity("museum", { targetStart: "10:00", timeStatus: "verified", openingWindow: verifiedHours })]))
+    expect(inside.issues.some((issue) => issue.code === "opening_hours_conflict" && issue.activityId === "museum")).toBe(false)
+
+    const expired = calculateDay(day([activity("seasonal", {
+      targetStart: "10:00", timeStatus: "verified",
+      openingWindow: { ...verifiedHours, validUntil: "2026-12-01" },
+    })]))
+    expect(expired.issues.find((issue) => issue.code === "opening_hours_stale" && issue.activityId === "seasonal")?.severity).toBe("unknown")
+
+    const overnight = calculateDay(day([activity("night-market", {
+      targetStart: "23:30", timeStatus: "verified", durationMinutes: 60,
+      openingWindow: { opens: "22:00", closes: "02:00", status: "verified" },
+    })]))
+    expect(overnight.issues.some((issue) => issue.code === "opening_hours_conflict" && issue.activityId === "night-market")).toBe(false)
+
+    const uncertainRoute = calculateDay(day([
+      activity("first"),
+      activity("late-museum", { targetStart: "10:00", timeStatus: "verified", openingWindow: verifiedHours }),
+    ]))
+    expect(uncertainRoute.issues.find((issue) => issue.code === "opening_check_unknown" && issue.activityId === "late-museum")?.severity).toBe("unknown")
   })
 
   it("gives Today an explicit route-check state for unsourced transport and missing connections", () => {

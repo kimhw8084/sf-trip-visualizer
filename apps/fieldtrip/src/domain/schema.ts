@@ -76,7 +76,7 @@ const activity = z.object({
   delayMinutes: z.number().int().min(0).max(1440),
   fixed: z.boolean(),
   fixedReason: z.string().max(1000).nullable(),
-  openingWindow: z.object({ opens: time, closes: time, status: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]) }).nullable(),
+  openingWindow: z.object({ opens: time, closes: time, status: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]), validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).nullable(),
   dependencies: z.array(z.string().max(160)).max(200),
   evidenceIds: z.array(z.string().max(160)).max(200).optional(),
   segments: z.array(segment).max(100).optional(),
@@ -139,7 +139,7 @@ const scenario = z.object({
   days: z.array(day).max(90),
   edits: z.array(z.object({
     id: z.string().min(1).max(160),
-    action: z.enum(["skip", "restore", "complete", "move", "replace", "delay", "reorder"]),
+    action: z.enum(["skip", "restore", "complete", "move", "replace", "delay", "reorder", "evidence"]),
     activityId: z.string().min(1).max(160),
     before: z.unknown(),
     after: z.unknown(),
@@ -217,6 +217,20 @@ export const appStoreSchema = z.object({
     }
     if (!item.scenarios.some((scenarioItem) => scenarioItem.id === item.activeScenarioId)) {
       ctx.addIssue({ code: "custom", message: "Active scenario does not exist.", path: ["trips", tripIndex, "activeScenarioId"] })
+    }
+    const verifiedOpeningEvidence = new Map(item.evidence.filter((fact) => fact.field === "opening_hours" && fact.status === "verified" && fact.sourceUrl?.toLowerCase().startsWith("https://") && fact.observedAt).map((fact) => [fact.id, fact]))
+    for (const [scenarioIndex, scenarioItem] of item.scenarios.entries()) {
+      for (const [dayIndex, dayItem] of scenarioItem.days.entries()) {
+        for (const [activityIndex, activityItem] of dayItem.activities.entries()) {
+          if (activityItem.openingWindow?.status !== "verified") continue
+          const linked = activityItem.evidenceIds?.some((evidenceId) => verifiedOpeningEvidence.has(evidenceId))
+          if (!linked) ctx.addIssue({
+            code: "custom",
+            message: "Verified opening hours require linked HTTPS evidence and a checked timestamp.",
+            path: ["trips", tripIndex, "scenarios", scenarioIndex, "days", dayIndex, "activities", activityIndex, "evidenceIds"],
+          })
+        }
+      }
     }
   }
 })

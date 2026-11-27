@@ -12,13 +12,14 @@ import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, Scenario, SegmentKind, TransportMode, Trip } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Scenario, SegmentKind, TransportMode, Trip } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
 type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | null
+type OpeningHoursInput = { opens: string; closes: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 
 const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
 
@@ -90,6 +91,20 @@ function statusLabel(activity: Activity, locale: Locale) {
   if (activity.priority === "strong") return label(locale, "strong")
   if (activity.priority === "recovery") return label(locale, "recovery")
   return label(locale, "optional")
+}
+
+function activityChangeSummary(before: Activity, after: Activity, locale: Locale) {
+  const changes: string[] = []
+  if (JSON.stringify(before.openingWindow) !== JSON.stringify(after.openingWindow)) {
+    const summary = (activity: Activity) => activity.openingWindow?.opens && activity.openingWindow.closes
+      ? `${activity.openingWindow.opens}–${activity.openingWindow.closes} · ${activity.openingWindow.status}`
+      : locale === "ko" ? "미확인" : "Unknown"
+    changes.push(`${locale === "ko" ? "운영 시간" : "Opening hours"}: ${summary(before)} → ${summary(after)}`)
+  }
+  if (before.status !== after.status) changes.push(`${before.status} → ${after.status}`)
+  if (before.targetStart !== after.targetStart || before.targetEnd !== after.targetEnd) changes.push(`${before.targetStart ?? "—"}–${before.targetEnd ?? "—"} → ${after.targetStart ?? "—"}–${after.targetEnd ?? "—"}`)
+  if (before.title !== after.title) changes.push(`${before.title} → ${after.title}`)
+  return changes.join(" · ") || (locale === "ko" ? "세부 정보 변경" : "Details updated")
 }
 
 function tileCoordinate(longitude: number, latitude: number, zoom: number): [number, number] {
@@ -236,6 +251,47 @@ export default function App() {
     if (index >= 0) trip.scenarios[index] = working
     commit(next)
     if (reason) announce(reason)
+  }
+
+  const saveOpeningHours = (activityId: string, values: OpeningHoursInput) => {
+    if (!store || !activeTrip) return false
+    const sourceUrl = values.sourceUrl.trim()
+    if (sourceUrl) {
+      try {
+        if (new URL(sourceUrl).protocol !== "https:") return false
+      } catch { return false }
+    }
+    if (values.status === "verified" && (!values.opens || !values.closes || !sourceUrl || !values.checkedOn)) return false
+    if (values.checkedOn && values.validUntil && values.validUntil < values.checkedOn) return false
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (!trip) return false
+    let working = trip.scenarios.find((item) => item.id === trip.activeScenarioId)
+    if (!working) return false
+    if (working.immutable) {
+      working = createScenario(trip, "Working plan")
+      trip.scenarios.push(working)
+      trip.activeScenarioId = working.id
+    }
+    const activity = working.days.flatMap((day) => day.activities).find((item) => item.id === activityId)
+    if (!activity) return false
+    const before = structuredClone(activity.openingWindow)
+    const openingWindow = { opens: values.opens || null, closes: values.closes || null, status: values.status, validUntil: values.validUntil || null }
+    const evidence: Evidence = {
+      id: `opening-hours:${id()}`, field: "opening_hours", sourceUrl: sourceUrl || null,
+      sourceName: sourceUrl ? new URL(sourceUrl).hostname : null,
+      observedAt: values.checkedOn ? `${values.checkedOn}T12:00:00.000Z` : null,
+      validUntil: values.validUntil ? `${values.validUntil}T12:00:00.000Z` : null,
+      status: values.status,
+      note: values.status === "verified" ? "Manually recorded from the cited source; recheck before visiting." : "Opening hours recorded with the selected evidence status.",
+    }
+    activity.openingWindow = openingWindow
+    activity.evidenceIds = [...(activity.evidenceIds ?? []).filter((existingId) => trip.evidence.find((item) => item.id === existingId)?.field !== "opening_hours"), evidence.id]
+    trip.evidence.push(evidence)
+    working.edits.push({ id: id(), action: "evidence", activityId, before, after: openingWindow, at: new Date().toISOString(), reason: "Updated sourced opening hours." })
+    commit(next)
+    announce("Opening hours and source saved to this scenario.")
+    return true
   }
 
   const undo = () => {
@@ -708,7 +764,7 @@ export default function App() {
                 })()}
               </div>}
               {scenario.immutable ? <small>{activeTrip.locale === "ko" ? "기준 일정은 보존됩니다. 시나리오를 만들어 비교하세요." : "The original plan stays untouched. Create a scenario to compare changes."}</small> : <>
-                {diff.changed.slice(0, 4).map(({ baseline, current }) => <div className="diff-row" key={baseline.id}><span>{activityName(baseline, activeTrip.locale)}</span><strong>{baseline.status} → {current.status}</strong></div>)}
+                {diff.changed.slice(0, 4).map(({ baseline, current }) => <div className="diff-row" key={baseline.id}><span>{activityName(baseline, activeTrip.locale)}</span><strong>{activityChangeSummary(baseline, current, activeTrip.locale)}</strong></div>)}
                 {diff.added.map((activity) => <div className="diff-row" key={activity.id}><span>{activityName(activity, activeTrip.locale)}</span><strong>Added</strong></div>)}
                 {diff.removed.map((activity) => <div className="diff-row" key={activity.id}><span>{activityName(activity, activeTrip.locale)}</span><strong>Removed</strong></div>)}
                 {!diff.changed.length && !diff.added.length && !diff.removed.length && <small>{activeTrip.locale === "ko" ? "기준 일정과 차이가 없습니다." : "No changes from the baseline."}</small>}
@@ -776,7 +832,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} /> : selectedActivity ? <ActivityInspector trip={activeTrip} activity={selectedActivity} place={selectedPlace} locale={activeTrip.locale} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${(selectedActivity.evidenceIds ?? []).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSaveOpeningHours={saveOpeningHours} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -939,7 +995,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, locale, onDirections }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; locale: Locale; onDirections: () => void }) {
+function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpeningHours, onDirections }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onDirections: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -951,7 +1007,40 @@ function ActivityInspector({ trip, activity, place, locale, onDirections }: { tr
     : { ride: "Ride", walk: "Walk", wait: "Wait", transfer: "Transfer", buffer: "Buffer", unknown: "Unknown" }
   const origin = activity.transport ? trip.places.find((item) => item.id === activity.transport?.fromPlaceId) : undefined
   const activityEvidence = (activity.evidenceIds ?? []).map((id) => trip.evidence.find((item) => item.id === id)).filter((item): item is Evidence => item !== undefined)
+  const openingEvidence = activityEvidence.find((item) => item.field === "opening_hours")
+  const openingStatus = activity.openingWindow?.validUntil && visitDate > activity.openingWindow.validUntil ? "stale" : openingEvidence?.status ?? activity.openingWindow?.status ?? "unknown"
   const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
+  const [openingValues, setOpeningValues] = useState<OpeningHoursInput>({
+    opens: activity.openingWindow?.opens ?? "", closes: activity.openingWindow?.closes ?? "",
+    status: activity.openingWindow?.status ?? "unknown", sourceUrl: openingEvidence?.sourceUrl ?? "",
+    checkedOn: openingEvidence?.observedAt?.slice(0, 10) ?? "", validUntil: openingEvidence?.validUntil?.slice(0, 10) ?? "",
+  })
+  const [openingError, setOpeningError] = useState("")
+  function updateOpeningValue<K extends keyof OpeningHoursInput>(field: K, value: OpeningHoursInput[K]) {
+    setOpeningValues((current) => ({ ...current, [field]: value }))
+    setOpeningError("")
+  }
+  const handleOpeningHoursSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const sourceUrl = openingValues.sourceUrl.trim()
+    if (sourceUrl) {
+      try { if (new URL(sourceUrl).protocol !== "https:") throw new Error() }
+      catch { setOpeningError(locale === "ko" ? "출처는 HTTPS 링크여야 합니다." : "Source must be an HTTPS link."); return }
+    }
+    if (openingValues.status === "verified" && (!openingValues.opens || !openingValues.closes || !sourceUrl || !openingValues.checkedOn)) {
+      setOpeningError(locale === "ko" ? "확인된 시간에는 시작·종료 시각, HTTPS 출처, 확인 날짜가 필요합니다." : "Verified hours need opening and closing times, an HTTPS source and a checked date.")
+      return
+    }
+    if (openingValues.checkedOn && openingValues.validUntil && openingValues.validUntil < openingValues.checkedOn) {
+      setOpeningError(locale === "ko" ? "유효 종료일은 확인 날짜보다 빠를 수 없습니다." : "Expiry date cannot be earlier than the checked date.")
+      return
+    }
+    if (!onSaveOpeningHours(activity.id, openingValues)) {
+      setOpeningError(locale === "ko" ? "시간과 출처를 저장할 수 없습니다." : "Opening hours could not be saved.")
+      return
+    }
+    setOpeningError("")
+  }
   return <div className="inspector-body">
     <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
     <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {t("noWeather")}</dd></div>}</dl>
@@ -986,6 +1075,29 @@ function ActivityInspector({ trip, activity, place, locale, onDirections }: { tr
     {activity.transport.operatorPolicy && <p>{activity.transport.operatorPolicy}</p>}
     {activity.transport.sourceUrl && <a href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
     </div> : <>
+      <section className="inspector-section opening-hours-section">
+        <div className="opening-hours-heading"><h3>{locale === "ko" ? "운영 시간" : "Opening hours"}</h3><span className={`evidence-pill ${openingStatus}`}>{openingStatus}</span></div>
+        <p>{activity.openingWindow?.opens && activity.openingWindow.closes ? `${activity.openingWindow.opens}–${activity.openingWindow.closes}` : t("unknown")}{openingEvidence?.observedAt ? ` · ${locale === "ko" ? "확인" : "checked"} ${openingEvidence.observedAt.slice(0, 10)}` : ""}</p>
+        <details className="opening-hours-editor"><summary>{locale === "ko" ? "시간 및 출처 편집" : "Edit hours and source"}</summary>
+          <form className="opening-hours-form" onSubmit={handleOpeningHoursSubmit}>
+            <div className="opening-hours-grid">
+              <label>{locale === "ko" ? "개장" : "Opens"}<input type="time" value={openingValues.opens} onChange={(event) => updateOpeningValue("opens", event.target.value)} /></label>
+              <label>{locale === "ko" ? "폐장" : "Closes"}<input type="time" value={openingValues.closes} onChange={(event) => updateOpeningValue("closes", event.target.value)} /></label>
+            </div>
+            <label>{locale === "ko" ? "운영 상태" : "Evidence status"}<select value={openingValues.status} onChange={(event) => updateOpeningValue("status", event.target.value as EvidenceStatus)}>
+              {(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"] as const).map((status) => <option key={status} value={status}>{status}</option>)}
+            </select></label>
+            <label>{locale === "ko" ? "공식 또는 참고 출처 (HTTPS)" : "Official or reference source (HTTPS)"}<input type="url" inputMode="url" placeholder="https://" value={openingValues.sourceUrl} onChange={(event) => updateOpeningValue("sourceUrl", event.target.value)} /></label>
+            <div className="opening-hours-grid">
+              <label>{locale === "ko" ? "확인 날짜" : "Checked on"}<input type="date" value={openingValues.checkedOn} onChange={(event) => updateOpeningValue("checkedOn", event.target.value)} /></label>
+              <label>{locale === "ko" ? "유효 종료일" : "Valid until"}<input type="date" value={openingValues.validUntil} onChange={(event) => updateOpeningValue("validUntil", event.target.value)} /></label>
+            </div>
+            <p className="opening-hours-note">{locale === "ko" ? "출처가 없거나 오래되면 일정 가능성은 미확인으로 남습니다." : "Without a current source, schedule feasibility remains unknown."}</p>
+            {openingError && <p className="form-error" role="alert">{openingError}</p>}
+            <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "시간 저장" : "Save hours"}</Button>
+          </form>
+        </details>
+      </section>
       <div className="inspector-section"><h3>{t("access")}</h3><dl className="access-grid">{unknownFields.map((field) => <div key={field}><dt>{t(fieldLabel[field])}</dt><dd>{place?.familyAccess[field] || t("unknown")}</dd></div>)}</dl></div>
       <div className="inspector-section"><h3>{t("photo")}</h3><div className="photo-empty"><span className="photo-placeholder"><MapPin size={17} /></span><span>{t("noPhoto")}</span></div></div>
     </>}
