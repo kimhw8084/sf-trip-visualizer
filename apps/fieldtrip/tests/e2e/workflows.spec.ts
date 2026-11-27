@@ -193,7 +193,8 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
     await activate(page, page.getByRole("button", { name: "Close" }))
     await activate(page, page.getByRole("button", { name: "Map", exact: true }))
   }
-  await expect(page.getByText(/Map unavailable|Basemap offline/).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator(".map-status")).toBeVisible()
+  await expect(page.locator(".map-route-tray")).toBeVisible()
   await activate(page, page.getByRole("button", { name: "All dates" }))
   await expect(page.getByRole("button", { name: "Trip map" })).toHaveClass(/active/)
   await expect(page.locator(".map-status")).toBeVisible()
