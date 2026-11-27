@@ -177,7 +177,6 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   const selectedRouteId = selectedLegId ?? selectedActivityId
   const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
   const geojsonRef = useRef(geojson)
-  geojsonRef.current = geojson
   const transportActivities = day.activities.filter((activity) => activity.status !== "skipped" && activity.transport)
     .sort((left, right) => Number(right.id === selectedActivityId) - Number(left.id === selectedActivityId))
   const routeCount = day.legs.length + transportActivities.length
@@ -187,6 +186,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
   useEffect(() => { selectedActivityIdRef.current = selectedActivityId }, [selectedActivityId])
+  useEffect(() => { geojsonRef.current = geojson }, [geojson])
 
   useEffect(() => {
     if (!container.current || mapRef.current) return
