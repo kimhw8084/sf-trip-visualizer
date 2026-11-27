@@ -139,6 +139,7 @@ export default function App() {
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null)
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null)
   const [mapAllDates, setMapAllDates] = useState(false)
+  const [onlineBasemap, setOnlineBasemap] = useState(false)
   const [scrubTime, setScrubTime] = useState(9 * 60)
   const [diffOpen, setDiffOpen] = useState(false)
   const [modal, setModal] = useState<Modal>(null)
@@ -1083,17 +1084,20 @@ export default function App() {
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
-        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={offlineMapPack?.sha256 ?? "online-map"} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} offlineMapPack={offlineMapPack} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId) }} /></Suspense>
+        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId) }} /></Suspense>
         <div className="map-top-controls">
           <div className="map-scope-switch"><button type="button" className={!mapAllDates ? "active" : ""} onClick={() => setMapAllDates(false)}>{t("dayMap")}</button><button type="button" className={mapAllDates ? "active" : ""} onClick={() => setMapAllDates(true)}>{t("tripMap")}</button></div>
-          <div className="map-status-pills"><span className="map-provider-pill"><Compass size={13} /> {offlineMapPack ? (activeTrip.locale === "ko" ? "오프라인 지역 팩" : "Offline regional pack") : "OpenStreetMap"}</span><span className="route-day-legend"><i style={{ backgroundColor: routePaletteColor(activeDateIndex) }} /> {shortDate(selectedDay.date, activeTrip.locale)}</span></div>
+          <div className="map-status-pills">
+            {offlineMapPack ? <span className="map-provider-pill"><Compass size={13} /> {activeTrip.locale === "ko" ? "오프라인 지역 팩" : "Offline regional pack"}</span> : <button type="button" className="map-provider-pill" aria-describedby="map-provider-note" onClick={() => setOnlineBasemap((enabled) => !enabled)}><Compass size={13} /> {onlineBasemap ? "OpenStreetMap · online" : (activeTrip.locale === "ko" ? "온라인 지도 불러오기" : "Load online map")}</button>}
+            <span className="route-day-legend"><i style={{ backgroundColor: routePaletteColor(activeDateIndex) }} /> {shortDate(selectedDay.date, activeTrip.locale)}</span>
+          </div>
         </div>
+        {!offlineMapPack && <div className="map-provider-note" id="map-provider-note" role="note">{onlineBasemap ? activeTrip.locale === "ko" ? <>열린 지도 영역의 타일 요청이 OpenStreetMap으로 전송됩니다. 여행 정보는 이 기기에 남습니다. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">타일 정책 ↗</a></> : <>OpenStreetMap receives tile requests for the map area in view. Trip details stay on this device. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">Tile policy ↗</a></> : activeTrip.locale === "ko" ? <>지도와 여행 정보는 이 기기에 남습니다. 온라인 지도를 불러오면 현재 보이는 지도 영역이 타일 서버에 전달됩니다. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">타일 정책 ↗</a></> : <>Map and trip details stay on this device. Loading OpenStreetMap shares the visible map area with its tile servers. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">Tile policy ↗</a></>}</div>}
         <div className="time-scrubber">
           <div className="scrubber-heading"><span><Clock3 size={14} /> {t("timeScrub")}</span><strong>{clockValue(scrubTime)}</strong></div>
           <input type="range" min={0} max={1439} step={15} value={scrubTime} aria-label={t("timeScrub")} onChange={(event) => scrubToTime(Number(event.target.value))} />
           <small>{t("plannedOnly")}</small>
         </div>
-        {isDark && <div className="map-theme-note" aria-hidden="true">{activeTrip.locale === "ko" ? "지도 배경은 온라인 OpenStreetMap 타일입니다." : "Basemap tiles require a connection."}</div>}
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>

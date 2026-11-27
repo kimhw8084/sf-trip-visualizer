@@ -6,6 +6,11 @@ import { strToU8, zipSync } from "fflate"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
+const basemapRequestCounts = new WeakMap<Page, () => number>()
+
+function basemapRequestCount(page: Page) {
+  return basemapRequestCounts.get(page)?.() ?? 0
+}
 
 async function activate(page: Page, locator: Locator) {
   const browser = page.context().browser()?.browserType().name()
@@ -197,6 +202,11 @@ function minimalRasterPack() {
 }
 
 test.beforeEach(async ({ page }, testInfo) => {
+  let basemapRequests = 0
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://tile.openstreetmap.org/")) basemapRequests += 1
+  })
+  basemapRequestCounts.set(page, () => basemapRequests)
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
   await page.goto("/")
   if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)")) {
@@ -204,6 +214,7 @@ test.beforeEach(async ({ page }, testInfo) => {
     await page.locator(".mobile-nav button:nth-child(5)").click()
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath))
     await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    expect(basemapRequestCount(page)).toBe(0)
     return
   }
   await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
@@ -237,6 +248,22 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await expect(page.locator(".map-status")).toBeVisible()
   const path = `evidence/screenshots/${testInfo.project.name}-desktop-light.png`
   await page.screenshot({ path, fullPage: false })
+})
+
+test("online map tiles stay off until the user opts in", async ({ page }) => {
+  await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests")
+  await expect(page.locator("#map-provider-note")).toContainText("visible map area")
+  expect(basemapRequestCount(page)).toBe(0)
+
+  const onlineMapButton = page.getByRole("button", { name: "Load online map" })
+  await expect(onlineMapButton).toBeVisible()
+  await activate(page, onlineMapButton)
+  await expect.poll(() => basemapRequestCount(page)).toBeGreaterThan(0)
+  await expect(page.locator(".map-status")).toContainText(/OpenStreetMap · route references|Basemap offline · itinerary remains available/)
+  await expect(page.locator("#map-provider-note")).toContainText("Trip details stay on this device")
+
+  await activate(page, page.getByRole("button", { name: "OpenStreetMap · online" }))
+  await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests")
 })
 
 test("readiness opens with issue messages and severity labels", async ({ page }) => {
@@ -637,6 +664,7 @@ test("route references are explicit, sourced, and separate from schedule facts",
     await expect(page.getByRole("heading", { name: "Routing adapter fixture" })).toBeVisible()
     await page.locator(".mobile-nav button").nth(0).click()
     await page.setViewportSize({ width: 1440, height: 900 })
+    await activate(page, page.getByRole("button", { name: "Load online map" }))
     await expect(page.locator(".map-route-tray")).toContainText("Route reference")
     await expect(page.locator(".map-status")).toContainText("OpenStreetMap · route references")
     await page.screenshot({ path: "evidence/screenshots/valhalla-route-map-desktop.png", fullPage: false })

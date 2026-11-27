@@ -16,6 +16,7 @@ type Props = {
   selectedLegId: string | null
   dark: boolean
   offlineMapPack: OfflineMapPack | null
+  onlineBasemap: boolean
   onSelectActivity: (id: string) => void
   onSelectLeg: (id: string) => void
 }
@@ -161,7 +162,7 @@ function initialCenter(day: DayPlan, places: Place[], offlineMapPack: OfflineMap
   ]
 }
 
-export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, offlineMapPack, onSelectActivity, onSelectLeg }: Props) {
+export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, offlineMapPack, onlineBasemap, onSelectActivity, onSelectLeg }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
@@ -192,9 +193,9 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     if (!container.current || mapRef.current) return
     setStatus("loading")
     if (offlineMapPack) installProtocol(offlineMapPack)
-    const baseSource: StyleSpecification["sources"][string] = offlineMapPack
+    const baseSource: StyleSpecification["sources"][string] | null = offlineMapPack
       ? { type: offlineMapPack.tileType, url: `pmtiles://${offlineMapPack.fileName}`, bounds: offlineMapPack.bounds, attribution: offlineMapPack.attribution, minzoom: offlineMapPack.minZoom, maxzoom: offlineMapPack.maxZoom }
-      : { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: OSM_ATTRIBUTION, maxzoom: 19 }
+      : onlineBasemap ? { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: OSM_ATTRIBUTION, maxzoom: 19 } : null
     const baseLayers: NonNullable<StyleSpecification["layers"]> = offlineMapPack?.tileType === "vector"
       ? [
           { id: "offline-earth", type: "fill", source: "base", "source-layer": "earth", paint: { "fill-color": dark ? "#2a2c2e" : "#e8e7e1" } },
@@ -208,7 +209,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
           { id: "offline-place-labels", type: "symbol", source: "base", "source-layer": "places", minzoom: 6, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 12, 12], "text-padding": 4, "text-optional": true }, paint: { "text-color": dark ? "#e2e2de" : "#3b3d3f", "text-halo-color": dark ? "#1c1e20" : "#f6f5f0", "text-halo-width": 1.7 } },
           { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
         ]
-      : [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }]
+      : offlineMapPack?.tileType === "raster" || onlineBasemap ? [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }] : []
     const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId) }
     const map = new MapLibreMap({
       container: container.current,
@@ -219,7 +220,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
         version: 8,
         glyphs: `${import.meta.env.BASE_URL}glyphs/{fontstack}/{range}.pbf`,
         sources: {
-          base: baseSource,
+          ...(baseSource ? { base: baseSource } : {}),
           routes: { type: "geojson", data: geojson },
           "route-labels": labelsSource,
         },
@@ -359,7 +360,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       <div ref={container} className="map-canvas" />
       <div className="map-status" role="status">
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
-        {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : "OpenStreetMap · route references"}
+        {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : onlineBasemap ? "OpenStreetMap · route references" : "Local map · no basemap requests"}
       </div>
       <div className="map-route-tray" aria-label="Route references for this day">
         <div className="map-tray-title"><span>{day.label}</span><small>{renderableRouteCount} sourced line{renderableRouteCount === 1 ? "" : "s"} · map view</small></div>
