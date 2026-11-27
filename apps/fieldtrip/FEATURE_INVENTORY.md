@@ -26,7 +26,7 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | TRIP-016 | External navigation and paid providers | Keep optional-provider pattern | Partial; external navigation works, provider adapters pending |
 | TRIP-017 | Mobile and one-handed use | Replace | Implemented candidate; responsive sheet and Today actions |
 | TRIP-018 | Theme, language, design system | Replace | Implemented; actual shadcn Nova CLI preset and neutral tokens |
-| TRIP-019 | Today execution and delays | Improve | Partial; manual progress/delay actions, no live status |
+| TRIP-019 | Today execution and delays | Improve | Partial; manual progress/delay actions and explicit pre-departure warnings for unsourced geometry or broken connections; no live status |
 | TRIP-020 | Scenario branches, undo, restore | Improve | Partial; skip/restore/reorder/replace, conditional-alternative branches, protected fixed/core stops, contextual diff, unknown reconnection, and up to 25 persistent local undo snapshots |
 | TRIP-021 | Weather, airport cutoffs, deletion rules | Improve | Partial; fixed/protected windows validated, domain-specific cutoffs pending |
 | TRIP-022 | Deployment, privacy, release authority | Preserve legacy release; replace later | Legacy pipeline untouched; no candidate publication |
@@ -48,5 +48,6 @@ Only the public SF source JSON, its geometry-cache JSON, and the two exact-hash 
 - Candidate source checks: `tests/domain.test.ts` and `tests/e2e/workflows.spec.ts`.
 - Browser screenshots: [`evidence/screenshots/`](./evidence/screenshots/).
 - Conditional alternative branches have a unit contract, a private V11 scenario regression, and synthetic-trip browser coverage across Chromium, Firefox, desktop/tablet WebKit, and mobile WebKit. [`conditional-alternative-flow.png`](./evidence/screenshots/conditional-alternative-flow.png) is from a synthetic fixture, not the private Japan itinerary.
+- Today checks actual transport/connection evidence before showing its next action; unknown geometry and missing connections get a text-labeled “check before departure” callout. `tests/domain.test.ts`, `tests/private-package.test.ts`, and all five browser projects cover the state. [`today-unknown-route.png`](./evidence/screenshots/today-unknown-route.png) is a synthetic fixture; it does not display Japan itinerary data.
 - Legacy source truth: `data/phase7_app_data.json`, `data/route_geometry_cache.json`, `manifests/`, `tests/`, `scripts/`, and `.github/workflows/` at the pinned upstream SHA.
 - Private package tests require the local `FIELDTRIP_PRIVATE_PACKAGE` environment variable; they disable browser traces and automatic screenshots and report aggregate counts only.
