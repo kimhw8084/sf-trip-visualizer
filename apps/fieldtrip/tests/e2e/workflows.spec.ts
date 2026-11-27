@@ -166,9 +166,16 @@ function minimalRasterPack() {
   return result
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
   await page.goto("/")
+  if (privatePackagePath && testInfo.project.name === "chromium" && testInfo.titlePath.includes("private local acceptance (package path only)")) {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator(".mobile-nav button:nth-child(5)").click()
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath))
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    return
+  }
   await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
 })
 
@@ -610,9 +617,6 @@ test("route references are explicit, sourced, and separate from schedule facts",
 test.describe("private local acceptance (package path only)", () => {
   test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private package path and runs only in Chromium.")
-    await page.setViewportSize({ width: 390, height: 844 })
-    await activate(page, page.getByRole("button", { name: "More", exact: true }))
-    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
     const dateChips = page.locator(".date-chip:not(.all-days)")
     await expect(dateChips).toHaveCount(5)
     const mappedPlacesByDay = await mappedPlaceCounts(page)
@@ -670,9 +674,6 @@ test.describe("private local acceptance (package path only)", () => {
   test("Hokkaido V11 supports a sourced place edit with unknown reconnection", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
     test.setTimeout(120_000)
-    await page.setViewportSize({ width: 390, height: 844 })
-    await activate(page, page.getByRole("button", { name: "More", exact: true }))
-    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
     await page.setViewportSize({ width: 1440, height: 900 })
 
     const sourcedStop = await page.evaluate(async () => {
@@ -757,9 +758,6 @@ test.describe("private local acceptance (package path only)", () => {
   test("Today shows an imported boarding cutoff as non-live guidance", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
     test.setTimeout(120_000)
-    await page.setViewportSize({ width: 390, height: 844 })
-    await activate(page, page.getByRole("button", { name: "More", exact: true }))
-    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
     const cutoffPlan = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
         const request = indexedDB.open("fieldtrip-v1")
@@ -821,12 +819,11 @@ test.describe("private local acceptance (package path only)", () => {
     await page.route("https://routing.example/route", async (route) => { requestCount += 1; await route.abort() })
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    await page.locator(".mobile-nav button:nth-child(5)").click()
     const endpointField = page.getByLabel("Valhalla endpoint URL")
     await endpointField.fill("https://routing.example")
-    await activate(page, page.getByRole("button", { name: "Save endpoint" }))
+    await activate(page, page.getByRole("button", { name: /Save endpoint|endpoint 저장/ }))
     expect(requestCount).toBe(0)
-    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
     await expect(page.getByRole("combobox").locator("option").nth(1)).toBeAttached()
     const languageButton = page.locator(".language-button")
     if ((await languageButton.innerText()).trim() === "EN") {
@@ -902,9 +899,6 @@ test.describe("private local acceptance (package path only)", () => {
   test("keeps regional map tiles and imported place markers on this device without network", async ({ page, context }, testInfo) => {
     test.skip(!privatePackagePath || !localMapPackPath || testInfo.project.name !== "chromium", "Requires local private trip and regional map package paths; runs only in Chromium.")
     test.setTimeout(120_000)
-    await page.setViewportSize({ width: 390, height: 844 })
-    await activate(page, page.getByRole("button", { name: "More", exact: true }))
-    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
     const dateChips = page.locator(".date-chip:not(.all-days)")
     await expect(dateChips).toHaveCount(5)
     const mappedPlacesByDay = await mappedPlaceCounts(page)
