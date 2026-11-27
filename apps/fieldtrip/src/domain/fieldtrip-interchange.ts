@@ -1,0 +1,273 @@
+import { sha256 } from "@noble/hashes/sha2.js"
+import { strFromU8, unzipSync, type UnzipFileInfo } from "fflate"
+import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Evidence, EvidenceStatus, FamilyProfile, OpenItem, Place, PreflightTask, Scenario, TransportMode, Trip } from "./model"
+
+type Row = Record<string, unknown>
+const MAX_ARCHIVE_BYTES = 10_000_000
+const MAX_EXPANDED_BYTES = 20_000_000
+const MAX_ENTRY_BYTES = 2_000_000
+const MAX_ENTRIES = 50
+
+function row(value: unknown): Row { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : {} }
+function rows(value: unknown): Row[] { return Array.isArray(value) ? value.map(row) : [] }
+function str(value: unknown, fallback = ""): string { return typeof value === "string" ? value.trim() : fallback }
+function limit(value: unknown, max: number, fallback = ""): string { return str(value, fallback).slice(0, max) }
+function list(value: unknown, max = 200): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, max) : [] }
+function num(value: unknown): number | null {
+  const result = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN
+  return Number.isFinite(result) ? result : null
+}
+function https(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  try { const url = new URL(value); return url.protocol === "https:" ? url.href.slice(0, 2048) : null } catch { return null }
+}
+function clock(value: unknown): string | null {
+  const match = str(value).match(/(?:^|T)(\d{1,2}):(\d{2})(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?$/)
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null
+  return String(Number(match[1])).padStart(2, "0") + ":" + match[2]
+}
+function validDate(value: unknown): string | null {
+  const valueText = str(value)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valueText)) return null
+  const parsed = new Date(valueText + "T12:00:00Z")
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === valueText ? valueText : null
+}
+function mode(value: unknown): TransportMode {
+  const valueText = str(value).toLowerCase()
+  if (valueText === "jr") return "rail"
+  if (["walk", "rail", "metro", "bus", "shuttle", "ropeway", "ferry", "flight", "bike", "drive", "taxi", "transfer"].includes(valueText)) return valueText as TransportMode
+  return "unknown"
+}
+function statusText(value: unknown): string { return str(value, "unknown").replaceAll("_", " ").slice(0, 160) }
+function evidenceStatus(value: unknown): EvidenceStatus {
+  const status = str(value).toLowerCase()
+  if (["official_current", "official", "verified"].includes(status)) return "verified"
+  if (/older|prior|stale|expired/.test(status)) return "stale"
+  if (/blocked|conflict/.test(status)) return "conflict"
+  if (/planned|target/.test(status)) return "planned"
+  if (/estimate|candidate|ota_calendar/.test(status)) return "estimate"
+  if (/reference|map|listing|user_report|partial|shop/.test(status)) return "unverified"
+  return "unknown"
+}
+function timingStatus(value: unknown, evidence: Evidence[]): EvidenceStatus {
+  const status = str(value).toLowerCase()
+  if (/older|prior_timetable/.test(status)) return "stale"
+  if (/unpublished/.test(status)) return "unverified"
+  if (/flight_scenario|candidate/.test(status)) return "estimate"
+  if (/planned_target/.test(status)) return "planned"
+  if (status.startsWith("published")) return evidence.some((item) => item.status === "verified") ? "verified" : "unverified"
+  return "unknown"
+}
+function coordinate(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null
+  const [longitude, latitude] = value
+  if (typeof longitude !== "number" || typeof latitude !== "number" || longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) return null
+  return [longitude, latitude]
+}
+function hash(bytes: Uint8Array): string { return Array.from(sha256(bytes), (value) => value.toString(16).padStart(2, "0")).join("") }
+function activityKind(item: Row): ActivityKind {
+  if (str(item.mode).toLowerCase() !== "stay") return "transport"
+  const text = str(item.title_ko) + " " + str(item.notes)
+  if (/점심|저녁|아침|조식|식사|식당|음식|라멘|카레|카페|restaurant|lunch|dinner|breakfast/i.test(text)) return "meal"
+  if (/휴식|수면|낮잠|숙박|체크인|회복|휴게|rest|nap|sleep|hotel/i.test(text)) return "rest"
+  return "place"
+}
+function archiveFiles(data: Uint8Array): Record<string, Uint8Array> {
+  if (data.byteLength > MAX_ARCHIVE_BYTES) throw new Error("Trip package exceeds the 10 MB import limit.")
+  let expanded = 0
+  let count = 0
+  const seen = new Set<string>()
+  const filter = (info: UnzipFileInfo) => {
+    if (info.name.includes("/") || info.name.includes("\\") || !/\.(json|md|html)$/i.test(info.name)) return false
+    if (seen.has(info.name)) throw new Error("Trip package contains duplicate file names.")
+    seen.add(info.name)
+    count += 1
+    expanded += info.originalSize
+    if (count > MAX_ENTRIES || info.originalSize > MAX_ENTRY_BYTES || expanded > MAX_EXPANDED_BYTES) throw new Error("Trip package expands beyond the safe import limits.")
+    return true
+  }
+  try { return unzipSync(data, { filter }) } catch (error) {
+    if (error instanceof Error && /safe import limits|duplicate file/.test(error.message)) throw error
+    throw new Error("Trip package could not be read as a supported ZIP archive.", { cause: error })
+  }
+}
+function decode(files: Record<string, Uint8Array>): Map<string, unknown> {
+  return new Map(Object.entries(files).map(([name, bytes]) => {
+    const source = strFromU8(bytes)
+    return [name, name.endsWith(".json") ? JSON.parse(source) as unknown : source]
+  }))
+}
+function sourceUrlFor(ids: unknown, evidenceById: Map<string, Evidence>): string | null {
+  for (const id of list(ids)) {
+    const evidence = evidenceById.get(id)
+    if (evidence?.sourceUrl && evidence.status === "verified") return evidence.sourceUrl
+  }
+  return null
+}
+function costLines(source: Row, evidenceById: Map<string, Evidence>): CostLine[] {
+  const result: CostLine[] = []
+  rows(source.flight_observations).forEach((item, index) => {
+    const currency = str(item.currency, "JPY").toUpperCase()
+    const amount = num(item.amount)
+    let digits = 2
+    try { digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2 } catch { /* Invalid currencies remain unknown. */ }
+    const amountMinor = amount === null || amount < 0 || amount * 10 ** digits > 1_000_000_000 ? null : Math.round(amount * 10 ** digits)
+    result.push({ id: "flight-quote:" + (index + 1), label: limit("Flight observation · " + str(item.seller, "Option " + (index + 1)), 500), amountMinor, currency: /^[A-Z]{3}$/.test(currency) ? currency : "JPY", quantity: 1, category: "transport", status: "unknown", sourceUrl: sourceUrlFor(item.source_ids, evidenceById), note: limit("Observed " + str(item.observed, "date not supplied") + "; " + str(item.scope, "scope not supplied") + ". Quote only; no booking or current availability is implied.", 5000) })
+  })
+  rows(source.hotel_quotes).forEach((item, index) => {
+    const amount = num(item.checkout_total_jpy ?? item.sum_jpy)
+    if (amount !== null && (amount < 0 || amount > 1_000_000_000)) return
+    const basis = item.checkout_total_jpy === null || item.checkout_total_jpy === undefined ? "Source subtotal" : "Source checkout total"
+    const tax = item.local_accommodation_tax_excluded === true ? " Local accommodation tax was excluded in the source quote." : ""
+    result.push({ id: "hotel-quote:" + limit(item.id, 120, String(index + 1)), label: limit("Hotel quote · " + str(item.hotel, "Option " + (index + 1)), 500), amountMinor: amount === null ? null : Math.round(amount), currency: "JPY", quantity: 1, category: "stay", status: "unknown", sourceUrl: sourceUrlFor(item.source_ids, evidenceById), note: limit(basis + "; observed " + str(item.observed_date, "date not supplied") + ". Not selected or booked; recheck dates, inventory, infant policy and taxes." + tax, 5000) })
+  })
+  rows(source.public_tariffs).forEach((item, index) => {
+    const amount = num(item.total_jpy)
+    if (amount !== null && (amount < 0 || amount > 1_000_000_000)) return
+    result.push({ id: "public-tariff:" + limit(item.id, 120, String(index + 1)), label: limit("Public tariff · " + str(item.id, "Option " + (index + 1)), 500), amountMinor: amount === null ? null : Math.round(amount), currency: "JPY", quantity: 1, category: "transport", status: "planned", sourceUrl: sourceUrlFor(item.sources, evidenceById), note: "Source-published tariff observation. Verify the current schedule and fare before purchase." })
+  })
+  return result
+}
+
+/** Converts a supported V11 interchange ZIP into a local trip, preserving source files and unknowns. */
+export function importV11TripZip(data: Uint8Array): Trip {
+  const files = archiveFiles(data)
+  const required = ["trip.json", "itinerary.json", "places.json", "routes.json", "transport.json", "evidence.json", "activity_runbook.json", "family.json"]
+  const missing = required.filter((name) => !files[name])
+  if (missing.length) throw new Error("Trip package is missing required files: " + missing.join(", ") + ".")
+  const payloads = decode(files)
+  const meta = row(payloads.get("trip.json"))
+  if (meta.schema_version !== "hokkaido-interchange-1.1") throw new Error("Unsupported trip package version.")
+  const timezone = limit(meta.timezone, 120)
+  try {
+    if (!timezone) throw new Error("Missing time zone.")
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone })
+  } catch {
+    throw new Error("Trip package must include a valid time zone.")
+  }
+  const sourceEvidence: Evidence[] = rows(payloads.get("evidence.json")).map((item, index) => {
+    const checked = validDate(item.checked_date)
+    return { id: limit(item.id, 160, "source:" + (index + 1)), field: limit(item.scope, 160, "source reference"), sourceUrl: https(item.url), sourceName: null, observedAt: checked ? checked + "T12:00:00.000Z" : null, validUntil: null, status: evidenceStatus(item.status), note: "Imported source status: " + statusText(item.status) + ". Recheck time-sensitive facts before travel." }
+  })
+  const evidenceById = new Map(sourceEvidence.map((item) => [item.id, item]))
+  const guideById = new Map(rows(payloads.get("place_guides.json")).map((item) => [str(item.place_id), item]))
+  const places: Place[] = rows(payloads.get("places.json")).map((item, index) => {
+    const id = limit(item.id, 160, "place:" + (index + 1))
+    const coordinateStatus = str(item.coordinate_status)
+    const sourced = /^sourced_(representative_point|facility_proxy)$/.test(coordinateStatus) ? coordinate(item.coordinate) : null
+    const linked = list(item.source_ids).map((sourceId) => evidenceById.get(sourceId)).filter((value): value is Evidence => value !== undefined)
+    const locationEvidence: Evidence[] = sourced ? [{ id: ("coordinate:" + id).slice(0, 160), field: "coordinate", sourceUrl: null, sourceName: null, observedAt: null, validUntil: null, status: "estimate", note: "Imported " + coordinateStatus + "; representative point only, not a confirmed venue entrance." }] : []
+    return { id, name: limit(item.name_ko, 500, str(item.name_ja, id)), localName: limit(item.name_ja, 500) || null, coordinate: sourced, address: null, sourceUrl: linked.find((evidence) => evidence.status === "verified" && evidence.sourceUrl)?.sourceUrl ?? null, evidence: [...linked, ...locationEvidence], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [], legacySource: { source: item, fieldGuide: guideById.get(id) ?? null, coordinateStatus } }
+  })
+  const placeById = new Map(places.map((item) => [item.id, item]))
+  const routeRows = rows(payloads.get("routes.json"))
+  const routeByPair = new Map<string, Row[]>()
+  for (const route of routeRows) {
+    const key = str(route.from) + "\0" + str(route.to)
+    routeByPair.set(key, [...(routeByPair.get(key) ?? []), route])
+  }
+  const transportByPair = new Map(rows(payloads.get("transport.json")).map((item) => [str(item.from_place) + "\0" + str(item.to_place), item]))
+  const runbookById = new Map(rows(payloads.get("activity_runbook.json")).map((item) => [str(item.activity_id), item]))
+  const rawDays = Object.entries(row(payloads.get("itinerary.json"))).flatMap(([key, raw]) => {
+    const day = row(raw)
+    const dayDate = validDate(day.date)
+    return dayDate && Array.isArray(day.activities) ? [{ key, date: dayDate, items: rows(day.activities) }] : []
+  }).sort((left, right) => left.date.localeCompare(right.date))
+  if (!rawDays.length) throw new Error("Trip package has no valid itinerary dates.")
+  const tripId = "import:" + crypto.randomUUID()
+  const scenarioId = "baseline:" + tripId
+  const days: Scenario["days"] = rawDays.map(({ key, date: dayDate, items }) => {
+    const activities: Activity[] = items.map((item, index) => {
+      const id = limit(item.id, 160, "activity:" + key + ":" + (index + 1))
+      const placeId = str(item.to_place) || str(item.from_place) || null
+      const place = placeId ? placeById.get(placeId) : undefined
+      const runbook = runbookById.get(id) ?? {}
+      const execution = row(item.execution)
+      const sourceIds = [...list(item.source_ids), ...list(execution.source_ids), ...list(runbook.source_ids)]
+      const linked = sourceIds.map((sourceId) => evidenceById.get(sourceId)).filter((value): value is Evidence => value !== undefined)
+      const start = clock(item.start)
+      const end = clock(item.end)
+      const rawDuration = num(item.duration_min)
+      const duration = rawDuration !== null && rawDuration >= 0 && rawDuration <= 1440 ? rawDuration : null
+      const prioritySource = str(item.priority).toUpperCase()
+      const priority: Activity["priority"] = prioritySource === "LOCK" || prioritySource === "P0" ? "core" : prioritySource === "P1" ? "strong" : prioritySource === "P3" ? "recovery" : "optional"
+      const kind = activityKind(item)
+      const activityMode = mode(item.mode)
+      const route = (routeByPair.get(str(item.from_place) + "\0" + str(item.to_place)) ?? []).find((candidate) => mode(candidate.mode) === activityMode)
+      const routeEvidence = [...linked, ...list(route?.source_ids).map((sourceId) => evidenceById.get(sourceId)).filter((value): value is Evidence => value !== undefined)]
+      const points = Array.isArray(route?.geometry) ? route.geometry.map(coordinate).filter((point): point is [number, number] => point !== null) : []
+      const geometryStatus = str(route?.geometry_status).toLowerCase()
+      const sourcedLine = points.length > 1 && routeEvidence.some((evidence) => evidence.status === "verified") && ["verified", "reference"].includes(geometryStatus)
+      const transportInfo = transportByPair.get(str(item.from_place) + "\0" + str(item.to_place))
+      const guide = place ? row(guideById.get(place.id)) : {}
+      const notes = [str(item.notes), str(runbook.action), str(runbook.decision), str(guide.onsite), str(transportInfo?.notes), route ? "Route geometry status: " + statusText(route.geometry_status) + "." : "", route && !sourcedLine ? "No verified route geometry is available; no line is drawn on the map." : ""].filter(Boolean).join("\n\n").slice(0, 10000)
+      const title = limit(item.title_ko, 500, place?.name ?? "Day " + key + " activity " + (index + 1))
+      const activity: Activity = {
+        id, placeId, title, localTitle: place?.localName ?? null, kind, priority, status: "planned",
+        targetStart: start, targetEnd: end, targetTimeText: start || end ? (start ?? "—") + (end ? "–" + end : "") : limit(item.start, 300) || null,
+        timeStatus: timingStatus(item.timing_status, linked), durationMinutes: duration, delayMinutes: 0,
+        fixed: prioritySource === "LOCK", fixedReason: prioritySource === "LOCK" ? "The source itinerary marks this block LOCK. Verify current operations before travel." : null,
+        openingWindow: null, dependencies: [], evidenceIds: [...new Set(sourceIds)].slice(0, 200), branchKind: "main", reason: limit(item.notes, 1500), notes, legacySource: item,
+      }
+      if (kind === "transport") {
+        const sourceUrl = sourceUrlFor(sourceIds, evidenceById) ?? sourceUrlFor(route?.source_ids, evidenceById)
+        activity.transport = {
+          mode: activityMode !== "unknown" ? activityMode : mode(transportInfo?.mode),
+          fromPlaceId: limit(item.from_place, 160), toPlaceId: limit(item.to_place, 160),
+          geometryQuality: sourcedLine ? (geometryStatus === "verified" ? "verified" : "reference") : "unknown",
+          boardAt: transportInfo ? limit(transportInfo.board, 1000) || null : null, exitAt: null,
+          operatorPolicy: transportInfo ? [str(transportInfo.advance_booking), str(transportInfo.notes)].filter(Boolean).join(" · ").slice(0, 3000) || null : null,
+          sourceUrl, sourceName: limit(route?.id, 240) || limit(transportInfo?.id, 240) || null,
+          navigationUrl: https(route?.external_directions),
+        }
+      }
+      return activity
+    })
+    const startTimes = items.map((item) => clock(item.start)).filter((value): value is string => value !== null)
+    const endTimes = items.map((item) => clock(item.end)).filter((value): value is string => value !== null)
+    return { id: "day:" + dayDate, date: dayDate, label: "Day " + key, startTime: startTimes[0] ?? null, endTime: endTimes.at(-1) ?? null, protectedWindows: [], lastDeparture: null, activities, legs: [] }
+  })
+  const created = new Date().toISOString()
+  const scenario: Scenario = { id: scenarioId, name: "Maximum plan", parentScenarioId: null, createdAt: created, immutable: true, days, edits: [] }
+  const family = row(payloads.get("family.json"))
+  const party = row(family.party)
+  const familyProfile: FamilyProfile = {
+    adults: num(party.adults), infantAgeMonths: num(party.infant_months),
+    policies: Array.isArray(family.policy) ? family.policy.filter((value): value is string => typeof value === "string").map((value) => value.slice(0, 3000)) : [],
+    warmRefuges: rows(family.warm_refuges).map((item) => ({ place: limit(item.place, 500), sourceUrl: https(item.source), status: statusText(item.status) })),
+    operatorQuestions: typeof family.operator_question_ja === "string" ? [family.operator_question_ja.slice(0, 3000)] : [],
+  }
+  const conditionalPlans: ConditionalPlan[] = rows(payloads.get("alternatives.json")).map((item, index) => ({
+    id: limit(item.id, 160, "alternative:" + (index + 1)), day: item.day === null || item.day === undefined ? null : limit(item.day, 40),
+    trigger: limit(item.trigger, 3000), action: limit(item.action, 5000), preserve: list(item.preserve, 100).map((value) => value.slice(0, 1000)),
+    replacementPath: typeof item.replacement_path === "string" ? item.replacement_path.slice(0, 5000) : null, sourceIds: list(item.source_ids),
+  }))
+  const preflightTasks: PreflightTask[] = rows(payloads.get("preflight_tasks.json")).map((item) => ({
+    when: limit(item.when, 160), task: limit(item.task, 1000), detail: limit(item.detail, 5000), sourceId: typeof item.source_id === "string" ? item.source_id.slice(0, 160) : null, status: statusText(item.status),
+  }))
+  const openItems: OpenItem[] = rows(payloads.get("open_items.json")).map((item) => ({ id: limit(item.id, 160), detail: limit(item.detail, 5000), status: statusText(item.status) }))
+  const constraints = row(meta.constraints)
+  const planningConstraints = Object.entries(constraints).map(([key, value]) => (key.replaceAll("_", " ") + ": " + (Array.isArray(value) ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value))).slice(0, 3000))
+  const sourceFiles = Object.entries(files).map(([file, bytes]) => {
+    const source = strFromU8(bytes)
+    return { file, sha256: hash(bytes), payload: file.endsWith(".json") ? JSON.parse(source) as unknown : source }
+  })
+  const bookings: Booking[] = rows(payloads.get("reservations.json")).map((item, index) => {
+    const signal = (str(item.id) + " " + str(item.pre_request_candidate)).toLowerCase()
+    const kind: Booking["kind"] = /flight|nonstop/.test(signal) ? "flight" : /hotel|stay|inn|lodging/.test(signal) ? "stay" : /train|jr|bus|shuttle|ropeway/.test(signal) ? "transport" : /ticket|admission|pass/.test(signal) ? "ticket" : /meal|restaurant|dinner/.test(signal) ? "meal" : "other"
+    const rawStatus = str(item.status)
+    const status: Booking["status"] = /confirmed/.test(rawStatus) ? "confirmed" : /reserved/.test(rawStatus) ? "reserved" : /cancel/.test(rawStatus) ? "cancelled" : /not_booked|planned/.test(rawStatus) ? "planned" : "unknown"
+    const url = https(item.url)
+    const target = [str(item.date), str(item.time)].filter(Boolean).join(" ")
+    const notes = [str(item.pre_request_note), str(item.required), target ? "Target: " + target + "." : "", item.price !== null && item.price !== undefined ? "Source price: " + String(item.price) + "." : "", item.deadline ? "Deadline: " + String(item.deadline) + "." : "", "Imported as a planning record; no booking confirmation was supplied."].filter(Boolean).join("\n").slice(0, 10000)
+    return { id: limit(item.id, 160, "reservation:" + (index + 1)), title: limit(item.pre_request_candidate, 500, limit(item.id, 500, "Reservation " + (index + 1))), kind, status, startsAt: null, endsAt: null, provider: url ? new URL(url).hostname : null, confirmationCode: null, privateNotes: notes, costLineId: null }
+  })
+  const rawCost = row(payloads.get("costs.json"))
+  return {
+    id: tripId, name: limit(meta.title, 240, "Imported family trip"), timezone, locale: "ko",
+    archived: false, createdAt: created, baseScenarioId: scenarioId, activeScenarioId: scenarioId, scenarios: [scenario], places,
+    bookings, costs: costLines(rawCost, evidenceById), evidence: sourceEvidence, familyProfile, planningConstraints, conditionalPlans,
+    preflightTasks, openItems,
+    legacySource: { files: sourceFiles },
+  }
+}

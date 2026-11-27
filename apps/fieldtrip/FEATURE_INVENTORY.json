@@ -1,0 +1,276 @@
+{
+  "inventoryVersion": 1,
+  "reference": {
+    "repository": "https://github.com/kimhw8084/sf-trip-visualizer",
+    "branch": "main",
+    "commit": "b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
+    "tree": "8d7e632b3e502b5a6bcb40603730ff8807bf2b59",
+    "truthAuthority": "Current canonical data and release manifests at the recorded commit. README and historical handoff counts are not the authority."
+  },
+  "canonicalData": {
+    "tripSource": { "path": "data/phase7_app_data.json", "sha256": "e3573ad0890f7b0019d471984c8321cdd234c90ce69d70f011f0df27ac30bc16" },
+    "geometryCache": { "path": "data/route_geometry_cache.json", "sha256": "340879a7c59fce5fec3fcdac5c8e35ec2a6a791100b0001be8d7e8c6c964f878" },
+    "counts": { "places": 39, "photos": 117, "timelineCards": 93, "routeLegs": 24, "routes": 1, "dates": 11, "freshnessRecords": 17, "geometryEntries": 24 },
+    "legacyFastQualification": "PASS"
+  },
+  "features": [
+    {
+      "id": "TRIP-001",
+      "area": "Trip library and dates",
+      "sourcePaths": ["src/app_phase7.js", "data/phase7_app_data.json", "src/atlas_state.js"],
+      "baselineBehavior": "Canonical trip presents 11 dated day plans, 93 timeline cards and a single SF trip identity; historical app state is browser-local.",
+      "decision": "replace",
+      "migration": "Current canonical records are mapped into a private IndexedDB trip with a lossless source payload and immutable Maximum plan. New trip, duplicate, archive and trip switching are supported; the local V11 ZIP adapter imports a separate trip without replacing the SF baseline.",
+      "acceptance": ["tests/domain.test.ts: legacy source hashes and dynamic migration counts", "tests/e2e/workflows.spec.ts: map/timeline/inspector linkage and separate private-trip import"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-002",
+      "area": "Timeline, ordering and priority",
+      "sourcePaths": ["src/planner-core.mjs", "src/app_phase7.js", "data/phase7_app_data.json", "tests/planner-core.test.mjs"],
+      "baselineBehavior": "Source cards carry schedule windows, kind, tier, dependencies and branch metadata; core planner propagates duration/order and reports fixed-anchor conflicts.",
+      "decision": "improve",
+      "migration": "Timeline is rebuilt in React; immutable baseline and scenario ordering retain fixed activities. New connections created by changes are unknown until sourced.",
+      "acceptance": ["tests/domain.test.ts: fixed anchors, protected rest, reorder and missing-route checks", "tests/e2e/workflows.spec.ts: scenario skip and baseline return"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-003",
+      "area": "Route reference geometry",
+      "sourcePaths": ["data/route_geometry_cache.json", "data/route_geometry_manifest.json", "data/phase7_app_data.json", "scripts/cache_route_geometry.py", "tests/test_route_truth.py"],
+      "baselineBehavior": "Cached public network-following geometry is attached to some walk/car connections; ferry and omitted legs carry explicit limits. Geometry is not live navigation.",
+      "decision": "keep and improve",
+      "migration": "The exact geometry cache is retained in the SF trip export payload and validated OSM reference lines are rendered in MapLibre. Unsupported connections stay line-free.",
+      "acceptance": ["tests/domain.test.ts: source bytes and SHA-256", "tests/e2e/workflows.spec.ts: map selection and day/trip map controls"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-004",
+      "area": "Map providers and route line styling",
+      "sourcePaths": ["src/planner-map.mjs", "src/vector_entry.js", "src/map_shell_template.html", "manifests/basemap_provider_manifest.json", "manifests/map_first_basemap_manifest.json"],
+      "baselineBehavior": "Legacy map-first Smart view uses a local PMTiles vector pack, fonts and sprites; optional providers include external imagery. The old planner has a separate online map implementation.",
+      "decision": "replace",
+      "migration": "MapLibre is used in a newly composed workspace with a neutral base, per-day identity color, overlap offsets, selected-line emphasis and direction arrows. The online OSM raster is optional; a user-supplied licensed PMTiles pack can render locally.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: Chromium, Firefox and WebKit map workflow", "manual screenshot review evidence/screenshots"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-005",
+      "area": "Map/timeline/inspector synchronization and time scrubber",
+      "sourcePaths": ["src/app_phase7.js", "src/atlas_state.js", "src/atlas_messages.js", "src/map_shell_template.html"],
+      "baselineBehavior": "Day, active place and map state are linked in the map-first app. Timeline and map have separate legacy UI paths.",
+      "decision": "improve",
+      "migration": "React selection synchronizes itinerary cards, map features and the inspector; the scrubber is explicitly planned time and does not imply live location.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: map, timeline and inspector stay linked"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-006",
+      "area": "Transfer segments and timing",
+      "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "data/route_geometry_cache.json", "tests/planner-core.test.mjs"],
+      "baselineBehavior": "Core planner distinguishes travel, waits, manual buffers, same-place activities and fixed anchors. Some older Google planner estimates use straight-line factors and missing routes can be treated as zero in its legacy schedule path.",
+      "decision": "improve",
+      "migration": "Ride/walk/wait/transfer/buffer are separate segment kinds. Calculated depart/arrive is displayed as a plan only when a matching leg has a known duration; missing timing remains unknown.",
+      "acceptance": ["tests/domain.test.ts: unknown duration and connectionTiming", "tests/e2e/workflows.spec.ts: route facts stay explicitly unknown"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-007",
+      "area": "Day geometry and route labels",
+      "sourcePaths": ["src/app_phase7.js", "src/planner-map.mjs", "data/route_geometry_manifest.json"],
+      "baselineBehavior": "Legacy UI shows route summaries and line geometry; overlapping links and label collisions are not comprehensively solved across all dates.",
+      "decision": "improve",
+      "migration": "Candidate separates coincident daily geometries and adds direction arrows. Only the selected route label is drawn on the map, using variable-anchor collision avoidance; full depart/arrive/duration/source detail remains in the route tray and inspector. Precise venue insets remain pending.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: day/trip map controls", "manual inspection at desktop and mobile sizes"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-008",
+      "area": "Place identity, zoom and coordinates",
+      "sourcePaths": ["data/phase7_app_data.json", "src/planner-map.mjs", "tests/test_place_list_membership.py"],
+      "baselineBehavior": "Markers have stable place keys, coordinates, map links and occurrences; old map exposes location-focused views.",
+      "decision": "keep and improve",
+      "migration": "Stable marker keys and coordinates are migrated exactly; selecting a place drives the map and inspector. Dedicated venue zoom/inset and coordinate correction UI are pending.",
+      "acceptance": ["tests/domain.test.ts: source payload equality", "tests/e2e/workflows.spec.ts: linked selection"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-009",
+      "area": "Opening hours, tickets and operational evidence",
+      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs", "tests/test_canonical_pipeline.py"],
+      "baselineBehavior": "Canonical source includes selected operational notes and 17 freshness records; facts are not uniformly field-sourced or current.",
+      "decision": "improve",
+      "migration": "Source snapshot remains lossless. The candidate exposes evidence status/source/observation/expiry shapes and preserves the user-supplied V11 evidence package locally, but does not yet let a user edit all fields or verify opening hours/ticket rules.",
+      "acceptance": ["tests/domain.test.ts: schema and no invented access facts", "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state", "tests/e2e/workflows.spec.ts: environment-gated local package import"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-010",
+      "area": "Family access and operator policies",
+      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "tests/test_canonical_pipeline.py"],
+      "baselineBehavior": "Source notes contain some family constraints, but stroller/carrier/elevator/restroom/feeding/warming/car-seat/seat-belt fields are not complete or uniformly sourced.",
+      "decision": "improve",
+      "migration": "Each structured fact defaults to Unknown; candidate inspector displays all eight fields without inferring access from venue type. Imported family policy is preserved separately from venue-specific access facts.",
+      "acceptance": ["tests/domain.test.ts: migration does not fabricate family access", "tests/e2e/workflows.spec.ts: inspector displays unknown access"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-011",
+      "area": "Weather, meals, naps and last departures",
+      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs"],
+      "baselineBehavior": "Some days include nap/recovery/leave notes; these are planning inputs, not live forecasts or verified transit deadlines.",
+      "decision": "improve",
+      "migration": "Protected windows and last departure fields exist; absent weather, meal and safe-departure evidence remains explicitly unconnected or unknown.",
+      "acceptance": ["tests/domain.test.ts: protected-window conflict", "tests/e2e/workflows.spec.ts: unknown safety facts remain explicit"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-012",
+      "area": "Photos and rights",
+      "sourcePaths": ["data/phase7_app_data.json", "manifests/public_asset_rights.json", "assets/photos", "scripts/check_public_asset_rights.py"],
+      "baselineBehavior": "Legacy release validates 117 local photo assets with an asset-rights manifest and photo roles; it avoids remote runtime photo URLs.",
+      "decision": "keep rights checks; replace photo delivery",
+      "migration": "Legacy photo bytes are not copied into the new public app. The inspector clearly says no approved photo is attached; user-owned private photo attachment is pending.",
+      "acceptance": ["legacy pipeline fast: public-asset-rights PASS", "private-photo storage and rights flow pending"],
+      "status": "not implemented"
+    },
+    {
+      "id": "TRIP-013",
+      "area": "Cost center and reservations",
+      "sourcePaths": ["data/phase7_app_data.json", "src/app_phase7.js", "src/planner.mjs"],
+      "baselineBehavior": "Legacy data has a cost cockpit and booking-related notes; provider confirmation is not authoritative through this app.",
+      "decision": "replace",
+      "migration": "Private booking and cost entities support manual entry, status, amount and confirmation code; V11 quote records are imported conservatively and reservations remain unconfirmed. Current legacy cost cockpit has not been transformed into editable line items.",
+      "acceptance": ["tests/private-package.test.ts: local reservation and quote state remains conservative", "tests/e2e/workflows.spec.ts: private package shows aggregate booking count without recording a screenshot", "automated create/edit/export workflow pending"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-014",
+      "area": "Trip data import/export and lossless preservation",
+      "sourcePaths": ["data/phase7_app_data.json", "data/route_geometry_cache.json", "src/planner.mjs", "tests/planner-core.test.mjs"],
+      "baselineBehavior": "Legacy supports canonical SF trip data and validated JSON backups; tests check data integrity and safe URL handling.",
+      "decision": "improve",
+      "migration": "SF source and geometry files are byte-hash checked and kept in the trip export; validated app-store JSON and supported V11 interchange ZIP imports are limited to 10 MB and preserve source files plus SHA-256 hashes locally.",
+      "acceptance": ["tests/domain.test.ts: exact source/geometry hashes", "tests/interchange.test.ts: ZIP structure, version and conservative route handling", "tests/private-package.test.ts: local V11 schema/count reconciliation", "tests/e2e/workflows.spec.ts: synthetic cross-browser and opt-in private local import"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-015",
+      "area": "Offline trip and map availability",
+      "sourcePaths": ["manifests/offline_basemap_manifest.json", "manifests/basemap_provider_manifest.json", "src/vector_entry.js", "scripts/build_offline_topo.py", "assets/vector/sf_trip.pmtiles"],
+      "baselineBehavior": "Legacy release includes a 149,832,867-byte local PMTiles San Francisco pack with local glyphs/sprites and a static integrity gate.",
+      "decision": "improve",
+      "migration": "Trip data and the app shell work offline after first load. A user-supplied PMTiles pack has attribution and terms metadata, SHA-256 validation, 4 MB IndexedDB chunks, bounded range caching and cold-offline browser coverage. The 150 MB upstream SF pack is not bundled.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: real licensed pack install, cold offline reload and map render in Chromium; synthetic one-tile pack checks mobile WebKit shell/storage", "tests/hash.test.ts: incremental SHA-256 vectors"],
+      "status": "implemented for user-supplied packs; broader recovery coverage pending"
+    },
+    {
+      "id": "TRIP-016",
+      "area": "External navigation and paid providers",
+      "sourcePaths": ["src/planner-google.mjs", "src/planner.mjs", "manifests/basemap_provider_manifest.json", "tests/planner-google.test.mjs"],
+      "baselineBehavior": "Optional Google Routes integration uses a configured key and route privacy guards; external map navigation is available. It is not required to run the legacy local map.",
+      "decision": "keep optional provider pattern",
+      "migration": "Candidate external-navigation links work without a paid API key. Provider adapters and user-managed key vault are not connected yet.",
+      "acceptance": ["tests/planner-google.test.mjs: 5 route-provider tests", "candidate external-navigation/browser test pending"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-017",
+      "area": "Mobile and one-handed use",
+      "sourcePaths": ["src/map_first.css", "src/app_phase7.css", "src/map_shell_template.html", "scripts/qa_map_first.py"],
+      "baselineBehavior": "Legacy includes mobile map-first layouts and a day strip; a prior audit showed the strip could overflow horizontally at narrow widths.",
+      "decision": "replace",
+      "migration": "Responsive React layout has a draggable bottom sheet, mobile navigation and Today actions; one-device WebKit mobile automation is included.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: mobile Today and no horizontal overflow", "Playwright mobile-webkit run"],
+      "status": "implemented pending cross-device/manual review"
+    },
+    {
+      "id": "TRIP-018",
+      "area": "Theme, language and design system",
+      "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "apps/fieldtrip/components.json", "apps/fieldtrip/src/index.css"],
+      "baselineBehavior": "Legacy has several separate visual systems, light/dark map treatments and English/Korean content.",
+      "decision": "replace",
+      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, theme provider and EN/KO labels.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: Korean labels and dark theme", "Chromium/Firefox/WebKit WCAG checks"],
+      "status": "implemented"
+    },
+    {
+      "id": "TRIP-019",
+      "area": "Today execution and delay replanning",
+      "sourcePaths": ["src/planner-core.mjs", "src/planner.mjs", "tests/planner-core.test.mjs"],
+      "baselineBehavior": "Legacy core handles actual/progress status, delay and remaining-route calculations; time handling has broad unit coverage.",
+      "decision": "improve",
+      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations; full live transit and emergency-safe recommendations remain unconnected.",
+      "acceptance": ["tests/planner-core.test.mjs: actual progress and delay tests", "mobile Today E2E in candidate"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-020",
+      "area": "Scenario branches, skip/restore/reorder/replace and undo",
+      "sourcePaths": ["src/planner-core.mjs", "src/app_phase7.js", "tests/planner-core.test.mjs"],
+      "baselineBehavior": "Legacy has reorder, restore, skip, replacement and undo mechanics, with hard-anchor safeguards.",
+      "decision": "improve",
+      "migration": "Immutable baseline and branches support skip/restore/reorder/replace, diff and in-memory undo. New route connections are marked unknown; undo history does not yet persist across reload.",
+      "acceptance": ["tests/domain.test.ts: all scenario operations", "tests/e2e/workflows.spec.ts: skip plus return to Maximum plan"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-021",
+      "area": "Weather, airport cutoffs and safe deletion constraints",
+      "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "tests/planner-core.test.mjs"],
+      "baselineBehavior": "Legacy tests preserve fixed events, last departures and protected windows; weather and airport cutoffs are not uniformly structured.",
+      "decision": "improve",
+      "migration": "Core fixed/protected conflict checks exist in candidate. Weather integration, airport cutoffs and full priority-aware deletion policy are incomplete.",
+      "acceptance": ["tests/domain.test.ts: fixed event and rest conflict", "weather/airport-specific scenario tests pending"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-022",
+      "area": "Deployment, privacy and release authority",
+      "sourcePaths": [".github/workflows/deploy-pages.yml", ".github/workflows/candidate-qualification.yml", "scripts/pipeline.py", "manifests/canonical_pipeline.json", "manifests/public_asset_rights.json"],
+      "baselineBehavior": "Legacy main-only Pages deployment depends on the canonical pipeline, release evidence, asset-rights checks and security/privacy gates.",
+      "decision": "preserve legacy deployment; replace candidate deployment later",
+      "migration": "New app lives under apps/fieldtrip on a codex branch. No main merge, public demo or production cutover is performed; private trip details and bookings are absent from source and screenshots.",
+      "acceptance": ["legacy pipeline fast PASS at the reference SHA", "candidate has no remote deployment", "production migration/rollback approval pending"],
+      "status": "legacy preserved; candidate preview pending"
+    },
+    {
+      "id": "TRIP-023",
+      "area": "Data integrity, browser security and failure recovery",
+      "sourcePaths": ["tests/test_security_privacy.py", "tests/test_maplibre_security.py", "tests/test_chg232_regression_recovery.py", "src/planner.mjs", "src/lib/database.ts"],
+      "baselineBehavior": "Legacy release includes static rights/privacy/security checks, backup validation and recovery contracts.",
+      "decision": "improve",
+      "migration": "Candidate validates store imports with Zod, stores trip data in IndexedDB and caches same-origin app shell. Cross-tab conflict resolution, encrypted sync and recovery UX are pending.",
+      "acceptance": ["tests/domain.test.ts: store validation", "tests/e2e/workflows.spec.ts: browser privacy/accessibility paths", "offline and multi-tab tests pending"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-024",
+      "area": "Design, localization and accessibility QA",
+      "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "scripts/qa_map_first.py", "tests/e2e/workflows.spec.ts"],
+      "baselineBehavior": "Legacy has separate desktop/mobile visual systems, English/Korean labels and automated map-first layout/accessibility checks; there is no single shared design system.",
+      "decision": "replace",
+      "migration": "The candidate uses one neutral Nova-token system, EN/KO UI, responsive layouts and automated axe checks in Chromium, Firefox and WebKit. Manual VoiceOver, text zoom, reduced-motion and physical iPhone review are not complete.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: three engine accessibility checks, mobile Today overflow and screenshots", "manual device and assistive-technology review pending"],
+      "status": "partial"
+    },
+    {
+      "id": "TRIP-025",
+      "area": "Private family sync",
+      "sourcePaths": ["src/lib/database.ts", "src/planner.mjs"],
+      "baselineBehavior": "Trip data is local to a browser; no authenticated family synchronization is provided.",
+      "decision": "replace",
+      "migration": "No sync provider, cloud account or multi-user ACL is present. Device-local storage and explicit export are implemented.",
+      "acceptance": ["privacy review before any sync design", "sync functionality not implemented"],
+      "status": "not implemented"
+    }
+  ],
+  "qualification": {
+    "upstreamFast": "PASS at b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
+    "legacyPlannerJavaScript": "19 passed",
+    "candidateUnit": "18 passed with the user-supplied V11 package path set locally; see migration report.",
+    "candidateBrowser": "29 passed and 16 skipped in the five-project suite; the opt-in private package Chromium import passed separately.",
+    "legacyFullQualification": "FAIL/UNVERIFIED because qualification requires a clean checkout; current codex branch contains the new candidate. Do not interpret as a clean legacy-main regression result.",
+    "candidateQ1toQ8": "Not all gates are met; details are enumerated in the migration report."
+  }
+}

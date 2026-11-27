@@ -1,0 +1,147 @@
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { describe, expect, it } from "vitest"
+import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
+import { calculateDay, connectionTiming } from "../src/domain/schedule"
+import { appStoreSchema } from "../src/domain/schema"
+import { createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
+import type { Activity, DayPlan, Scenario, Trip } from "../src/domain/model"
+
+function activity(id: string, values: Partial<Activity> = {}): Activity {
+  return {
+    id, placeId: id, title: id, localTitle: null, kind: "place", priority: "optional", status: "planned",
+    targetStart: null, targetEnd: null, targetTimeText: null, timeStatus: "unknown", durationMinutes: 30, delayMinutes: 0,
+    fixed: false, fixedReason: null, openingWindow: null, dependencies: [], branchKind: "main", reason: "", notes: "",
+    ...values,
+  }
+}
+
+function day(activities: Activity[], legs: DayPlan["legs"] = []): DayPlan {
+  return { id: "day-1", date: "2027-02-09", label: "Day 1", startTime: "08:00", endTime: "20:00", protectedWindows: [], lastDeparture: null, activities, legs }
+}
+
+function scenario(days: DayPlan[], immutable = false): Scenario {
+  return { id: immutable ? "baseline" : "working", name: immutable ? "Maximum plan" : "What if?", parentScenarioId: null, createdAt: "2026-11-26T00:00:00.000Z", immutable, days, edits: [] }
+}
+
+function tripWith(scenarios: Scenario[]): Trip {
+  return { id: "third-trip", name: "Portland family weekend", timezone: "America/Los_Angeles", locale: "en", archived: false, createdAt: "2026-11-26T00:00:00.000Z", baseScenarioId: scenarios[0].id, activeScenarioId: scenarios.at(-1)!.id, scenarios, places: [], bookings: [], costs: [], evidence: [] }
+}
+
+describe("legacy SF migration", () => {
+  it("preserves the exact latest canonical source and geometry payloads with their recorded hashes", () => {
+    const trip = migrateLegacyTrip()
+    const files = trip.legacySource?.files ?? []
+    const dataBytes = readFileSync(new URL("../src/data/legacy-sf-source.json", import.meta.url))
+    const geometryBytes = readFileSync(new URL("../src/data/legacy-sf-geometry.json", import.meta.url))
+    expect(createHash("sha256").update(dataBytes).digest("hex")).toBe(legacyMigrationEvidence.sourceSha256)
+    expect(createHash("sha256").update(geometryBytes).digest("hex")).toBe(legacyMigrationEvidence.geometrySha256)
+    expect(files.map((file) => file.file)).toEqual(["data/phase7_app_data.json", "data/route_geometry_cache.json"])
+    expect(files[0].sha256).toBe(legacyMigrationEvidence.sourceSha256)
+    expect(files[1].sha256).toBe(legacyMigrationEvidence.geometrySha256)
+    expect(files[0].payload).toEqual(JSON.parse(dataBytes.toString("utf8")))
+    expect(files[1].payload).toEqual(JSON.parse(geometryBytes.toString("utf8")))
+  })
+
+  it("maps the canonical current source without hard-coded record counts or invented access facts", () => {
+    const trip = migrateLegacyTrip()
+    const source = trip.legacySource?.files[0].payload as { markers: unknown[]; dates: unknown[]; timeline: unknown[]; legs: unknown[] }
+    const baseline = trip.scenarios.find((item) => item.id === trip.baseScenarioId)!
+    expect(trip.places).toHaveLength(source.markers.length)
+    expect(baseline.days).toHaveLength(source.dates.length)
+    expect(baseline.days.flatMap((item) => item.activities)).toHaveLength(source.timeline.length)
+    expect(source.legs).toHaveLength(legacyMigrationEvidence.legCount)
+    expect(trip.places.every((place) => place.coordinate === null || (place.coordinate[0] !== 0 && place.coordinate[1] !== 0))).toBe(true)
+    expect(trip.places.every((place) => Object.values(place.familyAccess).every((value) => value === null))).toBe(true)
+  })
+
+  it("creates a schema-valid store with an immutable baseline", () => {
+    const store = createInitialStore()
+    expect(appStoreSchema.safeParse(store).success).toBe(true)
+    const baseline = store.trips[0].scenarios[0]
+    expect(baseline.immutable).toBe(true)
+    expect(() => setActivityStatus(baseline, baseline.days[0].activities[0].id, "skipped", "test")).toThrow(/baseline plan cannot be edited/i)
+  })
+})
+
+describe("scenario re-planning", () => {
+  it("skipping an activity removes its two old legs and marks the new connection unknown", () => {
+    const activities = [activity("a"), activity("b"), activity("c")]
+    const legs: DayPlan["legs"] = [
+      { id: "a-b", fromActivityId: "a", toActivityId: "b", mode: "walk", label: "A to B", segments: [{ id: "ab", kind: "walk", mode: "walk", departure: null, arrival: null, durationMinutes: 5, durationStatus: "estimate", distanceKm: 0.2, geometry: [[-122.4, 37.7], [-122.39, 37.7]], geometryQuality: "reference", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: "OSM", note: "" }], geometryQuality: "reference", branchKind: "main", continuityGroup: null, reconnectRequired: false },
+      { id: "b-c", fromActivityId: "b", toActivityId: "c", mode: "walk", label: "B to C", segments: [{ id: "bc", kind: "walk", mode: "walk", departure: null, arrival: null, durationMinutes: 7, durationStatus: "estimate", distanceKm: 0.3, geometry: [[-122.39, 37.7], [-122.38, 37.7]], geometryQuality: "reference", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: "OSM", note: "" }], geometryQuality: "reference", branchKind: "main", continuityGroup: null, reconnectRequired: false },
+    ]
+    const base = scenario([day(activities, legs)], true)
+    const working = scenario([day(activities, legs)])
+    const changed = setActivityStatus(working, "b", "skipped", "User removed optional stop.")
+    const nextLeg = changed.days[0].legs.find((leg) => leg.fromActivityId === "a" && leg.toActivityId === "c")
+    expect(changed.days[0].legs.some((leg) => leg.id === "a-b" || leg.id === "b-c")).toBe(false)
+    expect(nextLeg?.reconnectRequired).toBe(true)
+    expect(nextLeg?.segments[0].geometry).toBeNull()
+    expect(nextLeg?.segments[0].durationMinutes).toBeNull()
+    expect(calculateDay(changed.days[0]).issues.some((issue) => issue.code === "reconnect_required")).toBe(true)
+    expect(base.days[0].activities[1].status).toBe("planned")
+  })
+
+  it("restoring a skipped stop does not claim the old split geometry is a current route", () => {
+    const activities = [activity("a"), activity("b", { status: "skipped" }), activity("c")]
+    const source = scenario([day(activities, [{ id: "a-c", fromActivityId: "a", toActivityId: "c", mode: "unknown", label: "A to C", segments: [{ id: "unknown", kind: "transfer", mode: "unknown", departure: null, arrival: null, durationMinutes: null, durationStatus: "unknown", distanceKm: null, geometry: null, geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "" }], geometryQuality: "unknown", branchKind: "main", continuityGroup: null, reconnectRequired: true }])])
+    const changed = setActivityStatus(source, "b", "planned", "Restore")
+    expect(changed.days[0].legs.every((leg) => leg.reconnectRequired)).toBe(true)
+    expect(changed.days[0].legs.map((leg) => [leg.fromActivityId, leg.toActivityId])).toEqual([["a", "b"], ["b", "c"]])
+  })
+
+  it("reorders flexible activities and rebuilds missing adjacent route references", () => {
+    const activities = [activity("a"), activity("b"), activity("c")]
+    const source = scenario([day(activities, [{ id: "a-b", fromActivityId: "a", toActivityId: "b", mode: "walk", label: "A B", segments: [], geometryQuality: "reference", branchKind: "main", continuityGroup: null, reconnectRequired: false }])])
+    const changed = moveActivity(source, "b", 1)
+    expect(changed.days[0].activities.map((item) => item.id)).toEqual(["a", "c", "b"])
+    expect(changed.days[0].legs.every((leg) => leg.reconnectRequired)).toBe(true)
+  })
+
+  it("keeps fixed events and protected rest visible as hard conflicts", () => {
+    const first = activity("first", { targetStart: "08:00", durationMinutes: 60, fixed: true, timeStatus: "verified" })
+    const anchor = activity("anchor", { targetStart: "08:30", fixed: true, durationMinutes: 30, timeStatus: "verified" })
+    const next = activity("meal", { targetStart: "12:15", targetEnd: "12:45", durationMinutes: 60 })
+    const leg = { id: "known-leg", fromActivityId: "first", toActivityId: "anchor", mode: "walk" as const, label: "Known walk", segments: [{ id: "known", kind: "walk" as const, mode: "walk" as const, departure: "09:00", arrival: "09:30", durationMinutes: 30, durationStatus: "verified" as const, distanceKm: 1, geometry: [[-122.4, 37.7], [-122.39, 37.7]] as [number, number][], geometryQuality: "verified" as const, boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "" }], geometryQuality: "verified" as const, branchKind: "main" as const, continuityGroup: null, reconnectRequired: false }
+    const plan = day([first, anchor, next], [leg])
+    plan.protectedWindows = [{ start: "12:00", end: "13:00", kind: "nap", label: "Protected nap" }]
+    const result = calculateDay(plan)
+    expect(result.issues.some((issue) => issue.code === "fixed_anchor_late")).toBe(true)
+    expect(result.issues.some((issue) => issue.code === "protected_window_conflict")).toBe(true)
+  })
+
+  it("reports missing route time as unknown rather than zero", () => {
+    const result = calculateDay(day([activity("a"), activity("b")]))
+    expect(result.rows[1].travelMinutes).toBeNull()
+    expect(result.rows[1].timingKnown).toBe(false)
+    expect(result.issues.some((issue) => issue.code === "missing_leg" && issue.severity === "blocking")).toBe(true)
+  })
+
+  it("derives planned route departure and arrival only when the route duration is known", () => {
+    const first = activity("first", { targetStart: "09:00", durationMinutes: 30, timeStatus: "planned" })
+    const second = activity("second", { targetStart: null })
+    const route = { id: "first-second", fromActivityId: "first", toActivityId: "second", mode: "walk" as const, label: "First to second", segments: [{ id: "walk", kind: "walk" as const, mode: "walk" as const, departure: null, arrival: null, durationMinutes: 20, durationStatus: "estimate" as const, distanceKm: 1, geometry: null, geometryQuality: "unknown" as const, boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "Reference duration." }], geometryQuality: "unknown" as const, branchKind: "main" as const, continuityGroup: null, reconnectRequired: false }
+    const plan = day([first, second], [route])
+    expect(connectionTiming(plan, route)).toMatchObject({ departure: "09:30", arrival: "09:50", durationMinutes: 20, timingSource: "planned" })
+    const unknownRoute = { ...route, reconnectRequired: true }
+    expect(connectionTiming(plan, unknownRoute)).toMatchObject({ departure: null, arrival: null, durationMinutes: null, timingSource: "unknown" })
+  })
+
+  it("rounds fractional source minutes to a readable planned clock time", () => {
+    const first = activity("first", { targetStart: "12:30", durationMinutes: 0, timeStatus: "planned" })
+    const second = activity("second", { targetStart: null })
+    const route = { id: "first-second", fromActivityId: "first", toActivityId: "second", mode: "walk" as const, label: "First to second", segments: [{ id: "walk", kind: "walk" as const, mode: "walk" as const, departure: null, arrival: null, durationMinutes: 7.6, durationStatus: "estimate" as const, distanceKm: 1, geometry: null, geometryQuality: "unknown" as const, boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "Reference duration." }], geometryQuality: "unknown" as const, branchKind: "main" as const, continuityGroup: null, reconnectRequired: false }
+    expect(connectionTiming(day([first, second], [route]), route)).toMatchObject({ departure: "12:30", arrival: "12:38", durationMinutes: 7.6, timingSource: "planned" })
+  })
+
+  it("generalizes to a third unrelated itinerary and records baseline diffs", () => {
+    const base = scenario([day([activity("museum"), activity("park")])], true)
+    const trip = tripWith([base])
+    const working = createScenario(trip, "Rain plan")
+    const changed = setActivityStatus(working, "park", "skipped", "Rain")
+    const diff = diffFromBaseline(trip, changed)
+    expect(diff.changed.find((item) => item.baseline.id === "park")?.current.status).toBe("skipped")
+    expect(changed.days[0].activities[0].title).toBe("museum")
+  })
+})

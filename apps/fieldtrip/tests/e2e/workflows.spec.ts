@@ -1,0 +1,299 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+import AxeBuilder from "@axe-core/playwright"
+import { resolve } from "node:path"
+import { strToU8, zipSync } from "fflate"
+
+const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
+
+async function activate(page: Page, locator: Locator) {
+  const browser = page.context().browser()?.browserType().name()
+  if (browser === "webkit" && (page.viewportSize()?.width ?? 1440) >= 721) {
+    await locator.focus()
+    await locator.press("Enter")
+  } else if (browser === "webkit") await locator.tap()
+  else await locator.click()
+}
+
+function varint(value: number) {
+  const bytes: number[] = []
+  while (value > 127) { bytes.push((value & 127) | 128); value >>>= 7 }
+  bytes.push(value)
+  return bytes
+}
+
+function minimalRasterPack() {
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jOZkAAAAASUVORK5CYII=", "base64")
+  const directory = Buffer.from([...varint(1), ...varint(0), ...varint(1), ...varint(image.byteLength), ...varint(1)])
+  const metadata = Buffer.from(JSON.stringify({ name: "Synthetic PMTiles fixture", format: "png", bounds: [-180, -85.0511287, 180, 85.0511287] }))
+  const rootOffset = 127
+  const metadataOffset = rootOffset + directory.byteLength
+  const tileDataOffset = metadataOffset + metadata.byteLength
+  const result = Buffer.alloc(tileDataOffset + image.byteLength)
+  result.write("PMTiles", 0, "ascii")
+  result[7] = 3
+  const header = new DataView(result.buffer, result.byteOffset, result.byteLength)
+  const u64 = (offset: number, value: number) => header.setBigUint64(offset, BigInt(value), true)
+  const i32 = (offset: number, value: number) => header.setInt32(offset, Math.round(value * 10_000_000), true)
+  u64(8, rootOffset); u64(16, directory.byteLength); u64(24, metadataOffset); u64(32, metadata.byteLength)
+  u64(40, 0); u64(48, 0); u64(56, tileDataOffset); u64(64, image.byteLength)
+  u64(72, 1); u64(80, 1); u64(88, 1)
+  result[96] = 1; result[97] = 1; result[98] = 1; result[99] = 2; result[100] = 0; result[101] = 0
+  i32(102, -180); i32(106, -85.0511287); i32(110, 180); i32(114, 85.0511287)
+  result[118] = 0; i32(119, 0); i32(123, 0)
+  directory.copy(result, rootOffset); metadata.copy(result, metadataOffset); image.copy(result, tileDataOffset)
+  return result
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
+  await page.goto("/")
+  await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
+})
+
+test("map, timeline and inspector stay linked; unknowns are stated", async ({ page }, testInfo) => {
+  const targetDayChip = page.locator(".date-chip").nth(2)
+  await targetDayChip.scrollIntoViewIfNeeded()
+  const hitTarget = await targetDayChip.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    return { rect: [rect.x, rect.y, rect.width, rect.height], targetReceivesHit: hit === element || (hit instanceof Element && element.contains(hit)) }
+  })
+  expect(hitTarget.targetReceivesHit).toBe(true)
+  await activate(page, targetDayChip)
+  const target = page.locator('.activity-card[data-status="planned"]').first()
+  await expect(target).toBeVisible()
+  const title = (await target.locator(".activity-copy strong").innerText()).trim()
+  await activate(page, target.locator(".activity-main"))
+  await expect(page.getByRole("complementary", { name: "Selected" })).toContainText(title)
+  await expect(page.getByText("Stroller", { exact: true })).toBeVisible()
+  await expect(page.getByRole("complementary", { name: "Selected" })).toContainText("Unknown")
+  if ((page.viewportSize()?.width ?? 1440) < 600) {
+    await activate(page, page.getByRole("button", { name: "Close" }))
+    await activate(page, page.getByRole("button", { name: "Map", exact: true }))
+  }
+  await expect(page.getByText(/Map unavailable|Basemap offline/).first()).toBeVisible({ timeout: 15_000 })
+  await activate(page, page.getByRole("button", { name: "All dates" }))
+  await expect(page.getByRole("button", { name: "Trip map" })).toHaveClass(/active/)
+  await expect(page.locator(".map-status")).toBeVisible()
+  const path = `evidence/screenshots/${testInfo.project.name}-desktop-light.png`
+  await page.screenshot({ path, fullPage: false })
+})
+
+test("scenario skip keeps the baseline and inserts an unknown reconnection", async ({ page }, testInfo) => {
+  await activate(page, page.locator(".date-chip").nth(4))
+  await activate(page, page.getByRole("button", { name: "Explore a scenario" }))
+  await page.getByLabel("Scenario name").fill("Low energy day")
+  await activate(page, page.getByRole("button", { name: "Create scenario" }))
+  const first = page.locator('.activity-card[data-status="planned"]').nth(2)
+  await expect(first).toBeVisible()
+  await activate(page, first.getByRole("button", { name: "Skip" }))
+  const dialog = page.getByRole("dialog")
+  if (await dialog.count()) await activate(page, dialog.getByRole("button").last())
+  await expect(page.locator(".route-row.is-unknown").first()).toBeVisible()
+  await expect(page.getByText(/route geometry is marked unknown|unknown/i).first()).toBeVisible()
+  await page.screenshot({ path: `evidence/screenshots/${testInfo.project.name}-scenario.png`, fullPage: false })
+  await page.locator(".scenario-select").selectOption({ label: "Maximum plan" })
+  await expect(page.locator('.activity-card[data-status="planned"]').first()).toBeVisible()
+})
+
+test("supported trip ZIP imports as a private trip and keeps unsourced route lines absent", async ({ page }) => {
+  const packageRows: Record<string, unknown> = {
+    "trip.json": { schema_version: "hokkaido-interchange-1.1", title: "Fixture trip", timezone: "Asia/Tokyo", constraints: {} },
+    "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [{ id: "ride-1", mode: "jr", from_place: "station-a", to_place: "station-b", start: "09:10", end: "09:40", duration_min: 30, priority: "P0", timing_status: "planned_target", title_ko: "Sample train" }] } },
+    "places.json": [
+      { id: "station-a", name_ko: "Station A", name_ja: "駅A", coordinate_status: "not_sourced", coordinate: [139, 36] },
+      { id: "station-b", name_ko: "Station B", name_ja: "駅B", coordinate_status: "not_sourced", coordinate: [140, 37] },
+    ],
+    "routes.json": [{ id: "route-1", from: "station-a", to: "station-b", mode: "jr", geometry_status: "not_verified", geometry: [[139, 36], [140, 37]] }],
+    "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown" }],
+    "evidence.json": [{ id: "source-1", scope: "fixture schedule", url: "https://example.com/", status: "reference" }],
+    "activity_runbook.json": [{ activity_id: "ride-1", action: "fixture" }],
+    "family.json": { party: { adults: 2, infant_months: 12 }, policy: [] },
+    "reservations.json": [{ id: "hotel-fixture", pre_request_candidate: "Fixture hotel", status: "not_booked" }],
+  }
+  const zipped = zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await page.locator('input[aria-label="Import data"]').setInputFiles({ name: "fixture-trip.zip", mimeType: "application/zip", buffer: Buffer.from(zipped) })
+  await expect(page.locator(".plan-heading h1")).toHaveText("Fixture trip")
+  await expect(page.getByText("駅B", { exact: true })).toBeVisible()
+  await expect(page.locator(".route-row")).toHaveCount(0)
+})
+
+test.describe("private local acceptance (package path only)", () => {
+  test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private package path and runs only in Chromium.")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    await activate(page, page.locator(".mobile-nav button:nth-child(4)"))
+    await expect(page.locator(".booking-item")).toHaveCount(13)
+
+    const imported = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trips = store.trips as Array<Record<string, unknown>>
+      const trip = trips.find((item) => item.id === store.activeTripId)!
+      const scenarios = trip.scenarios as Array<Record<string, unknown>>
+      const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
+      const days = baseline.days as Array<{ activities: Array<Record<string, unknown>> }>
+      const activities = days.flatMap((day) => day.activities)
+      const files = (trip.legacySource as { files: Array<{ file: string; payload: unknown }> }).files
+      const routePayload = files.find((file) => file.file === "routes.json")?.payload
+      const routes = Array.isArray(routePayload) ? routePayload : routePayload && typeof routePayload === "object" ? (routePayload as { routes?: unknown[] }).routes ?? [] : []
+      const bookings = trip.bookings as Array<{ confirmationCode: string | null; status: string }>
+      return {
+        days: days.length,
+        activities: activities.length,
+        places: (trip.places as unknown[]).length,
+        sourceRoutes: routes.length,
+        unverifiedGeometry: activities.filter((activity) => (activity.transport as { geometryQuality?: string } | undefined)?.geometryQuality === "unknown").length,
+        confirmedRoutes: activities.filter((activity) => (activity.transport as { geometryQuality?: string } | undefined)?.geometryQuality === "verified").length,
+        bookings: bookings.length,
+        bookedRecords: bookings.filter((booking) => booking.status === "confirmed" || booking.status === "reserved").length,
+        confirmationCodes: bookings.filter((booking) => Boolean(booking.confirmationCode)).length,
+      }
+    })
+    expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+  })
+})
+
+test("theme, Korean labels and local offline shell remain usable", async ({ page }, testInfo) => {
+  await activate(page, page.getByRole("button", { name: /Language · KO/ }))
+  await expect(page.locator("html")).toHaveAttribute("lang", "ko")
+  await expect(page.getByRole("navigation", { name: "날짜" })).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "더보기" }))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await activate(page, page.getByRole("button", { name: "dark", exact: true }))
+  await expect(page.locator("html")).toHaveClass(/dark/)
+  const darkPanel = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(darkPanel.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+  await page.screenshot({ path: `evidence/screenshots/${testInfo.project.name}-dark-ko.png`, fullPage: false })
+})
+
+test("tablet layout keeps the map and plan inside the viewport", async ({ page, isMobile }) => {
+  if (page.viewportSize()?.width !== 810 || isMobile) test.skip()
+  await expect(page.getByRole("button", { name: "Trip map" })).toBeVisible()
+  await expect(page.locator(".date-strip")).toBeVisible()
+  await expect(page.locator(".map-status")).toBeVisible({ timeout: 15_000 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+  await page.screenshot({ path: "evidence/screenshots/tablet-810-layout.png", fullPage: false })
+})
+
+test("mobile sheet exposes one-handed Today actions without horizontal overflow", async ({ page, isMobile }) => {
+  if (!isMobile) test.skip()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const dateLabelsFit = await page.locator(".date-chip").evaluateAll((chips) => chips.every((chip) => {
+    const chipRect = chip.getBoundingClientRect()
+    return [...chip.querySelectorAll("span, strong")].every((label) => {
+      const rect = label.getBoundingClientRect()
+      return rect.left >= chipRect.left && rect.right <= chipRect.right && rect.top >= chipRect.top && rect.bottom <= chipRect.bottom
+    })
+  }))
+  expect(dateLabelsFit).toBe(true)
+  await activate(page, page.getByRole("button", { name: "Today" }))
+  await expect(page.getByRole("heading", { name: "From here to what’s next" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "+15 min" })).toBeVisible()
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(overflow).toBe(false)
+  await page.screenshot({ path: "evidence/screenshots/mobile-today-390.png", fullPage: false })
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+  await page.screenshot({ path: "evidence/screenshots/mobile-today-375.png", fullPage: false })
+})
+
+test("licensed local PMTiles pack works without network requests", async ({ page, context }, testInfo) => {
+  if (!["chromium", "mobile-webkit"].includes(testInfo.project.name)) test.skip()
+  if (testInfo.project.name === "mobile-webkit") test.setTimeout(120_000)
+  let basemapRequests = 0
+  await page.route("https://tile.openstreetmap.org/**", (route) => { basemapRequests += 1; return route.abort() })
+  await page.goto("/")
+  await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  if (testInfo.project.name === "mobile-webkit") {
+    await page.locator('input[name="mapPack"]').setInputFiles({ name: "synthetic-fixture.pmtiles", mimeType: "application/vnd.pmtiles", buffer: minimalRasterPack() })
+    await page.locator('input[name="attribution"]').fill("Synthetic test fixture")
+    await page.locator('input[name="licenseUrl"]').fill("https://example.com/test-fixture")
+  } else {
+    await page.locator('input[name="mapPack"]').setInputFiles(resolve(process.cwd(), "../../assets/vector/sf_trip.pmtiles"))
+    await page.locator('input[name="attribution"]').fill("© OpenStreetMap contributors")
+    await page.locator('input[name="licenseUrl"]').fill("https://www.openstreetmap.org/copyright")
+  }
+  const permissionCheckbox = page.locator('input[name="licensed"]')
+  if (page.context().browser()?.browserType().name() === "webkit") {
+    await permissionCheckbox.focus()
+    await permissionCheckbox.press("Space")
+  } else await permissionCheckbox.check()
+  await activate(page, page.getByRole("button", { name: "Install offline map" }))
+  await expect(page.getByText("Offline map stored on this device", { exact: true })).toBeVisible({ timeout: 90_000 })
+  const localStatus = page.getByText("Offline regional map · route references", { exact: true })
+  if (testInfo.project.name !== "mobile-webkit") await expect(localStatus).toBeVisible({ timeout: 30_000 })
+  const requestsAfterInstall = basemapRequests
+  const serviceWorkerState = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration()
+    return {
+      controlled: Boolean(navigator.serviceWorker.controller),
+      active: registration?.active?.state ?? null,
+      installing: registration?.installing?.state ?? null,
+      waiting: registration?.waiting?.state ?? null,
+    }
+  })
+  expect(serviceWorkerState.active).toBe("activated")
+  if (!serviceWorkerState.controlled) {
+    await page.reload()
+    await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
+  }
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+  const shellCacheState = await page.evaluate(async () => {
+    const manifest = await fetch("asset-manifest.json").then((response) => response.json()) as Record<string, { file?: string; css?: string[]; assets?: string[] }>
+    const paths = Object.values(manifest).flatMap((entry) => [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]).filter((path): path is string => typeof path === "string")
+    const cache = await caches.open("fieldtrip-shell-v2")
+    const missing = await Promise.all([...new Set(paths)].map(async (path) => await cache.match(new URL(path, location.href).href, { ignoreVary: true }) ? null : path)).then((items) => items.filter((path): path is string => path !== null))
+    return missing
+  })
+  expect(shellCacheState).toEqual([])
+  await context.setOffline(true)
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+  if (testInfo.project.name !== "mobile-webkit") await expect(localStatus).toBeVisible()
+  expect(basemapRequests).toBe(requestsAfterInstall)
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
+  if (testInfo.project.name === "mobile-webkit") {
+    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    await expect(page.getByText("Offline map stored on this device", { exact: true })).toBeVisible()
+  } else {
+    await expect(localStatus).toBeVisible({ timeout: 30_000 })
+    await activate(page, page.getByRole("button", { name: "Trip map" }))
+    await expect(page.getByRole("button", { name: "Trip map" })).toHaveClass(/active/)
+    await activate(page, page.locator(".date-chip:not(.all-days)").nth(4))
+    await expect(page.locator(".map-tray-title small")).toContainText("4 sourced lines")
+    await activate(page, page.locator(".route-tray-row").first())
+    await expect(page.locator(".route-tray-row.active")).toHaveCount(1)
+    await page.waitForTimeout(600)
+  }
+  if (testInfo.project.name === "chromium") {
+    await page.screenshot({ path: "evidence/screenshots/offline-regional-map.png", fullPage: false })
+    await page.setViewportSize({ width: 810, height: 1080 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+})
+
+test("primary screens meet automated WCAG 2.2 AA checks", async ({ page }) => {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(results.violations.map((violation) => ({
+    id: violation.id,
+    impact: violation.impact,
+    nodes: violation.nodes.map((node) => ({ target: node.target, html: node.html, summary: node.failureSummary })),
+  }))).toEqual([])
+})

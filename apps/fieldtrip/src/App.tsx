@@ -1,0 +1,916 @@
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
+import {
+  ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun,
+  Compass, Download, Flag, Heart, MapPin, Moon, MoreHorizontal, Plus, RotateCcw,
+  Search, Settings2, Sun, Trash2, Undo2, Upload, WalletCards, X,
+} from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { FileSource, PMTiles, TileType } from "pmtiles"
+import { useTheme } from "@/components/theme-provider"
+import { calculateDay, connectionTiming, dropFirstActivities } from "@/domain/schedule"
+import { label, type LabelKey, type Locale } from "@/domain/labels"
+import { importV11TripZip } from "@/domain/fieldtrip-interchange"
+import { createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
+import { appStoreSchema } from "@/domain/schema"
+import type { Activity, ActivityKind, AppStore, CostLine, DayPlan, Evidence, Scenario, Trip } from "@/domain/model"
+import { addTrip, loadOfflineMapPack, loadStore, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, type OfflineMapPack } from "@/lib/database"
+import { sha256Blob } from "@/lib/hash"
+
+type Section = "map" | "plan" | "today" | "bookings" | "more"
+type Sheet = "compact" | "expanded" | "full"
+type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "skip" | null
+
+const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
+
+const id = () => crypto.randomUUID()
+const clockValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
+const shortDate = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`))
+
+function directionsUrl(activity: Activity, place: Trip["places"][number] | undefined, trip: Trip) {
+  if (activity.transport?.navigationUrl) return activity.transport.navigationUrl
+  const url = new URL("https://www.google.com/maps/dir/")
+  url.searchParams.set("api", "1")
+  const origin = activity.transport ? trip.places.find((item) => item.id === activity.transport?.fromPlaceId) : undefined
+  const destination = activity.transport ? trip.places.find((item) => item.id === activity.transport?.toPlaceId) : place
+  url.searchParams.set("destination", destination?.coordinate ? `${destination.coordinate[1]},${destination.coordinate[0]}` : destination?.address || activity.title)
+  if (origin?.coordinate) url.searchParams.set("origin", `${origin.coordinate[1]},${origin.coordinate[0]}`)
+  const mode = activity.transport?.mode
+  url.searchParams.set("travelmode", mode === "walk" ? "walking" : mode === "drive" || mode === "taxi" ? "driving" : "transit")
+  return url.href
+}
+
+function newActivity(): Activity {
+  return {
+    id: id(), placeId: null, title: "New activity", localTitle: null, kind: "place", priority: "optional", status: "planned",
+    targetStart: null, targetEnd: null, targetTimeText: null, timeStatus: "unknown", durationMinutes: null, delayMinutes: 0,
+    fixed: false, fixedReason: null, openingWindow: null, dependencies: [], branchKind: "main", reason: "", notes: "",
+  }
+}
+
+function newTrip(name: string, date: string, timezone: string): Trip {
+  const tripId = id()
+  const scenario: Scenario = {
+    id: `baseline:${tripId}`, name: "Maximum plan", parentScenarioId: null, createdAt: new Date().toISOString(), immutable: true,
+    days: [{ id: `day:${date}`, date, label: "Day 1", startTime: null, endTime: null, protectedWindows: [], lastDeparture: null, activities: [], legs: [] }], edits: [],
+  }
+  return {
+    id: tripId, name: name.trim(), timezone, locale: "en", archived: false, createdAt: new Date().toISOString(),
+    baseScenarioId: scenario.id, activeScenarioId: scenario.id, scenarios: [scenario], places: [], bookings: [], costs: [], evidence: [],
+  }
+}
+
+function cloneStore(value: AppStore): AppStore {
+  return structuredClone(value)
+}
+
+function itineraryTime(activity: Activity, locale: Locale) {
+  if (activity.targetTimeText) return activity.targetTimeText
+  if (activity.targetStart && activity.targetEnd) return `${activity.targetStart}–${activity.targetEnd}`
+  if (activity.targetStart) return `${activity.targetStart} · ${label(locale, "planned")}`
+  return label(locale, "unknown")
+}
+
+function activityName(activity: Activity, locale: Locale) {
+  return locale === "ko" && activity.localTitle ? activity.localTitle : activity.title
+}
+
+function durationSummary(activity: Activity, locale: Locale) {
+  if (activity.transport) {
+    const modeName: Record<NonNullable<Activity["transport"]>["mode"], string> = locale === "ko"
+      ? { walk: "도보", rail: "철도", metro: "지하철", bus: "버스", shuttle: "셔틀", ropeway: "로프웨이", ferry: "페리", flight: "항공", bike: "자전거", drive: "자동차", taxi: "택시", transfer: "환승", unknown: "미확인 이동" }
+      : { walk: "Walk", rail: "Rail", metro: "Metro", bus: "Bus", shuttle: "Shuttle", ropeway: "Ropeway", ferry: "Ferry", flight: "Flight", bike: "Bike", drive: "Drive", taxi: "Taxi", transfer: "Transfer", unknown: "Unknown travel" }
+    return `${modeName[activity.transport.mode]} · ${activity.durationMinutes === null ? label(locale, "unknown") : `${activity.durationMinutes} min`}`
+  }
+  return activity.durationMinutes === null ? `${label(locale, "dwell")}: ${label(locale, "unknown")}` : `${label(locale, "dwell")}: ${activity.durationMinutes} min`
+}
+
+function statusLabel(activity: Activity, locale: Locale) {
+  if (activity.fixed) return label(locale, "fixed")
+  if (activity.priority === "core") return label(locale, "core")
+  if (activity.priority === "strong") return label(locale, "strong")
+  if (activity.priority === "recovery") return label(locale, "recovery")
+  return label(locale, "optional")
+}
+
+function tileCoordinate(longitude: number, latitude: number, zoom: number): [number, number] {
+  const scale = 2 ** zoom
+  const x = Math.max(0, Math.min(scale - 1, Math.floor(((longitude + 180) / 360) * scale)))
+  const radians = latitude * Math.PI / 180
+  const y = Math.max(0, Math.min(scale - 1, Math.floor(((1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2) * scale)))
+  return [x, y]
+}
+
+function escapeAttribution(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
+}
+
+export default function App() {
+  const { theme, setTheme } = useTheme()
+  const [store, setStore] = useState<AppStore | null>(null)
+  const [bootError, setBootError] = useState<string | null>(null)
+  const [section, setSection] = useState<Section>("plan")
+  const [sheet, setSheet] = useState<Sheet>("expanded")
+  const [selectedDayId, setSelectedDayId] = useState<string | null>(null)
+  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null)
+  const [selectedLegId, setSelectedLegId] = useState<string | null>(null)
+  const [mapAllDates, setMapAllDates] = useState(false)
+  const [scrubTime, setScrubTime] = useState(9 * 60)
+  const [diffOpen, setDiffOpen] = useState(false)
+  const [modal, setModal] = useState<Modal>(null)
+  const [pendingSkip, setPendingSkip] = useState<string | null>(null)
+  const [pendingReplace, setPendingReplace] = useState<string | null>(null)
+  const [modalError, setModalError] = useState("")
+  const [isOnline, setIsOnline] = useState(navigator.onLine)
+  const [isSaving, setIsSaving] = useState(false)
+  const [offlineMapPack, setOfflineMapPack] = useState<OfflineMapPack | null>(null)
+  const [mapPackStatus, setMapPackStatus] = useState("")
+  const [isInstallingMapPack, setIsInstallingMapPack] = useState(false)
+  const [search, setSearch] = useState("")
+  const [toast, setToast] = useState("")
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"))
+  const undoStack = useRef<AppStore[]>([])
+  const dragStart = useRef<number | null>(null)
+  const importRef = useRef<HTMLInputElement>(null)
+  const toastTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    loadStore().then(setStore).catch((error: unknown) => setBootError(error instanceof Error ? error.message : "Unable to load local trip data."))
+    loadOfflineMapPack().then(setOfflineMapPack).catch(() => undefined)
+    const onOnline = () => setIsOnline(true)
+    const onOffline = () => setIsOnline(false)
+    window.addEventListener("online", onOnline)
+    window.addEventListener("offline", onOffline)
+    const observer = new MutationObserver(() => setIsDark(document.documentElement.classList.contains("dark")))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+    return () => {
+      window.removeEventListener("online", onOnline)
+      window.removeEventListener("offline", onOffline)
+      observer.disconnect()
+      window.clearTimeout(toastTimer.current)
+    }
+  }, [])
+
+  const activeTrip = store?.trips.find((trip) => trip.id === store.activeTripId) ?? null
+  const scenario = activeTrip?.scenarios.find((item) => item.id === activeTrip.activeScenarioId) ?? null
+  const days = scenario?.days ?? []
+  const selectedDay = days.find((day) => day.id === selectedDayId) ?? days[0] ?? null
+  const selectedActivity = selectedDay?.activities.find((activity) => activity.id === selectedActivityId) ?? null
+  const selectedPlace = activeTrip?.places.find((place) => place.id === selectedActivity?.placeId)
+  const selectedLeg = selectedDay?.legs.find((leg) => leg.id === selectedLegId) ?? null
+  const activeDateIndex = Math.max(0, days.findIndex((day) => day.id === selectedDay?.id))
+  const shownDays = mapAllDates ? days : []
+  const schedule = selectedDay ? calculateDay(selectedDay) : { rows: [], issues: [] }
+  const diff = activeTrip && scenario ? diffFromBaseline(activeTrip, scenario) : { added: [], removed: [], changed: [] }
+  const visibleActivities = selectedDay?.activities.filter((activity) => !search || `${activity.title} ${activity.reason} ${activity.notes}`.toLowerCase().includes(search.toLowerCase())) ?? []
+  const nextActivity = selectedDay?.activities.find((activity) => activity.status === "planned") ?? null
+  const knownTotals = activeTrip ? Object.entries(activeTrip.costs
+    .filter((line) => line.amountMinor !== null && (line.status === "paid" || line.status === "booked"))
+    .reduce<Record<string, number>>((totals, line) => {
+      totals[line.currency] = (totals[line.currency] ?? 0) + line.amountMinor! * line.quantity
+      return totals
+    }, {})).map(([currency, amount]) => ({ currency, amount })) : []
+  const unknownCostCount = activeTrip?.costs.filter((line) => line.amountMinor === null || (line.status !== "paid" && line.status !== "booked")).length ?? 0
+
+  useEffect(() => {
+    if (activeTrip?.locale) document.documentElement.lang = activeTrip.locale
+  }, [activeTrip])
+
+  const announce = (message: string) => {
+    setToast(message)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(""), 3200)
+  }
+
+  const commit = (next: AppStore, recordUndo = true) => {
+    if (recordUndo && store) undoStack.current.push(cloneStore(store))
+    setStore(next)
+    setIsSaving(true)
+    saveStore(next).then(() => setIsSaving(false)).catch((error: unknown) => {
+      setIsSaving(false)
+      announce(error instanceof Error ? error.message : "Save failed. Export your trip before continuing.")
+    })
+  }
+
+  const updateTrip = (edit: (trip: Trip) => void, recordUndo = true) => {
+    if (!store || !activeTrip) return
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (!trip) return
+    edit(trip)
+    commit(next, recordUndo)
+  }
+
+  const changeScenario = (edit: (scenario: Scenario) => Scenario | void, reason: string) => {
+    if (!store || !activeTrip) return
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (!trip) return
+    let working = trip.scenarios.find((item) => item.id === trip.activeScenarioId)
+    if (!working) return
+    if (working.immutable) {
+      working = createScenario(trip, "Working plan")
+      trip.scenarios.push(working)
+      trip.activeScenarioId = working.id
+    }
+    const result = edit(working)
+    if (result) working = result
+    const index = trip.scenarios.findIndex((item) => item.id === working?.id)
+    if (index >= 0) trip.scenarios[index] = working
+    commit(next)
+    if (reason) announce(reason)
+  }
+
+  const undo = () => {
+    const previous = undoStack.current.pop()
+    if (!previous) { announce("No change to undo."); return }
+    setStore(previous)
+    void saveStore(previous)
+    announce("Last change undone.")
+  }
+
+  const selectTrip = (tripId: string) => {
+    if (!store) return
+    const next = cloneStore(store)
+    next.activeTripId = tripId
+    commit(next)
+    const trip = next.trips.find((item) => item.id === tripId)
+    const active = trip?.scenarios.find((item) => item.id === trip?.activeScenarioId)
+    setSelectedDayId(active?.days[0]?.id ?? null)
+    setSelectedActivityId(null)
+    setSection("plan")
+    setMapAllDates(false)
+  }
+
+  const startScenario = (name = "What if…") => {
+    updateTrip((trip) => {
+      const next = createScenario(trip, name)
+      trip.scenarios.push(next)
+      trip.activeScenarioId = next.id
+    })
+    setModal(null)
+    setDiffOpen(true)
+    announce("Scenario created from the current plan.")
+  }
+
+  const applyActivityStatus = (activity: Activity, status: Activity["status"]) => {
+    changeScenario((working) => setActivityStatus(working, activity.id, status, status === "skipped" ? "Skipped from the itinerary." : status === "done" ? "Marked complete in Today mode." : "Restored to the plan."), status === "done" ? "Progress saved on this device." : "Itinerary updated. Reconnected route geometry is marked unknown.")
+    setPendingSkip(null)
+    setModal(null)
+  }
+
+  const handleActivityStatus = (activity: Activity, status: Activity["status"]) => {
+    if (status === "skipped" && activity.priority === "core") {
+      setPendingSkip(activity.id)
+      setModal("skip")
+      return
+    }
+    applyActivityStatus(activity, status)
+  }
+
+  const confirmCoreSkip = () => {
+    const activity = selectedDay?.activities.find((item) => item.id === pendingSkip) ?? days.flatMap((day) => day.activities).find((item) => item.id === pendingSkip)
+    if (activity) applyActivityStatus(activity, "skipped")
+  }
+
+  const handleMove = (activity: Activity, direction: -1 | 1) => {
+    changeScenario((working) => moveActivity(working, activity.id, direction), "Plan reordered. New travel connections without matching evidence are left unknown.")
+  }
+
+  const handleDelay = (activity: Activity) => {
+    changeScenario((working) => {
+      const next = structuredClone(working)
+      const target = next.days.flatMap((day) => day.activities).find((item) => item.id === activity.id)
+      if (target) {
+        const before = target.delayMinutes
+        target.delayMinutes += 15
+        next.edits.push({ id: id(), action: "delay", activityId: activity.id, before, after: target.delayMinutes, at: new Date().toISOString(), reason: "User reported a 15 minute delay." })
+      }
+      return next
+    }, "Delay added. Fixed events and unknown routes remain visible as conflicts.")
+  }
+
+  const handleAddActivity = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedDay) return
+    const form = new FormData(event.currentTarget)
+    const activity = newActivity()
+    activity.title = String(form.get("title") || "New activity").trim()
+    activity.kind = String(form.get("kind") || "place") as ActivityKind
+    activity.priority = String(form.get("priority") || "optional") as Activity["priority"]
+    activity.targetStart = String(form.get("targetStart") || "") || null
+    activity.targetEnd = String(form.get("targetEnd") || "") || null
+    activity.targetTimeText = activity.targetStart && activity.targetEnd ? `${activity.targetStart}–${activity.targetEnd}` : null
+    activity.durationMinutes = form.get("duration") ? Number(form.get("duration")) : null
+    activity.timeStatus = activity.targetTimeText ? "planned" : "unknown"
+    activity.fixed = form.get("fixed") === "on"
+    activity.fixedReason = activity.fixed ? "User marked fixed." : null
+    activity.reason = String(form.get("reason") || "")
+    changeScenario((working) => {
+      const next = structuredClone(working)
+      const day = next.days.find((item) => item.id === selectedDay.id)
+      if (day) {
+        const previous = [...day.activities].reverse().find((item) => item.status !== "skipped")
+        day.activities.push(activity)
+        if (previous) day.legs.push({
+          id: `reconnect:${previous.id}:${activity.id}`, fromActivityId: previous.id, toActivityId: activity.id, mode: "unknown", label: `${previous.title} → ${activity.title}`,
+          segments: [{ id: `unknown:${previous.id}:${activity.id}`, kind: "transfer", mode: "unknown", departure: null, arrival: null, durationMinutes: null, durationStatus: "unknown", distanceKm: null, geometry: null, geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "No route evidence has been supplied." }],
+          geometryQuality: "unknown", branchKind: "main", continuityGroup: null, reconnectRequired: true,
+        })
+      }
+      return next
+    }, "Activity added. Its route and place remain unknown until you add evidence.")
+    setSelectedActivityId(activity.id)
+    setModal(null)
+  }
+
+  const handleReplaceActivity = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedDay || !pendingReplace) return
+    const form = new FormData(event.currentTarget)
+    const title = String(form.get("title") || "").trim()
+    const reason = String(form.get("reason") || "")
+    changeScenario((working) => {
+      const next = structuredClone(working)
+      const day = next.days.find((item) => item.id === selectedDay.id)
+      const index = day?.activities.findIndex((activity) => activity.id === pendingReplace) ?? -1
+      if (!day || index < 0) return next
+      const replaced = day.activities[index]
+      const before = { title: replaced.title, placeId: replaced.placeId }
+      replaced.title = title
+      replaced.localTitle = null
+      replaced.placeId = null
+      replaced.reason = reason
+      replaced.notes = "Replacement location and route evidence are unknown."
+      replaced.kind = String(form.get("kind") || "place") as ActivityKind
+      replaced.status = "planned"
+      replaced.durationMinutes = null
+      replaced.targetStart = null
+      replaced.targetEnd = null
+      replaced.targetTimeText = null
+      replaced.timeStatus = "unknown"
+      const previous = [...day.activities.slice(0, index)].reverse().find((activity) => activity.status !== "skipped")
+      const following = day.activities.slice(index + 1).find((activity) => activity.status !== "skipped")
+      day.legs = day.legs.filter((leg) => leg.fromActivityId !== pendingReplace && leg.toActivityId !== pendingReplace)
+      for (const [from, to] of [[previous, replaced], [replaced, following]] as const) {
+        if (!from || !to) continue
+        day.legs.push({
+          id: `reconnect:${from.id}:${to.id}`, fromActivityId: from.id, toActivityId: to.id, mode: "unknown", label: `${from.title} → ${to.title}`,
+          segments: [{ id: `unknown:${from.id}:${to.id}`, kind: "transfer", mode: "unknown", departure: null, arrival: null, durationMinutes: null, durationStatus: "unknown", distanceKm: null, geometry: null, geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "Replacement route needs new evidence." }],
+          geometryQuality: "unknown", branchKind: "main", continuityGroup: null, reconnectRequired: true,
+        })
+      }
+      next.edits.push({ id: id(), action: "replace", activityId: pendingReplace, before, after: { title, placeId: null }, at: new Date().toISOString(), reason: "Replaced an optional experience." })
+      return next
+    }, "Activity replaced. Its location, schedule and new route are unknown until sourced.")
+    setSelectedActivityId(pendingReplace)
+    setPendingReplace(null)
+    setModal(null)
+  }
+
+  const handleAddCost = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!activeTrip) return
+    const form = new FormData(event.currentTarget)
+    const amount = String(form.get("amount") || "").trim()
+    const line: CostLine = {
+      id: id(), label: String(form.get("title") || "Trip cost").trim(), amountMinor: amount ? majorToMinor(Number(amount), String(form.get("currency") || "USD").toUpperCase()) : null,
+      currency: String(form.get("currency") || "USD").toUpperCase(), quantity: Number(form.get("quantity") || 1),
+      category: String(form.get("category") || "other") as CostLine["category"], status: String(form.get("status") || "planned") as CostLine["status"],
+      sourceUrl: null, note: String(form.get("note") || ""),
+    }
+    updateTrip((trip) => { trip.costs.push(line) })
+    setModal(null)
+  }
+
+  const handleAddBooking = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!activeTrip) return
+    const form = new FormData(event.currentTarget)
+    updateTrip((trip) => {
+      trip.bookings.push({
+        id: id(), title: String(form.get("title") || "Booking").trim(), kind: String(form.get("kind") || "other") as Trip["bookings"][number]["kind"],
+        status: String(form.get("status") || "planned") as Trip["bookings"][number]["status"], startsAt: null, endsAt: null,
+        provider: String(form.get("provider") || "") || null, confirmationCode: String(form.get("code") || "") || null,
+        privateNotes: String(form.get("note") || ""), costLineId: null,
+      })
+    })
+    setModal(null)
+  }
+
+  const handleNewTrip = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!store) return
+    const form = new FormData(event.currentTarget)
+    const name = String(form.get("name") || "").trim()
+    const date = String(form.get("date") || "")
+    const timezone = String(form.get("timezone") || "UTC")
+    try { new Intl.DateTimeFormat("en", { timeZone: timezone }).format() }
+    catch { setModalError("Enter a valid IANA time zone, such as Asia/Tokyo."); return }
+    if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { setModalError("Trip name and start date are required."); return }
+    const created = newTrip(name, date, timezone)
+    try {
+      const next = await addTrip(store, created)
+      undoStack.current.push(cloneStore(store))
+      setStore(next)
+      setSelectedDayId(created.scenarios[0].days[0].id)
+      setSelectedActivityId(null)
+      setModal(null)
+      announce("Trip created in your local library.")
+    } catch { setModalError("Trip could not be saved. Check available storage.") }
+  }
+
+  const exportBackup = () => {
+    if (!store) return
+    const blob = new Blob([JSON.stringify(store, null, 2)], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = `fieldtrip-${new Date().toISOString().slice(0, 10)}.json`
+    anchor.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    announce("Private trip backup exported to this device.")
+  }
+
+  const importBackup = async (file?: File) => {
+    if (!file || !store) return
+    if (file.size > 10_000_000) { announce("Import stopped: file exceeds the 10 MB limit."); return }
+    try {
+      let next: AppStore
+      let packageTrip: Trip | null = null
+      if (file.name.toLowerCase().endsWith(".zip")) {
+        packageTrip = importV11TripZip(new Uint8Array(await file.arrayBuffer()))
+        next = { ...cloneStore(store), activeTripId: packageTrip.id, trips: [...store.trips, packageTrip] }
+      } else {
+        const parsed = JSON.parse(await file.text()) as unknown
+        const validated = appStoreSchema.safeParse(parsed)
+        if (!validated.success) { announce(`Import rejected: ${validated.error.issues[0]?.message ?? "schema validation failed"}. Existing trips were kept.`); return }
+        next = validated.data
+      }
+      const valid = appStoreSchema.safeParse(next)
+      if (!valid.success) { announce(`Import rejected: ${valid.error.issues[0]?.message ?? "schema validation failed"}. Existing trips were kept.`); return }
+      next = valid.data
+      await replaceStore(next)
+      undoStack.current.push(cloneStore(store))
+      setStore(next)
+      const active = next.trips.find((trip) => trip.id === next.activeTripId)
+      setSelectedDayId(active?.scenarios.find((item) => item.id === active.activeScenarioId)?.days[0]?.id ?? null)
+      setSelectedActivityId(null)
+      setSelectedLegId(null)
+      setMapAllDates(false)
+      setSection("plan")
+      setSheet("expanded")
+      announce(packageTrip ? "Trip package imported privately on this device." : "Validated backup imported.")
+    } catch (error) {
+      announce(error instanceof Error ? `Import rejected: ${error.message}` : "Import rejected. Existing trips were kept.")
+    }
+    if (importRef.current) importRef.current.value = ""
+  }
+
+  const installOfflineMapPack = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const file = form.get("mapPack")
+    const attribution = String(form.get("attribution") ?? "").trim()
+    const licenseUrl = String(form.get("licenseUrl") ?? "").trim()
+    if (!(file instanceof File) || !file.size) { announce("Choose a PMTiles file to install."); return }
+    if (file.size > 200 * 1024 * 1024) { announce("Offline pack rejected: maximum file size is 200 MB."); return }
+    if (!attribution || /[<>]/.test(attribution)) { announce("Enter plain-text map attribution without HTML."); return }
+    try {
+      if (new URL(licenseUrl).protocol !== "https:") throw new Error("Use an HTTPS license or provider terms page.")
+    } catch {
+      announce("Enter a valid HTTPS license or provider-terms URL.")
+      return
+    }
+    if (form.get("licensed") !== "on") { announce("Confirm that this pack may be stored and used offline."); return }
+    setIsInstallingMapPack(true)
+    setMapPackStatus("Checking PMTiles metadata and available storage…")
+    try {
+      const estimate = await navigator.storage?.estimate()
+      if (estimate?.quota && (estimate.usage ?? 0) + file.size > estimate.quota * 0.9) throw new Error("Not enough browser storage is available. Remove stored files or choose a smaller pack.")
+      const probe = new File([file], "fieldtrip-pack-probe.pmtiles")
+      const archive = new PMTiles(new FileSource(probe))
+      const header = await archive.getHeader()
+      if (header.specVersion !== 3 || header.numTileEntries === 0) throw new Error("The PMTiles archive is empty or uses an unsupported format version.")
+      if (header.minLon < -180 || header.maxLon > 180 || header.minLat < -90 || header.maxLat > 90 || header.minLon > header.maxLon || header.minLat > header.maxLat) throw new Error("The archive has invalid geographic bounds.")
+      const metadata = await archive.getMetadata() as { vector_layers?: { id?: string }[] }
+      const tileType = header.tileType === TileType.Mvt ? "vector" : [TileType.Png, TileType.Jpeg, TileType.Webp].includes(header.tileType) ? "raster" : null
+      if (!tileType) throw new Error("This app supports raster PMTiles and Protomaps-compatible vector PMTiles.")
+      if (tileType === "vector") {
+        const layers = new Set(metadata.vector_layers?.map((layer) => layer.id).filter((layer): layer is string => Boolean(layer)) ?? [])
+        if (!["earth", "water", "roads"].every((layer) => layers.has(layer))) throw new Error("Vector pack needs the Protomaps earth, water and roads source layers for this map style.")
+      }
+      const zoom = Math.max(header.minZoom, Math.min(header.maxZoom, header.centerZoom))
+      const [x, y] = tileCoordinate(header.centerLon, header.centerLat, zoom)
+      const sampleTile = await archive.getZxy(zoom, x, y)
+      if (!sampleTile?.data.byteLength) throw new Error("The archive contains no readable tile at its declared center.")
+      setMapPackStatus("Verifying map pack SHA-256 · 0%")
+      const sha256 = await sha256Blob(file, (percent) => setMapPackStatus(`Verifying map pack SHA-256 · ${percent}%`))
+      const pack: OfflineMapPack = {
+        id: "active", fileName: `fieldtrip-${sha256.slice(0, 16)}.pmtiles`, originalName: file.name.slice(0, 240),
+        sizeBytes: file.size, sha256, tileType, bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
+        center: [header.centerLon, header.centerLat], minZoom: header.minZoom, maxZoom: header.maxZoom,
+        attribution: escapeAttribution(attribution), licenseUrl, installedAt: new Date().toISOString(),
+      }
+      setMapPackStatus("Saving offline map pack on this device…")
+      await saveOfflineMapPack(pack, file, (percent) => setMapPackStatus(`Saving offline map pack · ${percent}%`))
+      setOfflineMapPack(pack)
+      setMapPackStatus("Offline map pack installed on this device.")
+      announce("Offline map pack installed on this device.")
+      formElement.reset()
+    } catch (error) {
+      const message = error instanceof Error ? `Offline pack rejected: ${error.message}` : "Offline pack could not be verified."
+      setMapPackStatus(message)
+      announce(message)
+    } finally {
+      setIsInstallingMapPack(false)
+    }
+  }
+
+  const uninstallOfflineMapPack = async () => {
+    await removeOfflineMapPack()
+    setOfflineMapPack(null)
+    announce("Offline map pack removed from this device.")
+  }
+
+  const duplicateTrip = () => {
+    if (!store || !activeTrip) return
+    const copy = structuredClone(activeTrip)
+    copy.id = id()
+    copy.name = `${copy.name} copy`
+    copy.createdAt = new Date().toISOString()
+    copy.baseScenarioId = `baseline:${copy.id}`
+    const scenarioIds = new Map(copy.scenarios.map((item) => [item.id, item.id === activeTrip.baseScenarioId ? copy.baseScenarioId : id()]))
+    copy.scenarios = copy.scenarios.map((item) => ({ ...item, id: scenarioIds.get(item.id) ?? id(), immutable: item.id === activeTrip.baseScenarioId, parentScenarioId: null }))
+    copy.activeScenarioId = scenarioIds.get(activeTrip.activeScenarioId) ?? copy.scenarios[0].id
+    const next = cloneStore(store)
+    next.trips.push(copy)
+    next.activeTripId = copy.id
+    commit(next)
+    setSelectedDayId(copy.scenarios.find((item) => item.id === copy.activeScenarioId)?.days[0]?.id ?? null)
+  }
+
+  const archiveTrip = () => {
+    if (!store || !activeTrip) return
+    const remaining = store.trips.filter((trip) => trip.id !== activeTrip.id && !trip.archived)
+    if (!remaining.length) { announce("Create or restore another trip before archiving this one."); return }
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (trip) trip.archived = true
+    next.activeTripId = remaining[0].id
+    commit(next)
+    const newActive = next.trips.find((item) => item.id === next.activeTripId)
+    setSelectedDayId(newActive?.scenarios.find((item) => item.id === newActive.activeScenarioId)?.days[0]?.id ?? null)
+  }
+
+  const chooseScenario = (scenarioId: string) => {
+    updateTrip((trip) => { if (trip.scenarios.some((item) => item.id === scenarioId)) trip.activeScenarioId = scenarioId })
+    setSelectedActivityId(null)
+  }
+
+  const openSelectedActivity = (activity: Activity) => {
+    setSelectedActivityId(activity.id)
+    setSelectedLegId(null)
+    if (window.matchMedia("(max-width: 720px)").matches) setSheet("full")
+  }
+
+  const scrubToTime = (value: number) => {
+    setScrubTime(value)
+    if (!selectedDay) return
+    const timed = selectedDay.activities.flatMap((activity) => activity.targetStart ? [{ activity, value: Number(activity.targetStart.slice(0, 2)) * 60 + Number(activity.targetStart.slice(3)) }] : [])
+    const nearest = timed.sort((a, b) => Math.abs(a.value - value) - Math.abs(b.value - value))[0]
+    if (nearest) setSelectedActivityId(nearest.activity.id)
+  }
+
+  const onSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    dragStart.current = event.clientY
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const onSheetPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragStart.current === null) return
+    const delta = event.clientY - dragStart.current
+    if (delta < -50) setSheet((value) => value === "compact" ? "expanded" : "full")
+    if (delta > 50) setSheet((value) => value === "full" ? "expanded" : "compact")
+    dragStart.current = null
+  }
+
+  if (bootError) return <main className="fatal-state"><h1>Fieldtrip could not open</h1><p>{bootError}</p><button className="plain-button" onClick={exportBackup}>Export recovery copy</button></main>
+  if (!store || !activeTrip || !scenario || !selectedDay) return <main className="loading-state"><span className="loading-mark">F</span><p>Opening your trip…</p></main>
+
+  const t = (key: LabelKey) => label(activeTrip.locale, key)
+  const mapDays = mapAllDates ? shownDays : []
+  const hasSelection = Boolean(selectedActivity || selectedLeg)
+  const tripOptions = store.trips.filter((trip) => !trip.archived)
+
+  return <div className={`app-shell ${isDark ? "is-dark" : ""}`} data-section={section} data-sheet={sheet}>
+    <header className="topbar">
+      <button type="button" className="brand" onClick={() => { setSection("plan"); setSelectedActivityId(null) }}><span className="brand-mark" aria-hidden="true">f.</span><span>fieldtrip</span></button>
+      <div className="trip-select-wrap">
+        <select aria-label={t("library")} value={activeTrip.id} onChange={(event) => selectTrip(event.target.value)}>
+          {tripOptions.map((trip) => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
+        </select>
+        <ChevronDown size={14} aria-hidden="true" />
+      </div>
+      <div className="topbar-context"><span>{activeTrip.name}</span><small>{activeTrip.timezone}</small></div>
+      <div className="topbar-actions">
+        <button type="button" className="icon-button hide-mobile" aria-label="Undo last change" title="Undo" onClick={undo}><Undo2 size={16} /></button>
+        <button type="button" className="icon-button" aria-label={t("theme")} title={t("theme")} onClick={() => setTheme(theme === "system" ? "light" : theme === "light" ? "dark" : "system")}>
+          {theme === "dark" ? <Moon size={16} /> : theme === "light" ? <Sun size={16} /> : <Settings2 size={16} />}
+        </button>
+        <button type="button" className="language-button" aria-label={`${t("language")} · ${activeTrip.locale === "en" ? "KO" : "EN"}`} onClick={() => updateTrip((trip) => { trip.locale = trip.locale === "en" ? "ko" : "en" }, false)}>{activeTrip.locale === "en" ? "KO" : "EN"}</button>
+        <span className="save-status">{!isOnline ? <span className="offline-label">{t("offline")}</span> : isSaving ? "Saving…" : t("private")}</span>
+      </div>
+    </header>
+
+    <div className={`workspace ${hasSelection ? "has-inspector" : ""}`}>
+      <aside id="plan-pane" className={`plan-pane ${section === "today" || section === "bookings" || section === "more" ? "pane-special" : ""}`} aria-label={t("itinerary")}>
+        <div className="sheet-grip" onPointerDown={onSheetPointerDown} onPointerUp={onSheetPointerUp} role="separator" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={2} aria-valuenow={sheet === "compact" ? 0 : sheet === "expanded" ? 1 : 2} aria-controls="plan-pane" aria-label="Drag to resize itinerary sheet" tabIndex={0} onKeyDown={(event) => { if (event.key === "ArrowUp") setSheet("full"); if (event.key === "ArrowDown") setSheet("compact") }}><span /></div>
+        {section === "plan" || section === "map" ? <>
+          <div className="plan-heading">
+            <div className="eyebrow">{activeTrip.locale === "ko" ? "가족 여행 계획" : "FAMILY TRAVEL PLAN"}</div>
+            <div className="plan-title-row"><h1>{activeTrip.name}</h1><button type="button" className="icon-button quiet" aria-label="Trip library actions" onClick={() => setSection("more")}><MoreHorizontal size={18} /></button></div>
+            <p>{days.length} {t("days").toLowerCase()} · {activeTrip.timezone} · <span className="local-pill">{t("private")}</span></p>
+          </div>
+          <nav className="date-strip" aria-label={t("days")}>
+            {days.map((day, index) => <button type="button" aria-current={day.id === selectedDay.id ? "date" : undefined} className={`date-chip ${day.id === selectedDay.id ? "active" : ""}`} key={day.id} onClick={() => { setSelectedDayId(day.id); setMapAllDates(false); setSelectedLegId(null); setSelectedActivityId(null) }}>
+              <span>{activeTrip.locale === "ko" ? `일 ${index + 1}` : `DAY ${String(index + 1).padStart(2, "0")}`}</span><strong>{shortDate(day.date, activeTrip.locale).split(",").slice(-1)[0].trim()}</strong>
+            </button>)}
+            <button type="button" className={`date-chip all-days ${mapAllDates ? "active" : ""}`} onClick={() => setMapAllDates((value) => !value)} aria-pressed={mapAllDates}>{t("allDates")}</button>
+          </nav>
+          <div className="plan-body">
+            <div className="day-heading-row">
+              <div><div className="eyebrow">{shortDate(selectedDay.date, activeTrip.locale)}</div><h2>{selectedDay.label}</h2></div>
+              <select className="scenario-select" aria-label={t("scenario")} value={scenario.id} onChange={(event) => chooseScenario(event.target.value)}>
+                {activeTrip.scenarios.map((item) => <option key={item.id} value={item.id}>{item.immutable ? t("maximumPlan") : item.name}</option>)}
+              </select>
+            </div>
+            <div className="day-metrics" aria-label="Day overview">
+              <div><strong>{selectedDay.activities.filter((activity) => activity.status !== "skipped").length}</strong><span>{activeTrip.locale === "ko" ? "활동" : "activities"}</span></div>
+              <div><strong>{selectedDay.legs.filter((leg) => leg.segments.some((segment) => segment.geometry)).length}</strong><span>{activeTrip.locale === "ko" ? "경로 참조" : "route refs"}</span></div>
+              <div><strong>{schedule.issues.filter((issue) => issue.severity === "blocking").length + schedule.issues.filter((issue) => issue.severity === "unknown").length}</strong><span>{t("gaps")}</span></div>
+            </div>
+            <div className="plan-actions">
+              <Button size="sm" variant="outline" onClick={() => { setModal("scenario"); setModalError("") }}><Flag size={14} /> {t("branch")}</Button>
+              <Button size="sm" variant="outline" onClick={undo}><Undo2 size={14} /> Undo</Button>
+              <Button size="sm" variant="outline" onClick={() => setDiffOpen((value) => !value)}><span className="diff-dot" /> {t("reviewChanges")}</Button>
+            </div>
+            {diffOpen && <section className="diff-panel" aria-label={t("reviewChanges")}>
+              <div className="section-head"><h3>{t("reviewChanges")}</h3><button className="text-button" onClick={() => setDiffOpen(false)}>{t("close")}</button></div>
+              <p>{scenario.immutable ? t("baseline") : `${scenario.name} · ${scenario.edits.length} ${activeTrip.locale === "ko" ? "변경" : "edits"}`}</p>
+              {scenario.immutable ? <small>{activeTrip.locale === "ko" ? "기준 일정은 보존됩니다. 시나리오를 만들어 비교하세요." : "The original plan stays untouched. Create a scenario to compare changes."}</small> : <>
+                {diff.changed.slice(0, 4).map(({ baseline, current }) => <div className="diff-row" key={baseline.id}><span>{activityName(baseline, activeTrip.locale)}</span><strong>{baseline.status} → {current.status}</strong></div>)}
+                {diff.added.map((activity) => <div className="diff-row" key={activity.id}><span>{activityName(activity, activeTrip.locale)}</span><strong>Added</strong></div>)}
+                {diff.removed.map((activity) => <div className="diff-row" key={activity.id}><span>{activityName(activity, activeTrip.locale)}</span><strong>Removed</strong></div>)}
+                {!diff.changed.length && !diff.added.length && !diff.removed.length && <small>{activeTrip.locale === "ko" ? "기준 일정과 차이가 없습니다." : "No changes from the baseline."}</small>}
+                <button className="text-button" onClick={() => { chooseScenario(activeTrip.baseScenarioId); setDiffOpen(false) }}><RotateCcw size={13} /> {t("restoreBaseline")}</button>
+              </>}
+            </section>}
+            {section === "plan" && <div className="timeline-toolbar">
+              <label className="search-field"><Search size={14} /><input aria-label={t("search")} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("search")} /></label>
+              <button className="icon-button quiet" type="button" title={t("addActivity")} aria-label={t("addActivity")} onClick={() => setModal("activity")}><Plus size={18} /></button>
+            </div>}
+            {section === "map" && <div className="map-view-note"><MapPin size={15} /> {t("dayMap")} · {t("plannedOnly")}</div>}
+            {section === "plan" && <div className="timeline" aria-label={t("itinerary")}>
+              {visibleActivities.map((activity, index) => {
+                const previous = [...selectedDay.activities.slice(0, selectedDay.activities.indexOf(activity))].reverse().find((item) => item.status !== "skipped")
+                const leg = previous ? selectedDay.legs.find((item) => item.fromActivityId === previous.id && item.toActivityId === activity.id) : null
+                const segment = leg?.segments[0]
+                const routeTiming = leg ? connectionTiming(selectedDay, leg) : null
+                const selected = activity.id === selectedActivityId
+                return <div className="timeline-group" key={activity.id}>
+                  {previous && previous.kind !== "transport" && activity.kind !== "transport" && <button className={`route-row${leg?.id === selectedLegId ? " is-selected" : ""}${leg?.reconnectRequired ? " is-unknown" : ""}`} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id) }}>
+                    <span className="route-glyph" aria-hidden="true">{segment?.kind === "walk" ? "⌁" : "↗"}</span>
+                    <span><strong>{leg?.segments.map((item) => `${item.mode} · ${item.kind}`).join(" + ") || "unknown · transfer"}</strong><small>{routeTiming?.departure && routeTiming.arrival ? `${routeTiming.timingSource === "planned" ? "Plan " : ""}${routeTiming.departure} → ${routeTiming.arrival}` : `${segment?.departure ?? "—"} → ${segment?.arrival ?? "—"}`} · {routeTiming?.durationMinutes === null || !routeTiming ? t("unknown") : `${Math.round(routeTiming.durationMinutes)} min ${leg?.segments.some((item) => item.durationStatus === "estimate") ? "ref" : ""}`}</small></span>
+                    <span className="route-evidence">{leg?.reconnectRequired ? t("routeUnknown") : segment?.geometryQuality === "reference" ? "OSM ref" : t("unsourced")}</span>
+                  </button>}
+                  <article className={`activity-card${selected ? " is-selected" : ""}${activity.status === "skipped" ? " is-skipped" : ""}`} data-activity-id={activity.id} data-priority={activity.priority} data-status={activity.status}>
+                    <button className="activity-main" type="button" onClick={() => openSelectedActivity(activity)} aria-expanded={selected}>
+                      <span className="activity-index" style={{ "--day-accent": routePaletteColor(activeDateIndex) } as CSSProperties}>{String(index + 1).padStart(2, "0")}</span>
+                      <span className="activity-copy"><span className="activity-time">{itineraryTime(activity, activeTrip.locale)}</span><strong>{activityName(activity, activeTrip.locale)}</strong><span className="activity-meta"><span>{statusLabel(activity, activeTrip.locale)}</span><i /> <span>{durationSummary(activity, activeTrip.locale)}</span></span></span>
+                      <span className={`priority-mark priority-${activity.priority}`} aria-label={statusLabel(activity, activeTrip.locale)} />
+                    </button>
+                    <div className="activity-actions">
+                      {activity.status === "skipped" ? <button type="button" className="text-button" onClick={() => handleActivityStatus(activity, "planned")}><RotateCcw size={13} /> {t("restore")}</button> : <>
+                        <button type="button" className="icon-button tiny" aria-label={t("moveUp")} title={t("moveUp")} disabled={activity.fixed || index === 0} onClick={() => handleMove(activity, -1)}><ArrowUp size={14} /></button>
+                        <button type="button" className="icon-button tiny" aria-label={t("moveDown")} title={t("moveDown")} disabled={activity.fixed || index === selectedDay.activities.length - 1} onClick={() => handleMove(activity, 1)}><ArrowDown size={14} /></button>
+                        <button type="button" className="text-button" onClick={() => handleActivityStatus(activity, "skipped")}>{t("skip")}</button>
+                        {activity.priority === "optional" && !activity.fixed && <button type="button" className="text-button" onClick={() => { setPendingReplace(activity.id); setModal("replace") }}>{activeTrip.locale === "ko" ? "대체" : "Replace"}</button>}
+                        <button type="button" className="icon-button tiny done-action" aria-label={t("done")} title={t("done")} onClick={() => handleActivityStatus(activity, "done")}><Check size={14} /></button>
+                      </>}
+                    </div>
+                  </article>
+                </div>
+              })}
+              {visibleActivities.length === 0 && <div className="empty-state">{activeTrip.locale === "ko" ? "검색 결과가 없습니다." : "No matching activities."}</div>}
+              <Button className="add-activity-button" variant="outline" onClick={() => setModal("activity")}><Plus size={15} /> {t("addActivity")}</Button>
+              {dropFirstActivities(selectedDay).length > 0 && <div className="drop-first"><Heart size={14} /><span>{activeTrip.locale === "ko" ? "피로가 쌓이면 먼저 조정할 활동" : "Drop first if the day runs long"}</span><strong>{dropFirstActivities(selectedDay).slice(0, 2).map((activity) => activityName(activity, activeTrip.locale)).join(" · ")}</strong></div>}
+            </div>}
+          </div>
+        </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
+          : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} />}
+      </aside>
+
+      <main className="map-region" aria-label={t("map")}>
+        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={offlineMapPack?.sha256 ?? "online-map"} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} offlineMapPack={offlineMapPack} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId) }} /></Suspense>
+        <div className="map-top-controls">
+          <div className="map-scope-switch"><button type="button" className={!mapAllDates ? "active" : ""} onClick={() => setMapAllDates(false)}>{t("dayMap")}</button><button type="button" className={mapAllDates ? "active" : ""} onClick={() => setMapAllDates(true)}>{t("tripMap")}</button></div>
+          <div className="map-status-pills"><span className="map-provider-pill"><Compass size={13} /> {offlineMapPack ? (activeTrip.locale === "ko" ? "오프라인 지역 팩" : "Offline regional pack") : "OpenStreetMap"}</span><span className="route-day-legend"><i style={{ backgroundColor: routePaletteColor(activeDateIndex) }} /> {shortDate(selectedDay.date, activeTrip.locale)}</span></div>
+        </div>
+        <div className="time-scrubber">
+          <div className="scrubber-heading"><span><Clock3 size={14} /> {t("timeScrub")}</span><strong>{clockValue(scrubTime)}</strong></div>
+          <input type="range" min={0} max={1439} step={15} value={scrubTime} aria-label={t("timeScrub")} onChange={(event) => scrubToTime(Number(event.target.value))} />
+          <small>{t("plannedOnly")}</small>
+        </div>
+        {isDark && <div className="map-theme-note" aria-hidden="true">{activeTrip.locale === "ko" ? "지도 배경은 온라인 OpenStreetMap 타일입니다." : "Basemap tiles require a connection."}</div>}
+      </main>
+      {hasSelection && <aside className="inspector" aria-label={t("selected")}>
+        <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} /> : selectedActivity ? <ActivityInspector trip={activeTrip} activity={selectedActivity} place={selectedPlace} locale={activeTrip.locale} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} /> : null}
+      </aside>}
+
+      <nav className="mobile-nav" aria-label="Main navigation">
+        <button type="button" className={section === "map" ? "active" : ""} onClick={() => { setSection("map"); setSheet("compact") }}><MapPin size={17} /><span>{t("map")}</span></button>
+        <button type="button" className={section === "plan" ? "active" : ""} onClick={() => { setSection("plan"); setSheet("expanded") }}><CalendarDays size={17} /><span>{t("plan")}</span></button>
+        <button type="button" className={section === "today" ? "active" : ""} onClick={() => { setSection("today"); setSheet("full") } }><Compass size={17} /><span>{t("today")}</span></button>
+        <button type="button" className={section === "bookings" ? "active" : ""} onClick={() => { setSection("bookings"); setSheet("full") }}><WalletCards size={17} /><span>{t("bookings")}</span></button>
+        <button type="button" className={section === "more" ? "active" : ""} onClick={() => { setSection("more"); setSheet("full") }}><MoreHorizontal size={17} /><span>{t("more")}</span></button>
+      </nav>
+    </div>
+
+    {toast && <div className="toast-message" role="status">{toast}</div>}
+    <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
+    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setModalError("") }}>
+      {modal === "trip" && <form className="modal-form" onSubmit={(event) => void handleNewTrip(event)}>
+        <label>{t("name")}<input name="name" required maxLength={240} placeholder={activeTrip.locale === "ko" ? "예: 교토 가족 여행" : "e.g. Kyoto family weekend"} /></label>
+        <label>{t("start")}<input name="date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+        <label>{t("timezone")}<input name="timezone" required defaultValue="Asia/Tokyo" /></label>
+        {modalError && <p className="form-error">{modalError}</p>}<p className="form-note">{t("future")}</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("addTrip")}</Button></div>
+      </form>}
+      {modal === "activity" && <form className="modal-form" onSubmit={handleAddActivity}>
+        <label>{t("title")}<input name="title" required maxLength={500} defaultValue="" autoFocus /></label>
+        <div className="form-grid"><label>Type<select name="kind" defaultValue="place"><option value="place">Place</option><option value="meal">Meal</option><option value="rest">Rest</option><option value="transport">Transport</option><option value="event">Event</option><option value="logistics">Logistics</option></select></label><label>{t("priority")}<select name="priority" defaultValue="optional"><option value="core">{t("core")}</option><option value="strong">{t("strong")}</option><option value="optional">{t("optional")}</option><option value="recovery">{t("recovery")}</option></select></label></div>
+        <div className="form-grid"><label>{t("start")}<input name="targetStart" type="time" /></label><label>{t("end")}<input name="targetEnd" type="time" /></label></div>
+        <label>{t("dwell")} · {activeTrip.locale === "ko" ? "분 (선택)" : "minutes (optional)"}<input name="duration" type="number" min="0" max="1440" /></label><label className="check-field"><input name="fixed" type="checkbox" />{t("fixed")}</label><label>{t("note")}<textarea name="reason" rows={2} maxLength={5000} /></label>
+        <p className="form-note">{activeTrip.locale === "ko" ? "위치와 이동 경로는 추가할 때까지 미확인 상태로 둡니다." : "Place and route stay unknown until you add evidence."}</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("save")}</Button></div>
+      </form>}
+      {modal === "replace" && <form className="modal-form" onSubmit={handleReplaceActivity}>
+        <label>{t("title")}<input name="title" required maxLength={500} autoFocus /></label><label>Type<select name="kind" defaultValue="place"><option value="place">Place</option><option value="meal">Meal</option><option value="rest">Rest</option><option value="event">Event</option><option value="other">Other</option></select></label><label>{t("note")}<textarea name="reason" rows={2} maxLength={5000} /></label><p className="form-note">{activeTrip.locale === "ko" ? "이전 장소와의 경로 및 운영 시간은 근거를 추가할 때까지 미확인입니다." : "The replacement’s location, route and operating details stay unknown until sourced."}</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => { setPendingReplace(null); setModal(null) }}>{t("cancel")}</Button><Button type="submit">{activeTrip.locale === "ko" ? "활동 대체" : "Replace activity"}</Button></div>
+      </form>}
+      {modal === "cost" && <form className="modal-form" onSubmit={handleAddCost}>
+        <label>{t("title")}<input name="title" required maxLength={500} /></label><div className="form-grid"><label>{t("amount")}<input name="amount" type="number" min="0" step="0.01" /></label><label>{t("currency")}<input name="currency" defaultValue="USD" maxLength={3} /></label></div>
+        <div className="form-grid"><label>Quantity<input name="quantity" type="number" min="0.01" step="0.01" defaultValue="1" /></label><label>Category<select name="category"><option value="other">Other</option><option value="transport">Transport</option><option value="ticket">Ticket</option><option value="stay">Stay</option><option value="food">Food</option></select></label></div>
+        <label>{t("status")}<select name="status"><option value="planned">Planned</option><option value="booked">Booked</option><option value="paid">Paid</option><option value="unknown">Unknown</option></select></label><label>{t("note")}<textarea name="note" rows={2} /></label><div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("save")}</Button></div>
+      </form>}
+      {modal === "booking" && <form className="modal-form" onSubmit={handleAddBooking}>
+        <label>{t("title")}<input name="title" required maxLength={500} /></label><div className="form-grid"><label>Type<select name="kind"><option value="transport">Transport</option><option value="flight">Flight</option><option value="stay">Stay</option><option value="ticket">Ticket</option><option value="meal">Meal</option><option value="other">Other</option></select></label><label>{t("status")}<select name="status"><option value="planned">Planned</option><option value="reserved">Reserved</option><option value="confirmed">Confirmed</option><option value="unknown">Unknown</option></select></label></div>
+        <label>{t("provider")}<input name="provider" maxLength={240} /></label><label>{t("bookingCode")}<input name="code" maxLength={1000} autoComplete="off" /></label><label>{t("note")}<textarea name="note" rows={2} maxLength={10000} /></label><p className="form-note">{t("private")}. Backup exports include these booking details.</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("save")}</Button></div>
+      </form>}
+      {modal === "scenario" && <form className="modal-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); startScenario(String(form.get("name") || "What if…")) }}>
+        <label>{t("scenarioName")}<input name="name" maxLength={240} defaultValue="What if we skip one stop?" autoFocus /></label><p className="form-note">{activeTrip.locale === "ko" ? "기준 일정은 그대로 보존하고 별도 시나리오에서 변경을 검토합니다." : "The baseline stays immutable. Changes apply only to this separate scenario."}</p>{modalError && <p className="form-error">{modalError}</p>}<div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("createScenario")}</Button></div>
+      </form>}
+      {modal === "skip" && <div className="modal-form"><p className="core-warning"><Flag size={16} /> {t("deleteCoreWarn")}</p><div className="modal-actions"><Button variant="outline" onClick={() => { setPendingSkip(null); setModal(null) }}>{t("cancel")}</Button><Button variant="destructive" onClick={confirmCoreSkip}>{t("confirmSkip")}</Button></div></div>}
+    </ModalShell>}
+  </div>
+}
+
+function routePaletteColor(index: number) {
+  return ["#51708b", "#9c624f", "#707a55", "#826d99", "#a08045", "#4b8584", "#a45d76", "#6e77a5", "#86704a", "#4d7780", "#9a6557"][index % 11]
+}
+
+function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }: { day: DayPlan; activity: Activity | null; locale: Locale; onSelect: (activity: Activity) => void; onDone: (activity: Activity) => void; onDelay: (activity: Activity) => void; onSkip: (activity: Activity) => void }) {
+  const t = (key: LabelKey) => label(locale, key)
+  const name = activity ? activityName(activity, locale) : locale === "ko" ? "남은 활동이 없습니다." : "No planned activity remains."
+  return <div className="special-panel today-panel">
+    <div className="eyebrow">{t("today").toUpperCase()} · {shortDate(day.date, locale)}</div><h2>{locale === "ko" ? "지금부터 다음 일정까지" : "From here to what’s next"}</h2>
+    <p className="muted-copy">{t("plannedOnly")}</p>
+    <section className="next-action-card"><div className="eyebrow">{locale === "ko" ? "다음 활동" : "NEXT UP"}</div><h3>{name}</h3>{activity && <><p>{itineraryTime(activity, locale)}</p><p>{durationSummary(activity, locale)}</p><div className="today-actions"><Button onClick={() => onDone(activity)}><Check size={15} /> {t("done")}</Button><Button variant="outline" onClick={() => onDelay(activity)}>+15 min</Button><Button variant="outline" onClick={() => onSkip(activity)}>{t("skip")}</Button></div><button className="text-button" onClick={() => onSelect(activity)}>{locale === "ko" ? "상세 정보" : "Open details"} ↗</button></>}</section>
+    <section className="today-safety"><h3>{t("latestSafe")}</h3><p>{day.lastDeparture?.at ? `${day.lastDeparture.at} · ${day.lastDeparture.label}` : t("notSet")}</p><span className="evidence-pill">{day.lastDeparture?.source === "verified" ? t("verified") : t("unknown")}</span></section>
+    <section className="today-safety"><h3>{t("transport")}</h3><p>{locale === "ko" ? "실시간 운행·지연 정보는 연결되지 않았습니다." : "Live transit conditions are not connected. Verify the next service with the operator."}</p></section>
+    <p className="private-note">{t("private")}</p>
+  </div>
+}
+
+function majorToMinor(amount: number, currency: string) {
+  if (!Number.isFinite(amount) || amount < 0) return null
+  try {
+    const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
+    const minor = Math.round(amount * 10 ** digits)
+    return Number.isSafeInteger(minor) && minor <= 1_000_000_000 ? minor : null
+  } catch { return null }
+}
+
+function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownCount }: { trip: Trip; locale: Locale; onAddBooking: () => void; onAddCost: () => void; totals: { currency: string; amount: number }[]; unknownCount: number }) {
+  const t = (key: LabelKey) => label(locale, key)
+  const money = (amount: number, currency: string) => {
+    const digits = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
+    return new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US", { style: "currency", currency, maximumFractionDigits: digits }).format(amount / 10 ** digits)
+  }
+  return <div className="special-panel booking-panel"><div className="eyebrow">{t("bookings").toUpperCase()} · {t("private")}</div><h2>{locale === "ko" ? "예약과 여행 비용" : "Bookings & trip costs"}</h2>
+    <div className="cost-total"><span>{t("total")}</span><strong>{totals.length ? totals.map(({ amount, currency }) => <span key={currency}>{money(amount, currency)}</span>) : t("unknown")}</strong><small>{t("unknownCosts")} {unknownCount > 0 && `(${unknownCount})`}</small></div>
+    <div className="section-head"><h3>{t("bookings")}</h3><Button size="sm" variant="outline" onClick={onAddBooking}><Plus size={14} /> {t("addBooking")}</Button></div>
+    {!trip.bookings.length ? <div className="empty-state">{t("noBookings")}</div> : <div className="booking-list">{trip.bookings.map((booking) => <article key={booking.id} className="booking-item"><div className="booking-icon"><WalletCards size={15} /></div><div><strong>{booking.title}</strong><span>{booking.kind} · {booking.status}</span>{booking.provider && <small>{booking.provider}</small>}{booking.confirmationCode && <small className="private-code">{t("bookingCode")}: {booking.confirmationCode}</small>}</div></article>)}</div>}
+    <div className="section-head cost-head"><h3>{t("cost")}</h3><Button size="sm" variant="outline" onClick={onAddCost}><Plus size={14} /> {t("addCost")}</Button></div>
+    {!trip.costs.length ? <div className="empty-state">{t("noCosts")}</div> : <div className="cost-list">{trip.costs.map((line) => <article key={line.id}><span>{line.label}<small>{line.category} · {line.status} · ×{line.quantity}</small></span><strong>{line.amountMinor === null ? t("unknown") : money(line.amountMinor * line.quantity, line.currency)}</strong></article>)}</div>}
+    <p className="form-note">{locale === "ko" ? "출처 가격은 미확인 견적으로 표시되며 확인된 합계에서 제외됩니다. 예약은 제공자가 확인하지 않습니다." : "Source prices remain unconfirmed quotes and are excluded from known totals. Booking states are not provider-confirmed."}</p>
+  </div>
+}
+
+function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onImport, onPrint, onTheme, theme }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system" }) {
+  const t = (key: LabelKey) => label(locale, key)
+  return <div className="special-panel more-panel"><div className="eyebrow">{t("more").toUpperCase()}</div><h2>{locale === "ko" ? "여행 설정 및 데이터" : "Trip tools & data"}</h2><p>{t("future")}</p>
+    <section className="tool-section"><h3>{t("library")}</h3><div className="tool-row"><span>{store.trips.filter((item) => !item.archived).length} trips</span><Button size="sm" onClick={onNew}><Plus size={14} /> {t("newTrip")}</Button></div><div className="tool-actions"><Button variant="outline" onClick={onDuplicate}>{t("duplicate")}</Button><Button variant="outline" onClick={onArchive}><Trash2 size={14} /> {t("archive")}</Button></div></section>
+    <section className="tool-section"><h3>{t("theme")}</h3><div className="theme-options">{(["system", "light", "dark"] as const).map((value) => <button key={value} type="button" className={theme === value ? "selected" : ""} onClick={() => onTheme(value)}>{value === "system" ? <Settings2 size={14} /> : value === "light" ? <Sun size={14} /> : <Moon size={14} />}{value}</button>)}</div></section>
+    <section className="tool-section"><h3>{locale === "ko" ? "백업 및 출력" : "Backup & print"}</h3><div className="tool-actions"><Button variant="outline" onClick={onExport}><Download size={14} /> {t("export")}</Button><Button variant="outline" onClick={onImport}><Upload size={14} /> {t("import")}</Button><Button variant="outline" onClick={onPrint}>{t("print")}</Button></div><p className="form-note">{locale === "ko" ? "검증된 Fieldtrip JSON 백업 또는 지원되는 여행 패키지 ZIP을 가져옵니다. 최대 10 MB이며 오류가 나면 기존 여행을 유지합니다." : "Import a validated Fieldtrip JSON backup or supported trip package ZIP. Maximum 10 MB; rejected files leave existing trips intact."}</p></section>
+    <section className="tool-section"><h3>{locale === "ko" ? "오프라인 및 지도" : "Offline & maps"}</h3>
+      {offlineMapPack ? <>
+        <p>{offlineMapPack.originalName} · {(offlineMapPack.sizeBytes / 1_048_576).toFixed(1)} MB · {offlineMapPack.tileType} · {offlineMapPack.minZoom}–{offlineMapPack.maxZoom} zoom</p>
+        <p>{offlineMapPack.attribution.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'")}</p>
+        <p>SHA-256 · {offlineMapPack.sha256}</p>
+        <p><a href={offlineMapPack.licenseUrl} target="_blank" rel="noopener noreferrer">License or provider terms ↗</a></p>
+        <span className="evidence-pill">{locale === "ko" ? "이 기기에 저장된 오프라인 지도" : "Offline map stored on this device"}</span>
+        <div className="tool-actions"><Button variant="outline" onClick={onRemoveMapPack}>{locale === "ko" ? "팩 제거" : "Remove map pack"}</Button></div>
+      </> : <>
+        <p>{locale === "ko" ? "PMTiles 형식의 허가된 지역 팩을 기기에 직접 설치할 수 있습니다. 지도 파일은 업로드되지 않습니다." : "Install a PMTiles regional pack that permits offline use. The file stays on this device and is never uploaded."}</p>
+        <form className="modal-form map-pack-form" onSubmit={onInstallMapPack}>
+          <label>{locale === "ko" ? "PMTiles 파일 (최대 200 MB)" : "PMTiles file (up to 200 MB)"}<input type="file" name="mapPack" accept=".pmtiles,application/vnd.pmtiles" required /></label>
+          <label>{locale === "ko" ? "지도 출처 표시 (일반 텍스트)" : "Map attribution (plain text)"}<input name="attribution" required maxLength={500} placeholder="© OpenStreetMap contributors" /></label>
+          <label>{locale === "ko" ? "라이선스 또는 제공자 약관" : "License or provider terms"}<input name="licenseUrl" type="url" required placeholder="https://…" /></label>
+          <label className="check-field"><input type="checkbox" name="licensed" required />{locale === "ko" ? "오프라인 저장 및 사용 권한이 있는 팩임을 확인합니다." : "I have permission to store and use this pack offline."}</label>
+          <p className="form-note">{locale === "ko" ? "PMTiles 파일은 IndexedDB에 저장되며 SHA-256·중심 타일을 확인합니다. 벡터 팩은 Protomaps earth/water/roads 레이어가 필요합니다." : "The file is saved in IndexedDB and checked by SHA-256 and a readable center tile. Vector packs need Protomaps earth/water/roads layers."}</p>
+          <Button type="submit" variant="outline" disabled={isInstallingMapPack}>{isInstallingMapPack ? (locale === "ko" ? "확인 중…" : "Verifying…") : locale === "ko" ? "오프라인 팩 설치" : "Install offline map"}</Button>
+        </form>
+        {mapPackStatus && <p className="form-note map-pack-status" role="status">{mapPackStatus}</p>}
+        <span className="evidence-pill">{locale === "ko" ? "오프라인 일정 · 지역 지도 팩 없음" : "Offline itinerary · no regional map pack"}</span>
+      </>}
+    </section>
+    <section className="tool-section"><h3>{locale === "ko" ? "현재 여행" : "Current trip"}</h3><p>{trip.name} · {trip.timezone}</p><p>{trip.legacySource ? `Imported source files · ${trip.legacySource.files.length}` : "Personal trip"}</p></section>
+    {trip.familyProfile && <section className="tool-section package-section"><h3>{locale === "ko" ? "여행 인원 및 돌봄" : "Travel party & care"}</h3>
+      <p>{trip.familyProfile.adults ?? (locale === "ko" ? "미확인" : "Unknown")} {locale === "ko" ? "명 성인" : "adults"} · {trip.familyProfile.infantAgeMonths === null ? (locale === "ko" ? "영아 나이 미확인" : "infant age unknown") : `${trip.familyProfile.infantAgeMonths} ${locale === "ko" ? "개월 영아" : "month infant"}`}</p>
+      {trip.familyProfile.policies.length > 0 && <details className="package-details"><summary>{locale === "ko" ? `가족 정책 · ${trip.familyProfile.policies.length}` : `Family policies · ${trip.familyProfile.policies.length}`}</summary><ul>{trip.familyProfile.policies.map((item, index) => <li key={index}>{item}</li>)}</ul></details>}
+      {trip.familyProfile.warmRefuges.length > 0 && <details className="package-details"><summary>{locale === "ko" ? `온열 휴식처 · ${trip.familyProfile.warmRefuges.length}` : `Warm rest stops · ${trip.familyProfile.warmRefuges.length}`}</summary><ul>{trip.familyProfile.warmRefuges.map((item, index) => <li key={index}><strong>{item.place}</strong> · {item.status}{item.sourceUrl && <> · <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">Source ↗</a></>}</li>)}</ul></details>}
+      {trip.familyProfile.operatorQuestions.map((item, index) => <p className="form-note" key={index}>{item}</p>)}
+    </section>}
+    {trip.planningConstraints && trip.planningConstraints.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "여행 제약 조건" : "Trip constraints"}</h3><ul className="package-list">{trip.planningConstraints.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
+    {trip.conditionalPlans && trip.conditionalPlans.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "조건별 대안" : "Conditional alternatives"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.conditionalPlans.length}개 대안 보기` : `Review ${trip.conditionalPlans.length} alternatives`}</summary>{trip.conditionalPlans.map((item) => <article className="package-entry" key={item.id}><strong>{item.day ? `${locale === "ko" ? "일차" : "Day"} ${item.day} · ` : ""}{item.trigger}</strong><p>{item.action}</p>{item.preserve.length > 0 && <small>{locale === "ko" ? "유지" : "Preserve"}: {item.preserve.join(" · ")}</small>}<span className="evidence-pill">{locale === "ko" ? "별도 시나리오 검토 필요" : "Requires a separate scenario review"}</span></article>)}</details></section>}
+    {trip.preflightTasks && trip.preflightTasks.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "출발 전 확인" : "Preflight checks"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.preflightTasks.length}개 확인 항목` : `${trip.preflightTasks.length} checks`}</summary><ul>{trip.preflightTasks.map((item, index) => <li key={index}><strong>{item.when} · {item.task}</strong><small>{item.status} · {item.detail}</small></li>)}</ul></details></section>}
+    {trip.openItems && trip.openItems.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "미해결 항목" : "Open items"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.openItems.length}개 미해결` : `${trip.openItems.length} unresolved`}</summary><ul>{trip.openItems.map((item) => <li key={item.id}><strong>{item.id} · {item.status}</strong><small>{item.detail}</small></li>)}</ul></details></section>}
+    <section className="tool-section"><h3>{locale === "ko" ? "지도 글꼴 라이선스" : "Map label license"}</h3><p>Noto Sans glyph data · SIL Open Font License 1.1</p><a href={`${import.meta.env.BASE_URL}glyphs/OFL.txt`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "라이선스 보기 ↗" : "View license ↗"}</a></section>
+  </div>
+}
+
+function ActivityInspector({ trip, activity, place, locale, onDirections }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; locale: Locale; onDirections: () => void }) {
+  const t = (key: LabelKey) => label(locale, key)
+  const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
+  const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
+  const origin = activity.transport ? trip.places.find((item) => item.id === activity.transport?.fromPlaceId) : undefined
+  const activityEvidence = (activity.evidenceIds ?? []).map((id) => trip.evidence.find((item) => item.id === id)).filter((item): item is Evidence => item !== undefined)
+  const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
+  return <div className="inspector-body">
+    <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
+    <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {t("noWeather")}</dd></div>}</dl>
+    {activity.transport ? <div className="inspector-section"><h3>{locale === "ko" ? "이동 구간" : "Travel segment"}</h3><dl className="inspector-facts">
+      <div><dt>{locale === "ko" ? "출발" : "From"}</dt><dd>{origin?.name ?? t("unknown")}</dd></div>
+      <div><dt>{locale === "ko" ? "도착" : "To"}</dt><dd>{place?.name ?? t("unknown")}</dd></div>
+      <div><dt>{locale === "ko" ? "수단" : "Mode"}</dt><dd>{activity.transport.mode}</dd></div>
+      <div><dt>{locale === "ko" ? "승차 위치" : "Board at"}</dt><dd>{activity.transport.boardAt ?? t("unknown")}</dd></div>
+      <div><dt>{locale === "ko" ? "하차 위치" : "Exit at"}</dt><dd>{activity.transport.exitAt ?? t("unknown")}</dd></div>
+      <div><dt>{locale === "ko" ? "경로 선" : "Route line"}</dt><dd>{activity.transport.geometryQuality === "unknown" ? t("unknown") : activity.transport.geometryQuality}</dd></div>
+    </dl>
+    {activity.transport.operatorPolicy && <p>{activity.transport.operatorPolicy}</p>}
+    {activity.transport.sourceUrl && <a href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
+    </div> : <>
+      <div className="inspector-section"><h3>{t("access")}</h3><dl className="access-grid">{unknownFields.map((field) => <div key={field}><dt>{t(fieldLabel[field])}</dt><dd>{place?.familyAccess[field] || t("unknown")}</dd></div>)}</dl></div>
+      <div className="inspector-section"><h3>{t("photo")}</h3><div className="photo-empty"><span className="photo-placeholder"><MapPin size={17} /></span><span>{t("noPhoto")}</span></div></div>
+    </>}
+    <div className="inspector-section"><h3>{t("evidence")}</h3>{fieldEvidence.length ? fieldEvidence.map((evidence) => <div className="evidence-item" key={evidence.id}><span className={`evidence-dot evidence-${evidence.status}`} /><span><strong>{evidence.field}</strong><small>{evidence.status} · {evidence.observedAt ?? t("unknown")}</small>{evidence.note && <small>{evidence.note}</small>}{evidence.sourceUrl && <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">{evidence.sourceName ?? "Source"} ↗</a>}</span></div>) : <p>{t("noEvidence")}</p>}</div>
+    {activity.notes && <div className="inspector-section"><h3>{locale === "ko" ? "현장 메모" : "Field notes"}</h3><p className="field-notes">{activity.notes}</p></div>}
+    {!activity.transport && <><div className="inspector-section"><h3>{t("meals")}</h3><p>{activity.kind === "rest" || activity.kind === "meal" ? activity.notes || t("unknown") : t("unknown")}</p></div><div className="inspector-section"><h3>{t("weather")}</h3><p>{t("noWeather")}</p></div></>}
+    {place?.address && <p className="address-line"><MapPin size={13} /> {place.address}</p>}
+    <Button className="directions-button" onClick={onDirections}><Compass size={15} /> {t("navigation")}</Button>
+    <small className="inspector-private">{trip.legacySource ? "Legacy fields preserved in this trip’s export." : t("private")}</small>
+  </div>
+}
+
+function LegInspector({ trip, leg, locale }: { trip: Trip; leg: Trip["scenarios"][number]["days"][number]["legs"][number]; locale: Locale }) {
+  const t = (key: LabelKey) => label(locale, key)
+  const from = trip.scenarios.flatMap((scenario) => scenario.days).flatMap((day) => day.activities).find((activity) => activity.id === leg.fromActivityId)
+  const to = trip.scenarios.flatMap((scenario) => scenario.days).flatMap((day) => day.activities).find((activity) => activity.id === leg.toActivityId)
+  return <div className="inspector-body"><p className="inspector-reason">{from?.title ?? t("unknown")} → {to?.title ?? t("unknown")}</p>
+    {leg.segments.map((segment) => <section className="segment-detail" key={segment.id}><div className="segment-title"><span>{segment.mode} · {segment.kind}</span><span className={`evidence-pill ${segment.geometryQuality}`}>{segment.geometryQuality}</span></div>
+      <dl className="inspector-facts"><div><dt>{t("depart")}</dt><dd>{segment.departure ?? "—"}</dd></div><div><dt>{t("arrive")}</dt><dd>{segment.arrival ?? "—"}</dd></div><div><dt>{t("duration")}</dt><dd>{segment.durationMinutes === null ? t("unknown") : `~${Math.round(segment.durationMinutes)} min · ${segment.durationStatus}`}</dd></div><div><dt>{t("boarding")}</dt><dd>{segment.boardAt ?? t("unknown")}</dd></div><div><dt>{t("exit")}</dt><dd>{segment.exitAt ?? t("unknown")}</dd></div></dl>
+      <p>{segment.note || t("noEvidence")}</p>{segment.sourceUrl && <a href={segment.sourceUrl} target="_blank" rel="noopener noreferrer">{segment.sourceName ?? "Route source"} ↗</a>}
+    </section>)}
+    {leg.reconnectRequired && <div className="route-warning"><CircleHelp size={15} /> {t("unknownRoute")}</div>}
+    <p className="inspector-private">{trip.timezone} · {t("plannedOnly")}</p>
+  </div>
+}
+
+function ModalShell({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose() }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onClose])
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-head"><h2 id="dialog-title">{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={17} /></button></div>{children}</section></div>
+}

@@ -1,0 +1,329 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { addProtocol, AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Point as MapPoint, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from "maplibre-gl"
+import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
+import { PMTiles, Protocol } from "pmtiles"
+import type { Feature, FeatureCollection, LineString, Point as GeoJSONPoint } from "geojson"
+import type { DayPlan, Place } from "@/domain/model"
+import { connectionTiming } from "@/domain/schedule"
+import type { OfflineMapPack } from "@/lib/database"
+import { IndexedDbPackSource } from "@/lib/offline-pmtiles"
+
+type Props = {
+  day: DayPlan
+  allDays?: DayPlan[]
+  places: Place[]
+  selectedActivityId: string | null
+  selectedLegId: string | null
+  dark: boolean
+  offlineMapPack: OfflineMapPack | null
+  onSelectActivity: (id: string) => void
+  onSelectLeg: (id: string) => void
+}
+
+const OSM_ATTRIBUTION = "© OpenStreetMap contributors"
+let offlineProtocol: Protocol | null = null
+setWorkerUrl(mapWorkerUrl)
+
+function installProtocol(pack: OfflineMapPack) {
+  if (!offlineProtocol) {
+    offlineProtocol = new Protocol()
+    addProtocol("pmtiles", offlineProtocol.tile)
+  }
+  offlineProtocol.add(new PMTiles(new IndexedDbPackSource(pack)))
+}
+
+const routePalette = ["#51708b", "#9c624f", "#707a55", "#826d99", "#a08045", "#4b8584", "#a45d76", "#6e77a5", "#86704a", "#4d7780", "#9a6557"]
+
+function routeGeoJson(days: DayPlan[], selectedLegId: string | null) {
+  const features: Feature<LineString>[] = []
+  for (const [dayIndex, day] of days.entries()) {
+    for (const [index, leg] of day.legs.entries()) {
+      const segment = leg.segments.find((item) => item.geometry && item.geometry.length > 1)
+      if (!segment?.geometry) continue
+      const line: Feature<LineString> = {
+        type: "Feature",
+        id: leg.id,
+        properties: {
+          legId: leg.id,
+          dayId: day.id,
+          color: routePalette[dayIndex % routePalette.length],
+          weight: leg.id === selectedLegId ? 6 : 3.5,
+          offset: (dayIndex - (days.length - 1) / 2) * 2.5 + (index - (day.legs.length - 1) / 2) * 1.4,
+        },
+        geometry: { type: "LineString", coordinates: segment.geometry },
+      }
+      features.push(line)
+    }
+  }
+  return { type: "FeatureCollection", features } as FeatureCollection<LineString>
+}
+
+function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, selectedLegId: string | null) {
+  const features: Feature<GeoJSONPoint>[] = []
+  for (const day of days) {
+    for (const leg of day.legs) {
+      if (!selectedLegId || leg.id !== selectedLegId) continue
+      const segment = leg.segments.find((item) => item.geometry && item.geometry.length > 1)
+      if (!segment?.geometry) continue
+      const timing = connectionTiming(day, leg)
+      const duration = timing.durationMinutes === null ? "duration unknown" : `${Math.round(timing.durationMinutes)} min`
+      const timingLabel = `depart ${timing.departure ?? "—"} · arrive ${timing.arrival ?? "—"} · ${duration}`
+      const coordinateIndex = Math.floor((segment.geometry.length - 1) / 2)
+      let anchor = segment.geometry[coordinateIndex]
+      const lineOffset = (days.indexOf(day) - (days.length - 1) / 2) * 2.5 + (day.legs.indexOf(leg) - (day.legs.length - 1) / 2) * 1.4
+      if (map && segment.geometry.length > 1 && lineOffset !== 0) {
+        const before = map.project(segment.geometry[Math.max(0, coordinateIndex - 1)])
+        const after = map.project(segment.geometry[Math.min(segment.geometry.length - 1, coordinateIndex + 1)])
+        const length = Math.hypot(after.x - before.x, after.y - before.y) || 1
+        const offsetPoint = map.project(anchor)
+        anchor = map.unproject(new MapPoint(offsetPoint.x - ((after.y - before.y) / length) * lineOffset, offsetPoint.y + ((after.x - before.x) / length) * lineOffset)).toArray()
+      }
+      features.push({
+        type: "Feature",
+        id: `label:${leg.id}`,
+        properties: { legId: leg.id, label: `${leg.label}\n${timingLabel}`, color: routePalette[days.indexOf(day) % routePalette.length] },
+        geometry: { type: "Point", coordinates: anchor },
+      })
+    }
+  }
+  return { type: "FeatureCollection", features } as FeatureCollection<GeoJSONPoint>
+}
+
+function makeArrowImage() {
+  const canvas = document.createElement("canvas")
+  canvas.width = 24
+  canvas.height = 24
+  const context = canvas.getContext("2d")
+  if (!context) throw new Error("Canvas is unavailable.")
+  context.fillStyle = "#202326"
+  context.strokeStyle = "#ffffff"
+  context.lineWidth = 1.8
+  context.beginPath()
+  context.moveTo(12, 2)
+  context.lineTo(22, 21)
+  context.lineTo(12, 16)
+  context.lineTo(2, 21)
+  context.closePath()
+  context.fill()
+  context.stroke()
+  return context.getImageData(0, 0, 24, 24)
+}
+
+function initialCenter(day: DayPlan, places: Place[], offlineMapPack: OfflineMapPack | null): [number, number] {
+  if (offlineMapPack) return offlineMapPack.center
+  const dayPlaceIds = new Set(day.activities.flatMap((activity) => activity.placeId ? [activity.placeId] : []))
+  const points = places.filter((place) => dayPlaceIds.has(place.id) && place.coordinate).map((place) => place.coordinate!)
+  if (!points.length) return [-122.42, 37.77]
+  return [
+    points.reduce((sum, point) => sum + point[0], 0) / points.length,
+    points.reduce((sum, point) => sum + point[1], 0) / points.length,
+  ]
+}
+
+export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, offlineMapPack, onSelectActivity, onSelectLeg }: Props) {
+  const container = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const markerRefs = useRef<Marker[]>([])
+  const selectedLegIdRef = useRef(selectedLegId)
+  const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
+  const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
+  const shownDaysRef = useRef(shownDays)
+  const activePlaces = useMemo(() => {
+    const ids = new Set(shownDays.flatMap((shownDay) => shownDay.activities.flatMap((activity) => activity.status !== "skipped" && activity.placeId ? [activity.placeId] : [])))
+    return places.filter((place) => ids.has(place.id) && place.coordinate)
+  }, [places, shownDays])
+  const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId), [shownDays, selectedLegId])
+  const renderableLegCount = day.legs.filter((leg) => leg.segments.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
+
+  useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
+  useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
+
+  useEffect(() => {
+    if (!container.current || mapRef.current) return
+    setStatus("loading")
+    if (offlineMapPack) installProtocol(offlineMapPack)
+    const baseSource: StyleSpecification["sources"][string] = offlineMapPack
+      ? { type: offlineMapPack.tileType, url: `pmtiles://${offlineMapPack.fileName}`, bounds: offlineMapPack.bounds, attribution: offlineMapPack.attribution, minzoom: offlineMapPack.minZoom, maxzoom: offlineMapPack.maxZoom }
+      : { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: OSM_ATTRIBUTION, maxzoom: 19 }
+    const baseLayers: NonNullable<StyleSpecification["layers"]> = offlineMapPack?.tileType === "vector"
+      ? [
+          { id: "offline-earth", type: "fill", source: "base", "source-layer": "earth", paint: { "fill-color": dark ? "#2a2c2e" : "#e8e7e1" } },
+          { id: "offline-landcover", type: "fill", source: "base", "source-layer": "landcover", paint: { "fill-color": dark ? "#282b29" : "#e3e3dc", "fill-opacity": 0.72 } },
+          { id: "offline-landuse", type: "fill", source: "base", "source-layer": "landuse", paint: { "fill-color": dark ? "#292b2c" : "#ebeae5", "fill-opacity": 0.7 } },
+          { id: "offline-water", type: "fill", source: "base", "source-layer": "water", paint: { "fill-color": dark ? "#303539" : "#dfe4e5" } },
+          { id: "offline-buildings", type: "fill", source: "base", "source-layer": "buildings", paint: { "fill-color": dark ? "#383a3b" : "#deddd6", "fill-opacity": 0.8 } },
+          { id: "offline-roads", type: "line", source: "base", "source-layer": "roads", paint: { "line-color": dark ? "#666a6b" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5, 14, 2.2] } },
+          { id: "offline-boundaries", type: "line", source: "base", "source-layer": "boundaries", paint: { "line-color": dark ? "#595d5f" : "#c2c0b8", "line-width": 0.7, "line-dasharray": [2, 1] } },
+          { id: "offline-road-labels", type: "symbol", source: "base", "source-layer": "roads", minzoom: 11, layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-max-angle": 35, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#d5d5d1" : "#56585a", "text-halo-color": dark ? "#222426" : "#f8f7f2", "text-halo-width": 1.5 } },
+          { id: "offline-place-labels", type: "symbol", source: "base", "source-layer": "places", minzoom: 6, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 12, 12], "text-padding": 4, "text-optional": true }, paint: { "text-color": dark ? "#e2e2de" : "#3b3d3f", "text-halo-color": dark ? "#1c1e20" : "#f6f5f0", "text-halo-width": 1.7 } },
+          { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
+        ]
+      : [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": dark ? -0.3 : -0.05, "raster-brightness-max": dark ? 0.55 : 1 } }]
+    const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId) }
+    const map = new MapLibreMap({
+      container: container.current,
+      center: initialCenter(day, places, offlineMapPack),
+      zoom: offlineMapPack ? Math.max(offlineMapPack.minZoom, Math.min(offlineMapPack.maxZoom, activePlaces.length > 2 ? 12 : 13)) : activePlaces.length > 2 ? 12 : 13,
+      attributionControl: false,
+      style: {
+        version: 8,
+        glyphs: `${import.meta.env.BASE_URL}glyphs/{fontstack}/{range}.pbf`,
+        sources: {
+          base: baseSource,
+          routes: { type: "geojson", data: geojson },
+          "route-labels": labelsSource,
+        },
+        layers: [
+          { id: "background", type: "background", paint: { "background-color": dark ? "#17191b" : "#e9e8e3" } },
+          ...baseLayers,
+          { id: "route-labels", type: "symbol", source: "route-labels", layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-line-height": 1.2, "text-max-width": 19, "text-padding": 8, "text-variable-anchor": ["top", "bottom", "left", "right"], "text-radial-offset": 1.35, "text-allow-overlap": false, "text-ignore-placement": false, "symbol-avoid-edges": true }, paint: { "text-color": ["get", "color"], "text-halo-color": dark ? "#f5f4ef" : "#ffffff", "text-halo-width": 2.4 } },
+          { id: "route-casing", type: "line", source: "routes", paint: { "line-color": dark ? "#f0f1ef" : "#ffffff", "line-width": ["case", ["==", ["get", "legId"], selectedLegId ?? ""], 9, 7], "line-offset": ["get", "offset"], "line-opacity": 0.86, "line-blur": 0.5 } },
+          { id: "route-lines", type: "line", source: "routes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "weight"], "line-offset": ["get", "offset"], "line-opacity": ["case", ["==", ["get", "legId"], selectedLegId ?? ""], 1, 0.8] } },
+          { id: "route-arrows", type: "symbol", source: "routes", layout: { "symbol-placement": "line", "symbol-spacing": 160, "icon-image": "fieldtrip-arrow", "icon-size": 0.72, "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } },
+        ],
+      },
+    })
+    mapRef.current = map
+    map.addControl(new NavigationControl({ showCompass: false }), "top-right")
+    map.addControl(new AttributionControl({ compact: true }), "bottom-right")
+    const updateOffsetLabels = () => {
+      const labels = map.getSource("route-labels") as GeoJSONSource | undefined
+      labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current))
+    }
+    map.on("load", () => {
+      map.addImage("fieldtrip-arrow", makeArrowImage(), { pixelRatio: 2 })
+      setStatus("ready")
+      updateOffsetLabels()
+    })
+    map.on("moveend", updateOffsetLabels)
+    map.on("error", (event) => {
+      if (event.error?.message?.toLowerCase().includes("tile") || event.error?.message?.toLowerCase().includes("fetch")) setStatus("offline")
+      else setStatus((current) => current === "ready" ? current : "error")
+    })
+    map.on("click", "route-lines", (event) => {
+      const id = event.features?.[0]?.properties?.legId
+      if (typeof id === "string") onSelectLeg(id)
+    })
+
+    return () => {
+      markerRefs.current.forEach((marker) => marker.remove())
+      markerRefs.current = []
+      map.remove()
+      mapRef.current = null
+    }
+    // Map creation owns a stable instance. Data and callbacks update in separate effects below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !map.isStyleLoaded()) return
+    const source = map.getSource("routes") as GeoJSONSource | undefined
+    source?.setData(geojson)
+  }, [geojson])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !map.isStyleLoaded()) return
+    const source = map.getSource("route-labels") as GeoJSONSource | undefined
+    source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId))
+  }, [selectedLegId, shownDays])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const existing = map.getSource("routes") as GeoJSONSource | undefined
+    if (existing) existing.setData(geojson)
+    const points = activePlaces.flatMap((place) => place.coordinate ? [place.coordinate] : [])
+    if (points.length === 1) {
+      map.flyTo({ center: points[0], zoom: 14, duration: 500 })
+      return
+    }
+    if (points.length > 1) {
+      const bounds = points.reduce((value, point) => value.extend(point as [number, number]), new LngLatBounds(points[0], points[0]))
+      map.fitBounds(bounds, { padding: { top: 100, right: 100, bottom: 180, left: 100 }, maxZoom: 14, duration: 500 })
+    }
+  }, [activePlaces, day.id, geojson])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    markerRefs.current.forEach((marker) => marker.remove())
+    markerRefs.current = activePlaces.map((place, index) => {
+      const element = document.createElement("button")
+      element.type = "button"
+      element.className = `map-place-dot${place.id === day.activities.find((activity) => activity.id === selectedActivityId)?.placeId ? " is-selected" : ""}`
+      element.setAttribute("aria-label", `${index + 1}. ${place.name}`)
+      element.title = place.name
+      element.addEventListener("click", () => {
+        const activity = shownDays.flatMap((shownDay) => shownDay.activities).find((item) => item.placeId === place.id && item.status !== "skipped")
+        if (activity) onSelectActivity(activity.id)
+      })
+      return new Marker({ element, anchor: "center" }).setLngLat(place.coordinate!).addTo(map)
+    })
+  }, [activePlaces, day.activities, onSelectActivity, selectedActivityId, shownDays])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const background = map.getLayer("background")
+    if (background) map.setPaintProperty("background", "background-color", dark ? "#17191b" : "#e9e8e3")
+    const raster = map.getLayer("base-raster")
+    if (raster) {
+      map.setPaintProperty("base-raster", "raster-opacity", dark ? 0.82 : 1)
+      map.setPaintProperty("base-raster", "raster-saturation", dark ? -0.75 : -0.05)
+      map.setPaintProperty("base-raster", "raster-brightness-min", dark ? -0.3 : -0.05)
+      map.setPaintProperty("base-raster", "raster-brightness-max", dark ? 0.55 : 1)
+    }
+    const colors = [
+      ["offline-earth", dark ? "#2a2c2e" : "#e8e7e1"],
+      ["offline-landcover", dark ? "#282b29" : "#e3e3dc"],
+      ["offline-landuse", dark ? "#292b2c" : "#ebeae5"],
+      ["offline-water", dark ? "#303539" : "#dfe4e5"],
+      ["offline-buildings", dark ? "#383a3b" : "#deddd6"],
+      ["offline-roads", dark ? "#666a6b" : "#ffffff"],
+      ["offline-boundaries", dark ? "#595d5f" : "#c2c0b8"],
+    ] as const
+    for (const [id, color] of colors) if (map.getLayer(id)) map.setPaintProperty(id, id === "offline-water" || id.startsWith("offline-land") || id === "offline-buildings" || id === "offline-earth" ? "fill-color" : "line-color", color)
+    if (map.getLayer("offline-road-labels")) {
+      map.setPaintProperty("offline-road-labels", "text-color", dark ? "#d5d5d1" : "#56585a")
+      map.setPaintProperty("offline-road-labels", "text-halo-color", dark ? "#222426" : "#f8f7f2")
+    }
+    if (map.getLayer("offline-place-labels")) {
+      map.setPaintProperty("offline-place-labels", "text-color", dark ? "#e2e2de" : "#3b3d3f")
+      map.setPaintProperty("offline-place-labels", "text-halo-color", dark ? "#1c1e20" : "#f6f5f0")
+    }
+    if (map.getLayer("offline-water-labels")) {
+      map.setPaintProperty("offline-water-labels", "text-color", dark ? "#aeb9bf" : "#667880")
+      map.setPaintProperty("offline-water-labels", "text-halo-color", dark ? "#25292b" : "#e5e9e8")
+    }
+    if (map.getLayer("route-labels")) map.setPaintProperty("route-labels", "text-halo-color", dark ? "#f5f4ef" : "#ffffff")
+    if (map.getLayer("route-casing")) map.setPaintProperty("route-casing", "line-color", dark ? "#f0f1ef" : "#ffffff")
+  }, [dark])
+
+  return (
+    <section className="map-frame" aria-label="Trip map">
+      <div ref={container} className="map-canvas" />
+      <div className="map-status" role="status">
+        <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
+        {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : "OpenStreetMap · route references"}
+      </div>
+      <div className="map-route-tray" aria-label="Route references for this day">
+        <div className="map-tray-title"><span>{day.label}</span><small>{renderableLegCount} sourced line{renderableLegCount === 1 ? "" : "s"} · map view</small></div>
+        {day.legs.length ? day.legs.slice(0, 3).map((leg) => {
+          const segment = leg.segments[0]
+          const timing = connectionTiming(day, leg)
+          const time = timing.departure && timing.arrival ? `${timing.timingSource === "planned" ? "Plan " : ""}depart ${timing.departure} · arrive ${timing.arrival}` : "Depart — · arrive —"
+          const duration = timing.durationMinutes == null ? "duration unknown" : `${Math.round(timing.durationMinutes)} min${leg.segments.some((item) => item.durationStatus === "estimate") ? " reference" : ""}`
+          const geometry = segment?.geometryQuality === "reference" ? "OSM reference" : segment?.geometryQuality === "schematic" ? "Schematic relation" : "Geometry unknown"
+          return <button type="button" className={`route-tray-row${leg.id === selectedLegId ? " active" : ""}`} key={leg.id} onClick={() => onSelectLeg(leg.id)}>
+            <span className="route-tray-mark" aria-hidden="true">↗</span>
+            <span className="route-tray-copy"><strong>{leg.label}</strong><small>{time} · {duration} · {geometry}</small></span>
+          </button>
+        }) : <div className="map-tray-empty">No route geometry is available for this date.</div>}
+        {day.legs.length > 3 && <span className="map-tray-more">+{day.legs.length - 3} more connections in the day plan</span>}
+      </div>
+      {renderableLegCount < day.legs.length && <div className="map-unknown-note">Some connections are intentionally left without a line.</div>}
+    </section>
+  )
+}
