@@ -759,7 +759,8 @@ test.describe("private local acceptance (package path only)", () => {
         await activate(page, dateChips.nth(index))
         await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
       }
-      await expect(page.locator(".map-tray-empty")).toHaveText("No route geometry is available for this date.")
+      await expect(page.locator(".map-tray-title small")).toHaveText("0 sourced lines · map view")
+      await expect(page.locator(".map-unknown-note")).toBeVisible()
     } finally {
       await context.setOffline(false)
     }
