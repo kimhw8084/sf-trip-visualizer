@@ -51,8 +51,8 @@
       "sourcePaths": ["src/planner-map.mjs", "src/vector_entry.js", "src/map_shell_template.html", "manifests/basemap_provider_manifest.json", "manifests/map_first_basemap_manifest.json"],
       "baselineBehavior": "Legacy map-first Smart view uses a local PMTiles vector pack, fonts and sprites; optional providers include external imagery. The old planner has a separate online map implementation.",
       "decision": "replace",
-      "migration": "MapLibre is used in a newly composed workspace with a neutral base, per-day identity color, overlap offsets, selected-line emphasis and direction arrows. The online OSM raster is optional; a user-supplied licensed PMTiles pack can render locally.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: Chromium, Firefox and WebKit map workflow", "manual screenshot review evidence/screenshots"],
+      "migration": "MapLibre is used in a newly composed workspace with a neutral base, valid light/dark raster paint, per-day identity color, overlap offsets, selected-line emphasis and direction arrows. The online OSM raster is optional; a user-supplied licensed PMTiles pack can render locally.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: Chromium, Firefox and WebKit map workflow", "synthetic Valhalla map-ready assertion and rendered route line evidence/screenshots/valhalla-route-map-desktop.png"],
       "status": "partial"
     },
     {
