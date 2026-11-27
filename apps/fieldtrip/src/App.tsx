@@ -9,6 +9,7 @@ import { FileSource, PMTiles, TileType } from "pmtiles"
 import { useTheme } from "@/components/theme-provider"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
+import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
@@ -182,6 +183,12 @@ export default function App() {
   const activeDateIndex = Math.max(0, days.findIndex((day) => day.id === selectedDay?.id))
   const shownDays = mapAllDates ? days : []
   const schedule = selectedDay ? calculateDay(selectedDay) : { rows: [], issues: [] }
+  const readinessIssues = [...schedule.issues].sort((left, right) => ({ blocking: 0, unknown: 1, warning: 2 }[left.severity] - { blocking: 0, unknown: 1, warning: 2 }[right.severity]))
+  const readinessCounts = {
+    blocking: schedule.issues.filter((issue) => issue.severity === "blocking").length,
+    unknown: schedule.issues.filter((issue) => issue.severity === "unknown").length,
+    warning: schedule.issues.filter((issue) => issue.severity === "warning").length,
+  }
   const diff = activeTrip && scenario ? diffFromBaseline(activeTrip, scenario) : { added: [], removed: [], changed: [] }
   const visibleActivities = selectedDay?.activities.filter((activity) => !search || `${activity.title} ${activity.reason} ${activity.notes}`.toLowerCase().includes(search.toLowerCase())) ?? []
   const dropCandidates = selectedDay ? dropFirstActivities(selectedDay) : []
@@ -793,6 +800,22 @@ export default function App() {
               <div><strong>{selectedDay.legs.filter((leg) => leg.segments.some((segment) => segment.geometry)).length}</strong><span>{activeTrip.locale === "ko" ? "경로 참조" : "route refs"}</span></div>
               <div><strong>{schedule.issues.filter((issue) => issue.severity === "blocking").length + schedule.issues.filter((issue) => issue.severity === "unknown").length}</strong><span>{t("gaps")}</span></div>
             </div>
+            <details className="readiness-panel">
+              <summary>
+                <span className="readiness-title"><CircleHelp size={14} /> {t("issues")}</span>
+                <span className="readiness-counts">
+                  <span>{readinessCounts.blocking} {activeTrip.locale === "ko" ? "차단" : "blocking"}</span>
+                  <span>{readinessCounts.unknown} {activeTrip.locale === "ko" ? "미확인" : "unknown"}</span>
+                  {readinessCounts.warning > 0 && <span>{readinessCounts.warning} {activeTrip.locale === "ko" ? "참고" : "notes"}</span>}
+                </span>
+              </summary>
+              {readinessIssues.length === 0 ? <p>{t("noIssues")}</p> : <ul>
+                {readinessIssues.map((issue) => <li key={issue.id}>
+                  <span className={`issue-severity severity-${issue.severity}`}>{scheduleIssueSeverityLabel(issue.severity, activeTrip.locale)}</span>
+                  <span>{scheduleIssueMessage(issue, selectedDay, activeTrip.locale)}</span>
+                </li>)}
+              </ul>}
+            </details>
             <div className="plan-actions">
               <Button className="desktop-today" size="sm" variant="outline" onClick={() => setSection("today")}><Compass size={14} /> {t("today")}</Button>
               <Button size="sm" variant="outline" onClick={() => { setModal("scenario"); setModalError("") }}><Flag size={14} /> {t("branch")}</Button>

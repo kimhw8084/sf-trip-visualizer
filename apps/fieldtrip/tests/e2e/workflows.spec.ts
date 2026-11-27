@@ -123,6 +123,16 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await page.screenshot({ path, fullPage: false })
 })
 
+test("readiness opens with issue messages and severity labels", async ({ page }) => {
+  const readiness = page.locator(".readiness-panel")
+  await expect(readiness.locator("summary")).toContainText("Readiness")
+  await expect(readiness.locator("summary")).toContainText("unknown")
+  await activate(page, readiness.locator("summary"))
+  await expect(readiness.locator("> ul > li").first()).toBeVisible()
+  await expect(readiness.locator("> ul")).toContainText(/Blocker|Unknown|Note/)
+  await expect(readiness.locator("> ul")).toContainText(/opening|route|departure|time/i)
+})
+
 test("opening hours require evidence and save into a branch without changing the baseline", async ({ page }) => {
   const cards = page.locator(".activity-card")
   const inspector = page.getByRole("complementary", { name: "Selected" })
@@ -265,6 +275,15 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
   await page.locator('input[aria-label="Import data"]').setInputFiles({ name: "fixture-trip.zip", mimeType: "application/zip", buffer: Buffer.from(zipped) })
   await expect(page.locator(".plan-heading h1")).toHaveText("Fixture trip")
+  if (testInfo.project.name === "chromium") {
+    const readiness = page.locator(".readiness-panel")
+    await activate(page, readiness.locator("summary"))
+    await expect(readiness.locator("> ul > li").first()).toBeVisible()
+    await expect(page.locator(".map-status")).toBeVisible()
+    await expect(page.locator(".toast-message")).toHaveCount(0)
+    await page.screenshot({ path: "evidence/screenshots/readiness-issues.png", fullPage: false })
+    await activate(page, readiness.locator("summary"))
+  }
   await expect(page.getByText("駅B", { exact: true })).toBeVisible()
   await expect(page.locator(".map-tray-title small")).toHaveText("0 sourced lines · map view")
   await activate(page, page.locator('.activity-card[data-activity-id="ride-1"] .activity-main'))

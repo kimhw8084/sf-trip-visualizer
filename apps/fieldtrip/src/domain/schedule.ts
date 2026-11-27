@@ -181,7 +181,9 @@ export function calculateDay(day: DayPlan): DaySchedule {
     }
   }
 
-  if (day.lastDeparture?.at && day.lastDeparture.source !== "verified") {
+  if (!day.lastDeparture?.at) {
+    issues.push({ id: `last:${day.id}`, activityId: null, severity: "unknown", code: "last_departure_unknown", message: day.lastDeparture?.label ? `${day.lastDeparture.label}: departure time is unknown.` : "Latest safe departure is not recorded for this day." })
+  } else if (day.lastDeparture.source !== "verified") {
     issues.push({ id: `last:${day.id}`, activityId: null, severity: "unknown", code: "last_departure_unverified", message: `${day.lastDeparture.label}: last departure is not verified.` })
   }
 

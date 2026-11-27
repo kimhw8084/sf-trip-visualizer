@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "../src/domain/issue-copy"
 import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
@@ -234,6 +235,42 @@ describe("scenario re-planning", () => {
       activity("late-museum", { targetStart: "10:00", timeStatus: "verified", openingWindow: verifiedHours }),
     ]))
     expect(uncertainRoute.issues.find((issue) => issue.code === "opening_check_unknown" && issue.activityId === "late-museum")?.severity).toBe("unknown")
+  })
+
+  it("reports a missing latest safe departure as unknown instead of silently omitting it", () => {
+    const missing = calculateDay(day([activity("stop")]))
+    expect(missing.issues.find((issue) => issue.code === "last_departure_unknown")).toMatchObject({ severity: "unknown", activityId: null })
+
+    const plannedDay = day([activity("stop")])
+    plannedDay.lastDeparture = { at: "21:00", source: "planned", label: "Return service" }
+    expect(calculateDay(plannedDay).issues.find((issue) => issue.code === "last_departure_unverified"))
+      .toMatchObject({ severity: "unknown", activityId: null })
+
+    const verifiedDay = day([activity("stop")])
+    verifiedDay.lastDeparture = { at: "21:00", source: "verified", label: "Return service" }
+    expect(calculateDay(verifiedDay).issues.some((issue) => issue.code.startsWith("last_departure_"))).toBe(false)
+  })
+
+  it("formats readiness issues in the trip language while retaining relevant source details", () => {
+    const visit = day([activity("museum", {
+      title: "Museum",
+      localTitle: "박물관",
+      targetStart: "08:00",
+      timeStatus: "verified",
+      openingWindow: { opens: "09:00", closes: "17:00", status: "verified" },
+    })])
+    const openingIssue = calculateDay(visit).issues.find((issue) => issue.code === "opening_hours_conflict")!
+    expect(scheduleIssueMessage(openingIssue, visit, "en")).toContain("Museum: Planned visit")
+    expect(scheduleIssueMessage(openingIssue, visit, "ko")).toContain("박물관: 예정 방문")
+    expect(scheduleIssueMessage(openingIssue, visit, "ko")).toContain("09:00–17:00")
+
+    const departureIssue = calculateDay(day([activity("stop")])).issues.find((issue) => issue.code === "last_departure_unknown")!
+    expect(scheduleIssueMessage(departureIssue, visit, "ko")).toContain("마지막 안전 출발 시각")
+    const returnDay = day([activity("stop")])
+    returnDay.lastDeparture = { at: "21:00", source: "planned", label: "Return service" }
+    const unverifiedDeparture = calculateDay(returnDay).issues.find((issue) => issue.code === "last_departure_unverified")!
+    expect(scheduleIssueMessage(unverifiedDeparture, returnDay, "en")).toContain("Return service · 21:00")
+    expect(scheduleIssueSeverityLabel("blocking", "ko")).toBe("차단")
   })
 
   it("gives Today an explicit route-check state for unsourced transport and missing connections", () => {

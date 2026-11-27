@@ -185,6 +185,16 @@ a { color: inherit; }
 .day-metrics > div:last-child { border: 0; }
 .day-metrics strong { font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 590; letter-spacing: -0.04em; }
 .day-metrics span { color: var(--soft-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
+.readiness-panel { margin: 0 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-muted); }
+.readiness-panel > summary { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; cursor: pointer; list-style: none; }
+.readiness-panel > summary::-webkit-details-marker { display: none; }
+.readiness-title { display: inline-flex; align-items: center; gap: 6px; color: var(--foreground); font-size: 10px; font-weight: 620; white-space: nowrap; }
+.readiness-counts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px 8px; color: var(--soft-text); font-size: 8px; font-variant-numeric: tabular-nums; }
+.readiness-panel > ul { display: grid; gap: 6px; margin: 0; padding: 2px 9px 9px; list-style: none; }
+.readiness-panel > ul > li { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: start; gap: 7px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 9px; line-height: 1.4; }
+.issue-severity { color: var(--soft-text); font-size: 8px; font-weight: 620; }
+.issue-severity.severity-blocking { color: var(--destructive); }
+.readiness-panel > p { margin: 0; padding: 0 9px 9px; color: var(--soft-text); font-size: 9px; }
 .plan-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
 .plan-actions button { height: 29px; padding: 0 8px; gap: 5px; font-size: 9px; }
 .plan-actions svg { width: 13px; }
