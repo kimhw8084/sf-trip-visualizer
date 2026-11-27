@@ -13,15 +13,15 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | TRIP-003 | Route reference geometry | Keep and improve | Partial; exact geometry source retained, only sourced lines render |
 | TRIP-004 | Map providers and route styling | Replace | Partial; new MapLibre map, day identity, offset lines, arrows, local user-supplied PMTiles |
 | TRIP-005 | Map/timeline/inspector/time sync | Improve | Partial; selection and planned-time scrubber are connected |
-| TRIP-006 | Transfer segments and timing | Improve | Partial; segment kinds distinct, unknown timing stays unknown |
+| TRIP-006 | Transfer segments and timing | Improve | Partial; imported V11 sublegs preserve walk/wait type and endpoint IDs; absent duration and geometry stay unknown; matching source timetable choices and cutoffs are labeled reference, not live |
 | TRIP-007 | Day geometry and route labels | Improve | Partial; selected route label uses collision-aware variable anchor; all route summaries remain in the tray; venue insets pending |
 | TRIP-008 | Place identity, zoom, coordinates | Keep and improve | Partial; coordinates preserved, precise inset/editor pending |
-| TRIP-009 | Hours, tickets, operational evidence | Improve | Partial; evidence/freshness fields are represented; private source records stay conservative |
+| TRIP-009 | Hours, tickets, operational evidence | Improve | Partial; field evidence/freshness shapes remain conservative; matched timetable status, options and boarding cutoffs are surfaced; venue opening hours and ticket rules still need user-sourced verification |
 | TRIP-010 | Family access and stroller logistics | Improve | Partial; access fields exist and unknowns are explicit; unsourced venue facts stay Unknown |
 | TRIP-011 | Meals, naps, warming, weather, buffers | Improve | Partial; protected windows and buffer segments exist; integrations pending |
 | TRIP-012 | Photos and rights | Keep rights checks; replace delivery | Not implemented; no unlicensed legacy photos copied |
 | TRIP-013 | Cost center and reservations | Replace | Partial; private manual entities and source quote conversion exist; private reservations remain unconfirmed |
-| TRIP-014 | Import/export and lossless preservation | Improve | Partial; source files and per-file hashes retained; validated JSON and V11 ZIP import pass locally |
+| TRIP-014 | Import/export and lossless preservation | Improve | Partial; source files and per-file hashes retained; validated JSON and V11 ZIP import pass locally and map available sublegs/timetable references into typed trip fields |
 | TRIP-015 | Offline trip and regional maps | Improve | User-supplied licensed PMTiles stored in 4 MB IndexedDB chunks; real SF pack cold-offline render verified on Chromium; mobile WebKit checks shell/storage with a synthetic pack |
 | TRIP-016 | External navigation and paid providers | Keep optional-provider pattern | Partial; external navigation works, provider adapters pending |
 | TRIP-017 | Mobile and one-handed use | Replace | Implemented candidate; responsive sheet and Today actions |
@@ -49,5 +49,6 @@ Only the public SF source JSON, its geometry-cache JSON, and the two exact-hash 
 - Browser screenshots: [`evidence/screenshots/`](./evidence/screenshots/).
 - Conditional alternative branches have a unit contract, a private V11 scenario regression, and synthetic-trip browser coverage across Chromium, Firefox, desktop/tablet WebKit, and mobile WebKit. [`conditional-alternative-flow.png`](./evidence/screenshots/conditional-alternative-flow.png) is from a synthetic fixture, not the private Japan itinerary.
 - Today checks actual transport/connection evidence before showing its next action; unknown geometry and missing connections get a text-labeled “check before departure” callout. `tests/domain.test.ts`, `tests/private-package.test.ts`, and all five browser projects cover the state. [`today-unknown-route.png`](./evidence/screenshots/today-unknown-route.png) is a synthetic fixture; it does not display Japan itinerary data.
+- V11 import maps supplied sublegs to typed activity segments and matches timetable references by endpoint pair and mode. Unsupported modes, durations and geometry remain unknown; timetable data is marked stale/unknown and explicitly non-live. The actual local package check confirms aggregate subleg/timetable counts; synthetic-browser detail review is [`transport-breakdown.png`](./evidence/screenshots/transport-breakdown.png).
 - Legacy source truth: `data/phase7_app_data.json`, `data/route_geometry_cache.json`, `manifests/`, `tests/`, `scripts/`, and `.github/workflows/` at the pinned upstream SHA.
 - Private package tests require the local `FIELDTRIP_PRIVATE_PACKAGE` environment variable; they disable browser traces and automatic screenshots and report aggregate counts only.

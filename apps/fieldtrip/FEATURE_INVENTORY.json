@@ -70,8 +70,8 @@
       "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "data/route_geometry_cache.json", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Core planner distinguishes travel, waits, manual buffers, same-place activities and fixed anchors. Some older Google planner estimates use straight-line factors and missing routes can be treated as zero in its legacy schedule path.",
       "decision": "improve",
-      "migration": "Ride/walk/wait/transfer/buffer are separate segment kinds. Calculated depart/arrive is displayed as a plan only when a matching leg has a known duration; missing timing remains unknown.",
-      "acceptance": ["tests/domain.test.ts: unknown duration and connectionTiming", "tests/e2e/workflows.spec.ts: route facts stay explicitly unknown"],
+      "migration": "Ride/walk/wait/transfer/buffer and unknown are separate segment kinds. V11 source sublegs map to typed activity segments; unsupported modes, absent duration and geometry remain unknown. Matching timetable options and boarding cutoffs are displayed as source references, explicitly not live data.",
+      "acceptance": ["tests/domain.test.ts: unknown duration and connectionTiming", "tests/interchange.test.ts: typed walk/wait/unknown sublegs and stale timetable status", "tests/private-package.test.ts: actual V11 sublegs and schedule fields remain conservative", "tests/e2e/workflows.spec.ts: source references and segment breakdown in five projects", "evidence/screenshots/transport-breakdown.png: synthetic fixture only"],
       "status": "partial"
     },
     {
@@ -100,8 +100,8 @@
       "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs", "tests/test_canonical_pipeline.py"],
       "baselineBehavior": "Canonical source includes selected operational notes and 17 freshness records; facts are not uniformly field-sourced or current.",
       "decision": "improve",
-      "migration": "Source snapshot remains lossless. The candidate exposes evidence status/source/observation/expiry shapes and preserves the user-supplied V11 evidence package locally, but does not yet let a user edit all fields or verify opening hours/ticket rules.",
-      "acceptance": ["tests/domain.test.ts: schema and no invented access facts", "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state", "tests/e2e/workflows.spec.ts: environment-gated local package import"],
+      "migration": "Source snapshot remains lossless. The candidate exposes evidence status/source/observation/expiry shapes and maps unambiguously matched V11 timetable references, status and boarding cutoffs into typed transport fields. These are labeled non-live; user editing, current venue hours and ticket-rule verification remain incomplete.",
+      "acceptance": ["tests/domain.test.ts: schema and no invented access facts", "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state", "tests/e2e/workflows.spec.ts: environment-gated local package import and aggregate schedule reconciliation"],
       "status": "partial"
     },
     {
@@ -150,8 +150,8 @@
       "sourcePaths": ["data/phase7_app_data.json", "data/route_geometry_cache.json", "src/planner.mjs", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Legacy supports canonical SF trip data and validated JSON backups; tests check data integrity and safe URL handling.",
       "decision": "improve",
-      "migration": "SF source and geometry files are byte-hash checked and kept in the trip export; validated app-store JSON and supported V11 interchange ZIP imports are limited to 10 MB and preserve source files plus SHA-256 hashes locally.",
-      "acceptance": ["tests/domain.test.ts: exact source/geometry hashes", "tests/interchange.test.ts: ZIP structure, version and conservative route handling", "tests/private-package.test.ts: local V11 schema/count reconciliation", "tests/e2e/workflows.spec.ts: synthetic cross-browser and opt-in private local import"],
+      "migration": "SF source and geometry files are byte-hash checked and kept in the trip export; validated app-store JSON and supported V11 interchange ZIP imports are limited to 10 MB and preserve source files plus SHA-256 hashes locally. Available source sublegs and matched timetable fields are also mapped into typed trip data.",
+      "acceptance": ["tests/domain.test.ts: exact source/geometry hashes", "tests/interchange.test.ts: ZIP structure, version, typed sublegs and conservative route handling", "tests/private-package.test.ts: local V11 schema/count/subleg reconciliation", "tests/e2e/workflows.spec.ts: synthetic cross-browser and opt-in private local import"],
       "status": "partial"
     },
     {
@@ -268,12 +268,12 @@
   "qualification": {
     "upstreamFast": "PASS at b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
     "legacyPlannerJavaScript": "19 passed",
-    "candidateTestedCommit": "5d0ee03b6638b861b9dfabc502a8ad392084f86f",
-    "candidateTestedTree": "e832d7916ffdb2a353886eb316f9e7265cdd6f83",
-    "privateScenarioTestedCommit": "5d0ee03b6638b861b9dfabc502a8ad392084f86f",
-    "privateScenarioTestedTree": "e832d7916ffdb2a353886eb316f9e7265cdd6f83",
-    "candidateUnit": "20 passed with the user-supplied V11 package path set locally; see migration report.",
-    "candidateBrowser": "30 passed and 20 intentional project/private-path skips in the five-project suite; the opt-in private package Chromium import passed separately.",
+    "candidateTestedCommit": "a3683706460dd9ada49ad00b4a02362bd12026b1",
+    "candidateTestedTree": "d8be182d6ceb215482c9a05d2c24202df4ca4e92",
+    "privateScenarioTestedCommit": "a3683706460dd9ada49ad00b4a02362bd12026b1",
+    "privateScenarioTestedTree": "d8be182d6ceb215482c9a05d2c24202df4ca4e92",
+    "candidateUnit": "21 passed with the user-supplied V11 package path set locally; see migration report.",
+    "candidateBrowser": "30 passed and 20 intentional project/private-path skips in the five-project suite; the opt-in private package Chromium import passed separately (one pass, four expected skips).",
     "legacyFullQualification": "FAIL/UNVERIFIED because qualification requires a clean checkout; current codex branch contains the new candidate. Do not interpret as a clean legacy-main regression result.",
     "candidateQ1toQ8": "Not all gates are met; details are enumerated in the migration report."
   }
