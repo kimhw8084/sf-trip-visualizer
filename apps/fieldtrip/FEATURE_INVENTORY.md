@@ -27,7 +27,7 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | TRIP-017 | Mobile and one-handed use | Replace | Implemented candidate; responsive sheet and Today actions |
 | TRIP-018 | Theme, language, design system | Replace | Implemented; actual shadcn Nova CLI preset and neutral tokens |
 | TRIP-019 | Today execution and delays | Improve | Partial; manual progress/delay actions, no live status |
-| TRIP-020 | Scenario branches, undo, restore | Improve | Partial; skip/restore/reorder/replace, conditional-alternative branches, protected fixed/core stops, contextual diff, and unknown reconnection; undo is in-memory |
+| TRIP-020 | Scenario branches, undo, restore | Improve | Partial; skip/restore/reorder/replace, conditional-alternative branches, protected fixed/core stops, contextual diff, unknown reconnection, and up to 25 persistent local undo snapshots |
 | TRIP-021 | Weather, airport cutoffs, deletion rules | Improve | Partial; fixed/protected windows validated, domain-specific cutoffs pending |
 | TRIP-022 | Deployment, privacy, release authority | Preserve legacy release; replace later | Legacy pipeline untouched; no candidate publication |
 | TRIP-023 | Integrity, browser security, recovery | Improve | Partial; Zod import validation, local storage, map-pack hash checks |
