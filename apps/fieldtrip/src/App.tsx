@@ -10,15 +10,15 @@ import { useTheme } from "@/components/theme-provider"
 import { calculateDay, connectionTiming, dropFirstActivities } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
-import { createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
+import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, CostLine, DayPlan, Evidence, Scenario, Trip } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, Scenario, Trip } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
-type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "skip" | null
+type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | null
 
 const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
 
@@ -119,6 +119,7 @@ export default function App() {
   const [modal, setModal] = useState<Modal>(null)
   const [pendingSkip, setPendingSkip] = useState<string | null>(null)
   const [pendingReplace, setPendingReplace] = useState<string | null>(null)
+  const [pendingAlternative, setPendingAlternative] = useState<string | null>(null)
   const [modalError, setModalError] = useState("")
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [isSaving, setIsSaving] = useState(false)
@@ -250,6 +251,30 @@ export default function App() {
     setModal(null)
     setDiffOpen(true)
     announce("Scenario created from the current plan.")
+  }
+
+  const startAlternativeScenario = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const alternative = activeTrip?.conditionalPlans?.find((item) => item.id === pendingAlternative)
+    if (!activeTrip || !alternative) return
+    const form = new FormData(event.currentTarget)
+    const skippedIds = form.getAll("skipActivity").map(String)
+    try {
+      const branch = createConditionalScenario(activeTrip, alternative, skippedIds)
+      updateTrip((trip) => {
+        trip.scenarios.push(branch)
+        trip.activeScenarioId = branch.id
+      })
+      setModal(null)
+      setPendingAlternative(null)
+      setModalError("")
+      setDiffOpen(true)
+      setSection("plan")
+      setSheet("expanded")
+      announce("A separate alternative branch is ready. Unselected stops and the maximum plan remain intact.")
+    } catch (error) {
+      setModalError(error instanceof Error ? error.message : "This alternative could not be applied.")
+    }
   }
 
   const applyActivityStatus = (activity: Activity, status: Activity["status"]) => {
@@ -657,6 +682,12 @@ export default function App() {
             {diffOpen && <section className="diff-panel" aria-label={t("reviewChanges")}>
               <div className="section-head"><h3>{t("reviewChanges")}</h3><button className="text-button" onClick={() => setDiffOpen(false)}>{t("close")}</button></div>
               <p>{scenario.immutable ? t("baseline") : `${scenario.name} · ${scenario.edits.length} ${activeTrip.locale === "ko" ? "변경" : "edits"}`}</p>
+              {scenario.conditionalPlanId && activeTrip.conditionalPlans?.find((item) => item.id === scenario.conditionalPlanId) && <div className="scenario-context">
+                {(() => {
+                  const conditional = activeTrip.conditionalPlans!.find((item) => item.id === scenario.conditionalPlanId)!
+                  return <><strong>{activeTrip.locale === "ko" ? "대안 조건" : "Alternative condition"} · {conditional.trigger}</strong><span>{conditional.action}</span>{conditional.preserve.length > 0 && <small>{activeTrip.locale === "ko" ? "유지할 항목" : "Keep in plan"}: {conditional.preserve.join(" · ")}</small>}</>
+                })()}
+              </div>}
               {scenario.immutable ? <small>{activeTrip.locale === "ko" ? "기준 일정은 보존됩니다. 시나리오를 만들어 비교하세요." : "The original plan stays untouched. Create a scenario to compare changes."}</small> : <>
                 {diff.changed.slice(0, 4).map(({ baseline, current }) => <div className="diff-row" key={baseline.id}><span>{activityName(baseline, activeTrip.locale)}</span><strong>{baseline.status} → {current.status}</strong></div>)}
                 {diff.added.map((activity) => <div className="diff-row" key={activity.id}><span>{activityName(activity, activeTrip.locale)}</span><strong>Added</strong></div>)}
@@ -708,7 +739,7 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} />}
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
@@ -740,7 +771,7 @@ export default function App() {
 
     {toast && <div className="toast-message" role="status">{toast}</div>}
     <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
-    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setModalError("") }}>
+    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setModalError("") }}>
       {modal === "trip" && <form className="modal-form" onSubmit={(event) => void handleNewTrip(event)}>
         <label>{t("name")}<input name="name" required maxLength={240} placeholder={activeTrip.locale === "ko" ? "예: 교토 가족 여행" : "e.g. Kyoto family weekend"} /></label>
         <label>{t("start")}<input name="date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
@@ -769,6 +800,30 @@ export default function App() {
       {modal === "scenario" && <form className="modal-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); startScenario(String(form.get("name") || "What if…")) }}>
         <label>{t("scenarioName")}<input name="name" maxLength={240} defaultValue="What if we skip one stop?" autoFocus /></label><p className="form-note">{activeTrip.locale === "ko" ? "기준 일정은 그대로 보존하고 별도 시나리오에서 변경을 검토합니다." : "The baseline stays immutable. Changes apply only to this separate scenario."}</p>{modalError && <p className="form-error">{modalError}</p>}<div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("createScenario")}</Button></div>
       </form>}
+      {modal === "alternative" && (() => {
+        const alternative = activeTrip.conditionalPlans?.find((item) => item.id === pendingAlternative)
+        if (!alternative) return <div className="modal-form"><p>{activeTrip.locale === "ko" ? "이 대안을 찾을 수 없습니다." : "This alternative is no longer available."}</p><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("close")}</Button></div>
+        return <form className="modal-form alternative-form" onSubmit={startAlternativeScenario}>
+          <div className="alternative-summary"><strong>{alternative.trigger}</strong><p>{alternative.action}</p>{alternative.preserve.length > 0 && <small>{activeTrip.locale === "ko" ? "유지할 항목" : "Keep in plan"}: {alternative.preserve.join(" · ")}</small>}</div>
+          <p className="form-note">{activeTrip.locale === "ko" ? "별도 시나리오에서 제외할 선택 항목을 고르세요. 고정 일정과 핵심 활동은 여기서 제외할 수 없습니다. 선택하지 않은 일정은 그대로 유지됩니다." : "Choose optional stops to leave out in this branch. Fixed events and core activities stay protected here. Unchecked activities stay in the plan."}</p>
+          <div className="alternative-days">{scenario.days.map((dayPlan, dayIndex) => {
+            const candidates = dayPlan.activities.filter((activity) => activity.status === "planned")
+            if (!candidates.length) return null
+            return <fieldset className="alternative-day" key={dayPlan.id}><legend>{dayPlan.label || `Day ${dayIndex + 1}`} · {shortDate(dayPlan.date, activeTrip.locale)}</legend>
+              {candidates.map((activity) => {
+                const protectedItem = activity.fixed || activity.priority === "core"
+                return <label className={`alternative-stop${protectedItem ? " protected" : ""}`} key={activity.id}>
+                  <input type="checkbox" name="skipActivity" value={activity.id} disabled={protectedItem} />
+                  <span>{activityName(activity, activeTrip.locale)}</span>
+                  <small>{protectedItem ? (activity.fixed ? t("fixed") : t("core")) : activity.priority}</small>
+                </label>
+              })}
+            </fieldset>
+          })}</div>
+          {modalError && <p className="form-error" role="alert">{modalError}</p>}
+          <div className="modal-actions"><Button type="button" variant="outline" onClick={() => { setModal(null); setPendingAlternative(null) }}>{t("cancel")}</Button><Button type="submit">{activeTrip.locale === "ko" ? "대안 분기 만들기" : "Create alternative branch"}</Button></div>
+        </form>
+      })()}
       {modal === "skip" && <div className="modal-form"><p className="core-warning"><Flag size={16} /> {t("deleteCoreWarn")}</p><div className="modal-actions"><Button variant="outline" onClick={() => { setPendingSkip(null); setModal(null) }}>{t("cancel")}</Button><Button variant="destructive" onClick={confirmCoreSkip}>{t("confirmSkip")}</Button></div></div>}
     </ModalShell>}
   </div>
@@ -816,7 +871,7 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
   </div>
 }
 
-function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onImport, onPrint, onTheme, theme }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system" }) {
+function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onImport, onPrint, onTheme, theme, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   return <div className="special-panel more-panel"><div className="eyebrow">{t("more").toUpperCase()}</div><h2>{locale === "ko" ? "여행 설정 및 데이터" : "Trip tools & data"}</h2><p>{t("future")}</p>
     <section className="tool-section"><h3>{t("library")}</h3><div className="tool-row"><span>{store.trips.filter((item) => !item.archived).length} trips</span><Button size="sm" onClick={onNew}><Plus size={14} /> {t("newTrip")}</Button></div><div className="tool-actions"><Button variant="outline" onClick={onDuplicate}>{t("duplicate")}</Button><Button variant="outline" onClick={onArchive}><Trash2 size={14} /> {t("archive")}</Button></div></section>
@@ -852,7 +907,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
       {trip.familyProfile.operatorQuestions.map((item, index) => <p className="form-note" key={index}>{item}</p>)}
     </section>}
     {trip.planningConstraints && trip.planningConstraints.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "여행 제약 조건" : "Trip constraints"}</h3><ul className="package-list">{trip.planningConstraints.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
-    {trip.conditionalPlans && trip.conditionalPlans.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "조건별 대안" : "Conditional alternatives"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.conditionalPlans.length}개 대안 보기` : `Review ${trip.conditionalPlans.length} alternatives`}</summary>{trip.conditionalPlans.map((item) => <article className="package-entry" key={item.id}><strong>{item.day ? `${locale === "ko" ? "일차" : "Day"} ${item.day} · ` : ""}{item.trigger}</strong><p>{item.action}</p>{item.preserve.length > 0 && <small>{locale === "ko" ? "유지" : "Preserve"}: {item.preserve.join(" · ")}</small>}<span className="evidence-pill">{locale === "ko" ? "별도 시나리오 검토 필요" : "Requires a separate scenario review"}</span></article>)}</details></section>}
+    {trip.conditionalPlans && trip.conditionalPlans.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "조건별 대안" : "Conditional alternatives"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.conditionalPlans.length}개 대안 보기` : `Review ${trip.conditionalPlans.length} alternatives`}</summary>{trip.conditionalPlans.map((item) => <article className="package-entry" key={item.id}><strong>{item.day ? `${locale === "ko" ? "일차" : "Day"} ${item.day} · ` : ""}{item.trigger}</strong><p>{item.action}</p>{item.preserve.length > 0 && <small>{locale === "ko" ? "유지" : "Preserve"}: {item.preserve.join(" · ")}</small>}<span className="evidence-pill">{locale === "ko" ? "검토 전 조건부 대안" : "Conditional · review before use"}</span><Button type="button" size="sm" variant="outline" className="alternative-action" onClick={() => onExploreAlternative(item)}><Flag size={13} /> {locale === "ko" ? "시나리오로 탐색" : "Explore as scenario"}</Button></article>)}</details></section>}
     {trip.preflightTasks && trip.preflightTasks.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "출발 전 확인" : "Preflight checks"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.preflightTasks.length}개 확인 항목` : `${trip.preflightTasks.length} checks`}</summary><ul>{trip.preflightTasks.map((item, index) => <li key={index}><strong>{item.when} · {item.task}</strong><small>{item.status} · {item.detail}</small></li>)}</ul></details></section>}
     {trip.openItems && trip.openItems.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "미해결 항목" : "Open items"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.openItems.length}개 미해결` : `${trip.openItems.length} unresolved`}</summary><ul>{trip.openItems.map((item) => <li key={item.id}><strong>{item.id} · {item.status}</strong><small>{item.detail}</small></li>)}</ul></details></section>}
     <section className="tool-section"><h3>{locale === "ko" ? "지도 글꼴 라이선스" : "Map label license"}</h3><p>Noto Sans glyph data · SIL Open Font License 1.1</p><a href={`${import.meta.env.BASE_URL}glyphs/OFL.txt`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "라이선스 보기 ↗" : "View license ↗"}</a></section>

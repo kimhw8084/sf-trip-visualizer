@@ -96,13 +96,19 @@ test("scenario skip keeps the baseline and inserts an unknown reconnection", asy
   await expect(page.locator('.activity-card[data-status="planned"]').first()).toBeVisible()
 })
 
-test("supported trip ZIP imports as a private trip and keeps unsourced route lines absent", async ({ page }) => {
+test("supported trip ZIP imports privately and branches its conditional alternative", async ({ page }, testInfo) => {
   const packageRows: Record<string, unknown> = {
     "trip.json": { schema_version: "hokkaido-interchange-1.1", title: "Fixture trip", timezone: "Asia/Tokyo", constraints: {} },
-    "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [{ id: "ride-1", mode: "jr", from_place: "station-a", to_place: "station-b", start: "09:10", end: "09:40", duration_min: 30, priority: "P0", timing_status: "planned_target", title_ko: "Sample train" }] } },
+    "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [
+      { id: "ride-1", mode: "jr", from_place: "station-a", to_place: "station-b", start: "09:10", end: "09:40", duration_min: 30, priority: "P0", timing_status: "planned_target", title_ko: "Sample train" },
+      { id: "park-stop", mode: "stay", to_place: "park", start: "10:00", duration_min: 45, priority: "P2", title_ko: "Park stop" },
+      { id: "museum-stop", mode: "stay", to_place: "museum", start: "11:00", duration_min: 60, priority: "P1", title_ko: "Museum stop" },
+    ] } },
     "places.json": [
       { id: "station-a", name_ko: "Station A", name_ja: "駅A", coordinate_status: "not_sourced", coordinate: [139, 36] },
       { id: "station-b", name_ko: "Station B", name_ja: "駅B", coordinate_status: "not_sourced", coordinate: [140, 37] },
+      { id: "park", name_ko: "Park", name_ja: "公園", coordinate_status: "not_sourced" },
+      { id: "museum", name_ko: "Museum", name_ja: "博物館", coordinate_status: "not_sourced" },
     ],
     "routes.json": [{ id: "route-1", from: "station-a", to: "station-b", mode: "jr", geometry_status: "not_verified", geometry: [[139, 36], [140, 37]] }],
     "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown" }],
@@ -110,14 +116,33 @@ test("supported trip ZIP imports as a private trip and keeps unsourced route lin
     "activity_runbook.json": [{ activity_id: "ride-1", action: "fixture" }],
     "family.json": { party: { adults: 2, infant_months: 12 }, policy: [] },
     "reservations.json": [{ id: "hotel-fixture", pre_request_candidate: "Fixture hotel", status: "not_booked" }],
+    "alternatives.json": [{ id: "rain-plan", day: "2027-02-01", trigger: "Heavy rain", action: "Choose indoor activities", preserve: ["Museum stop"] }],
   }
   const zipped = zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
-  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
   await page.locator('input[aria-label="Import data"]').setInputFiles({ name: "fixture-trip.zip", mimeType: "application/zip", buffer: Buffer.from(zipped) })
   await expect(page.locator(".plan-heading h1")).toHaveText("Fixture trip")
   await expect(page.getByText("駅B", { exact: true })).toBeVisible()
-  await expect(page.locator(".route-row")).toHaveCount(0)
+  await expect(page.locator(".map-tray-title small")).toHaveText("0 sourced lines · map view")
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  const conditionalAlternatives = page.locator(".package-section").filter({ hasText: "조건별 대안" })
+  await activate(page, conditionalAlternatives.locator("summary"))
+  await activate(page, page.getByRole("button", { name: "시나리오로 탐색" }))
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("Museum stop")
+  await expect(dialog).toContainText("公園")
+  await expect(dialog.locator(".alternative-stop input").first()).toBeDisabled()
+  await dialog.locator(".alternative-stop").filter({ hasText: "公園" }).locator("input").check()
+  await dialog.getByRole("button", { name: "대안 분기 만들기" }).click()
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "plan")
+  await expect(page.locator(".scenario-select option").nth(1)).toHaveText("If: Heavy rain")
+  await expect(page.locator('.activity-card[data-activity-id="park-stop"]')).toHaveAttribute("data-status", "skipped")
+  await expect(page.locator(".scenario-context")).toContainText("Museum stop")
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/conditional-alternative-flow.png", fullPage: false })
+  await page.locator(".scenario-select").selectOption({ index: 0 })
+  await expect(page.locator('.activity-card[data-activity-id="park-stop"]')).toHaveAttribute("data-status", "planned")
 })
 
 test.describe("private local acceptance (package path only)", () => {

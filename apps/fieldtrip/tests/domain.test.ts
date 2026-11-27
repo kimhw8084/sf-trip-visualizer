@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
 import { calculateDay, connectionTiming } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
-import { createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
+import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
 import type { Activity, DayPlan, Scenario, Trip } from "../src/domain/model"
 
 function activity(id: string, values: Partial<Activity> = {}): Activity {
@@ -65,6 +65,31 @@ describe("legacy SF migration", () => {
 })
 
 describe("scenario re-planning", () => {
+  it("branches a conditional alternative, protects fixed/core events and reconnects skipped stops as unknown", () => {
+    const base = scenario([day([
+      activity("anchor", { title: "Fixed anchor", fixed: true, fixedReason: "Timed entry" }),
+      activity("core", { title: "Core stop", priority: "core" }),
+      activity("optional", { title: "Optional stop" }),
+      activity("next", { title: "Next stop" }),
+    ])], true)
+    const plan = { id: "weather-plan", day: "Day 1", trigger: "Heavy rain", action: "Use an indoor day", preserve: ["Timed anchor"], replacementPath: null, sourceIds: [] }
+    const trip = { ...tripWith([base]), conditionalPlans: [plan] }
+    expect(() => createConditionalScenario(trip, plan, ["anchor"])).toThrow(/fixed and core/i)
+    expect(() => createConditionalScenario(trip, plan, ["core"])).toThrow(/fixed and core/i)
+
+    const branch = createConditionalScenario(trip, plan, ["optional"])
+    const reconnection = branch.days[0].legs.find((leg) => leg.fromActivityId === "core" && leg.toActivityId === "next")
+    const diff = diffFromBaseline(trip, branch)
+    expect(branch.conditionalPlanId).toBe(plan.id)
+    expect(branch.parentScenarioId).toBe(base.id)
+    expect(branch.days[0].activities.find((item) => item.id === "optional")?.status).toBe("skipped")
+    expect(base.days[0].activities.find((item) => item.id === "optional")?.status).toBe("planned")
+    expect(diff.changed.some(({ baseline: original, current }) => original.id === "optional" && current.status === "skipped")).toBe(true)
+    expect(reconnection).toMatchObject({ reconnectRequired: true, geometryQuality: "unknown" })
+    expect(reconnection?.segments[0]).toMatchObject({ geometry: null, durationMinutes: null, durationStatus: "unknown" })
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [{ ...trip, scenarios: [base, branch], activeScenarioId: branch.id }] }).success).toBe(true)
+  })
+
   it("skipping an activity removes its two old legs and marks the new connection unknown", () => {
     const activities = [activity("a"), activity("b"), activity("c")]
     const legs: DayPlan["legs"] = [

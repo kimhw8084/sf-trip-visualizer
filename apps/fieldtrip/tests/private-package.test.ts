@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "vitest"
 import { importV11TripZip } from "../src/domain/fieldtrip-interchange"
-import { createScenario, diffFromBaseline, setActivityStatus } from "../src/domain/scenarios"
+import { createConditionalScenario, createScenario, diffFromBaseline, setActivityStatus } from "../src/domain/scenarios"
 import { appStoreSchema } from "../src/domain/schema"
 
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
@@ -48,5 +48,12 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
       geometryUnknown: reconnect?.geometryQuality === "unknown" && reconnect.segments.every((segment) => segment.geometry === null),
       travelDurationUnknown: reconnect?.segments.every((segment) => segment.durationMinutes === null) === true,
     }).toEqual({ editableBranch: true, baselinePreserved: true, candidateSkipped: true, diffRecorded: true, reconnectRequired: true, geometryUnknown: true, travelDurationUnknown: true })
+
+    const alternative = imported.conditionalPlans?.[0]
+    if (!alternative) throw new Error("The local private package has no conditional alternative.")
+    const conditional = createConditionalScenario(imported, alternative, [candidate.activity.id])
+    expect(conditional.conditionalPlanId).toBe(alternative.id)
+    expect(conditional.parentScenarioId).toBe(baseline.id)
+    expect(conditional.days.flatMap((day) => day.legs).filter((leg) => leg.reconnectRequired).every((leg) => leg.segments.every((segment) => segment.geometry === null && segment.durationMinutes === null))).toBe(true)
   })
 })

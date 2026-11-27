@@ -125,6 +125,7 @@ const day = z.object({
 const scenario = z.object({
   id: z.string().min(1).max(160),
   name: z.string().min(1).max(240),
+  conditionalPlanId: z.string().min(1).max(160).optional(),
   parentScenarioId: z.string().max(160).nullable(),
   createdAt: z.string().datetime(),
   immutable: z.boolean(),

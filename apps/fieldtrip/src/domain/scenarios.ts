@@ -1,4 +1,4 @@
-import type { Activity, DayPlan, RouteLeg, Scenario, ScenarioEdit, Trip } from "./model"
+import type { Activity, ConditionalPlan, DayPlan, RouteLeg, Scenario, ScenarioEdit, Trip } from "./model"
 
 const copy = <T,>(value: T): T => structuredClone(value)
 
@@ -14,6 +14,22 @@ export function createScenario(trip: Trip, name: string): Scenario {
     days: copy(active.days),
     edits: [],
   }
+}
+
+export function createConditionalScenario(trip: Trip, plan: ConditionalPlan, skippedActivityIds: string[]): Scenario {
+  if (!trip.conditionalPlans?.some((item) => item.id === plan.id)) {
+    throw new Error("This alternative is not part of the selected trip.")
+  }
+  let scenario = createScenario(trip, `If: ${plan.trigger}`.slice(0, 240))
+  scenario.conditionalPlanId = plan.id
+
+  for (const activityId of new Set(skippedActivityIds)) {
+    const activity = scenario.days.flatMap((day) => day.activities).find((item) => item.id === activityId)
+    if (!activity || activity.status !== "planned") throw new Error("Choose an active planned stop from this trip.")
+    if (activity.fixed || activity.priority === "core") throw new Error("Fixed and core activities need a separate confirmation before skipping.")
+    scenario = setActivityStatus(scenario, activityId, "skipped", `Conditional alternative: ${plan.trigger}`)
+  }
+  return scenario
 }
 
 function recordEdit(scenario: Scenario, action: ScenarioEdit["action"], activityId: string, before: unknown, after: unknown, reason: string) {

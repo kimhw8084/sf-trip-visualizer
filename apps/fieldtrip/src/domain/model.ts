@@ -165,6 +165,7 @@ export interface ScenarioEdit {
 export interface Scenario {
   id: string
   name: string
+  conditionalPlanId?: string
   parentScenarioId: string | null
   createdAt: string
   immutable: boolean
