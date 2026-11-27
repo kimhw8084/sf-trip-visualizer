@@ -280,6 +280,21 @@ a { color: inherit; }
 .opening-hours-note { font-size: 8px !important; }
 .opening-hours-form .form-error { margin: 0; font-size: 9px !important; }
 .opening-hours-form button { align-self: flex-start; }
+.weather-section { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.weather-section h3 { margin-bottom: 0; }
+.weather-section > p { line-height: 1.45; }
+.weather-forecast-card { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--background); }
+.weather-forecast-heading { display: flex; align-items: center; gap: 7px; color: var(--foreground); font-size: 10px; }
+.weather-forecast-heading strong { font-weight: 620; }
+.weather-forecast-values { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 0; }
+.weather-forecast-values div { display: flex; flex-direction: column; gap: 3px; }
+.weather-forecast-values dt { color: var(--soft-text); font-size: 9px; }
+.weather-forecast-values dd { margin: 0; color: var(--foreground); font-size: 10px; font-weight: 570; }
+.weather-forecast-card > small, .weather-coordinate-status { color: var(--soft-text); font-size: 9px; }
+.weather-section button { align-self: flex-start; }
+.weather-privacy-note { font-size: 9px !important; line-height: 1.45; }
+.weather-attribution { font-size: 9px !important; }
+.weather-attribution a { text-decoration: underline; text-underline-offset: 2px; }
 .access-grid dd .evidence-pill { display: inline-block; margin-left: 3px; vertical-align: middle; font-size: 7px; }
 .operational-note { display: grid; gap: 4px; margin: 0 0 9px !important; white-space: pre-wrap; line-height: 1.5; }
 .operational-note strong { color: var(--foreground); font-size: 8px; font-weight: 620; }

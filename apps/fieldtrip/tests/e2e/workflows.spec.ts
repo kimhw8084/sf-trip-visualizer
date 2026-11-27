@@ -15,6 +15,36 @@ async function activate(page: Page, locator: Locator) {
   } else await locator.click()
 }
 
+async function mockOpenMeteoInPage(page: Page, visitDate: string) {
+  await page.evaluate((date) => {
+    type WeatherTestWindow = Window & { __fieldtripWeatherRequests?: string[] }
+    const testWindow = window as WeatherTestWindow
+    testWindow.__fieldtripWeatherRequests = []
+    const nativeFetch = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString())
+      if (url.origin === "https://api.open-meteo.com") {
+        testWindow.__fieldtripWeatherRequests?.push(url.href)
+        return new Response(JSON.stringify({ daily: { time: [date], weather_code: [71], temperature_2m_max: [2], temperature_2m_min: [-5], precipitation_probability_max: [60], snowfall_sum: [3], wind_speed_10m_max: [20] } }), { status: 200, headers: { "Content-Type": "application/json" } })
+      }
+      return nativeFetch(input, init)
+    }
+  }, visitDate)
+}
+
+async function weatherRequestSummary(page: Page) {
+  return page.evaluate(() => {
+    type WeatherTestWindow = Window & { __fieldtripWeatherRequests?: string[] }
+    const urls = (window as WeatherTestWindow).__fieldtripWeatherRequests ?? []
+    const params = urls.length ? new URL(urls[urls.length - 1]).searchParams : null
+    return {
+      count: urls.length,
+      keys: params ? [...params.keys()].sort() : [],
+      locationAndForecastOnly: Boolean(params?.has("latitude") && params.has("longitude") && params.has("timezone") && !params.has("name") && !params.has("title") && !params.has("notes")),
+    }
+  })
+}
+
 async function mappedPlaceCounts(page: Page) {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -615,6 +645,51 @@ test("route references are explicit, sourced, and separate from schedule facts",
 })
 
 test.describe("private local acceptance (package path only)", () => {
+  test("keeps Hokkaido weather unknown until a permitted local-date forecast is requested", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private Hokkaido package; runs only in Chromium.")
+    const target = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
+      const places = new Map((trip.places as Array<{ id: string; coordinate: [number, number] | null }>).map((place) => [place.id, place]))
+      for (const [dayIndex, day] of (scenario.days as Array<{ id: string; date: string; activities: Array<{ id: string; status: string; placeId: string | null; transport?: unknown }> }>).entries()) {
+        const activity = day.activities.find((item) => item.status === "planned" && !item.transport && item.placeId && places.get(item.placeId)?.coordinate)
+        if (activity?.placeId) return { dayIndex, dayId: day.id, visitDate: day.date, activityId: activity.id }
+      }
+      return null
+    })
+    expect(target).not.toBeNull()
+    if (!target) return
+
+    await mockOpenMeteoInPage(page, target.visitDate)
+    await activate(page, page.locator(".date-chip:not(.all-days)").nth(target.dayIndex))
+    await activate(page, page.locator(`[data-activity-id="${target.activityId}"] .activity-main`))
+    const weather = page.locator(".weather-section")
+    expect(await weatherRequestSummary(page)).toMatchObject({ count: 0 })
+
+    const requestButton = weather.getByRole("button", { name: /Get weather forecast|날씨 예보 가져오기/ })
+    if (await requestButton.isDisabled()) {
+      await expect(weather.locator("button")).toBeDisabled()
+      await expect(weather.locator("p").first()).toBeVisible()
+      expect(await weatherRequestSummary(page)).toMatchObject({ count: 0 })
+      return
+    }
+    await expect(weather.getByText(/until you request a forecast|예보를 요청할 때까지/)).toBeVisible()
+    await activate(page, requestButton)
+    await expect(weather.locator(".weather-forecast-card")).toContainText(/Light snow|약한 눈/)
+    expect(await weatherRequestSummary(page)).toEqual({ count: 1, keys: ["daily", "forecast_days", "latitude", "longitude", "timezone"], locationAndForecastOnly: true })
+  })
+
   test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private package path and runs only in Chromium.")
     const dateChips = page.locator(".date-chip:not(.all-days)")
@@ -938,6 +1013,73 @@ test.describe("private local acceptance (package path only)", () => {
       await context.setOffline(false)
     }
   })
+})
+
+test("weather forecast is an explicit, privacy-limited action", async ({ page }, testInfo) => {
+  const target = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
+    const places = new Map((trip.places as Array<{ id: string; coordinate: [number, number] | null }>).map((place) => [place.id, place]))
+    const days = scenario.days as Array<{ id: string; date: string; activities: Array<{ id: string; status: string; placeId: string | null; transport?: unknown }> }>
+    let selected: { dayIndex: number; dayId: string; activityId: string } | null = null
+    for (const [dayIndex, day] of days.entries()) {
+      const activity = day.activities.find((item) => item.status === "planned" && !item.transport && item.placeId && places.get(item.placeId)?.coordinate)
+      if (activity) { selected = { dayIndex, dayId: day.id, activityId: activity.id }; break }
+    }
+    if (!selected) throw new Error("Synthetic weather fixture needs one planned, mapped place.")
+    const timeZone = trip.timezone as string
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date())
+    const currentDate = new Map(parts.map((part) => [part.type, part.value]))
+    const today = `${currentDate.get("year")}-${currentDate.get("month")}-${currentDate.get("day")}`
+    const date = new Date(`${today}T00:00:00.000Z`)
+    date.setUTCDate(date.getUTCDate() + 2)
+    const visitDate = date.toISOString().slice(0, 10)
+    const branch = structuredClone(scenario) as Record<string, unknown> & { days: typeof days }
+    branch.id = "weather-browser-fixture"
+    branch.name = "Weather browser fixture"
+    branch.parentScenarioId = scenario.id
+    branch.createdAt = new Date().toISOString()
+    branch.immutable = false
+    branch.edits = []
+    branch.days = branch.days.map((day) => day.id === selected!.dayId ? { ...day, date: visitDate } : day)
+    const tripIndex = (store.trips as Array<Record<string, unknown>>).findIndex((item) => item.id === trip.id)
+    const trips = store.trips as Array<Record<string, unknown>>
+    const nextTrip = { ...trip, scenarios: [...trip.scenarios as Array<Record<string, unknown>>, branch], activeScenarioId: branch.id }
+    trips[tripIndex] = nextTrip
+    const transaction = db.transaction("stores", "readwrite")
+    transaction.objectStore("stores").put(store)
+    await new Promise<void>((resolveWrite, rejectWrite) => {
+      transaction.oncomplete = () => resolveWrite()
+      transaction.onerror = () => rejectWrite(transaction.error)
+    })
+    db.close()
+    return { ...selected, visitDate }
+  })
+  await page.reload()
+  await mockOpenMeteoInPage(page, target.visitDate)
+  await activate(page, page.locator(".date-chip:not(.all-days)").nth(target.dayIndex))
+  await activate(page, page.locator(`[data-activity-id="${target.activityId}"] .activity-main`))
+  const weather = page.locator(".weather-section")
+  const requestButton = weather.getByRole("button", { name: /Get weather forecast/ })
+  await expect(requestButton).toBeEnabled()
+  await expect(weather).toContainText("Weather stays unknown until you request a forecast.")
+  expect(await weatherRequestSummary(page)).toMatchObject({ count: 0 })
+  await activate(page, requestButton)
+  await expect(weather.locator(".weather-forecast-card")).toContainText("Light snow")
+  await expect(weather).toContainText("Weather data: Open-Meteo")
+  await expect(weather).toContainText("When requested, this location’s latitude/longitude and trip time zone go to Open-Meteo")
+  expect(await weatherRequestSummary(page)).toEqual({ count: 1, keys: ["daily", "forecast_days", "latitude", "longitude", "timezone"], locationAndForecastOnly: true })
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-weather-synthetic.png", fullPage: false })
 })
 
 test("theme, Korean labels and local offline shell remain usable", async ({ page }, testInfo) => {

@@ -17,6 +17,8 @@ import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPl
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
+import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
+import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
@@ -1308,6 +1310,15 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
   const openingEvidence = activityEvidence.find((item) => item.field === "opening_hours")
   const openingStatus = activity.openingWindow?.validUntil && visitDate > activity.openingWindow.validUntil ? "stale" : openingEvidence?.status ?? activity.openingWindow?.status ?? "unknown"
   const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
+  const [weatherState, setWeatherState] = useState<{ key: string; requestId: number; lookup: WeatherLookup | null; loading: boolean; error: string } | null>(null)
+  const weatherRequestSequence = useRef(0)
+  const weatherKey = `${activity.id}\u001f${visitDate}\u001f${trip.timezone}\u001f${place?.coordinate?.join(",") ?? ""}`
+  const currentWeatherState = weatherState?.key === weatherKey ? weatherState : null
+  const weatherLookup = currentWeatherState?.lookup ?? null
+  const weatherLoading = currentWeatherState?.loading ?? false
+  const weatherError = currentWeatherState?.error ?? ""
+  const weatherUnavailable = weatherUnavailableReason(visitDate, trip.timezone, place?.coordinate)
+  const coordinateEvidence = place?.evidence.find((item) => item.field === "coordinate")
   const evidenceFieldLabel = (field: string) => {
     if (field === "opening_hours") return locale === "ko" ? "운영 시간" : "Opening hours"
     if (field.startsWith("familyAccess.")) {
@@ -1380,9 +1391,19 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
     }
     setAccessError("")
   }
+  const requestWeatherForecast = async () => {
+    const requestId = ++weatherRequestSequence.current
+    setWeatherState({ key: weatherKey, requestId, lookup: null, loading: true, error: "" })
+    try {
+      const result = await fetchOpenMeteoForecastDay(visitDate, trip.timezone, place?.coordinate)
+      if (requestId === weatherRequestSequence.current) setWeatherState({ key: weatherKey, requestId, lookup: result, loading: false, error: "" })
+    } catch {
+      if (requestId === weatherRequestSequence.current) setWeatherState({ key: weatherKey, requestId, lookup: null, loading: false, error: locale === "ko" ? "예보를 가져오지 못했습니다. 날씨는 미확인으로 둡니다." : "Forecast could not be loaded. Weather remains unknown." })
+    }
+  }
   return <div className="inspector-body">
     <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
-    <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {t("noWeather")}</dd></div>}</dl>
+    <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {weatherLookup?.status === "forecast" ? weatherCondition(weatherLookup.value.weatherCode, locale) : t("unknown")}</dd></div>}</dl>
     {activity.segments && activity.segments.length > 0 && <details className="transport-reference" open={activity.segments.length <= 2}>
       <summary>{locale === "ko" ? `이동 단계 · ${activity.segments.length}` : `Travel breakdown · ${activity.segments.length}`}</summary>
       <ol className="transport-subsegments">{activity.segments.map((segment) => {
@@ -1478,7 +1499,24 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
       {activity.operationalNotes.guideDecision && <p className="operational-note"><strong>{locale === "ko" ? "현장 안내 결정" : "Field-guide decision"}</strong><span>{activity.operationalNotes.guideDecision}</span></p>}
       {activity.operationalNotes.sourceLabel && <small>{locale === "ko" ? "가져온 원본 상태 표기" : "Imported source label"}: {activity.operationalNotes.sourceLabel}</small>}
     </div>}
-    {!activity.transport && <><div className="inspector-section"><h3>{t("meals")}</h3><p>{activity.kind === "rest" || activity.kind === "meal" ? activity.notes || t("unknown") : t("unknown")}</p></div><div className="inspector-section"><h3>{t("weather")}</h3><p>{t("noWeather")}</p></div></>}
+    {!activity.transport && <><div className="inspector-section"><h3>{t("meals")}</h3><p>{activity.kind === "rest" || activity.kind === "meal" ? activity.notes || t("unknown") : t("unknown")}</p></div><section className="inspector-section weather-section" aria-label={t("weather")}>
+      <h3>{t("weather")}</h3>
+      {weatherLookup?.status === "forecast" ? <div className="weather-forecast-card" role="status">
+        <div className="weather-forecast-heading"><CloudSun size={15} /><strong>{weatherCondition(weatherLookup.value.weatherCode, locale)}</strong><span className="evidence-pill estimate">{locale === "ko" ? "예보" : "Forecast"}</span></div>
+        <dl className="weather-forecast-values">
+          <div><dt>{locale === "ko" ? "최고 / 최저" : "High / low"}</dt><dd>{weatherLookup.value.maximumCelsius === null || weatherLookup.value.minimumCelsius === null ? t("unknown") : `${Math.round(weatherLookup.value.maximumCelsius)}° / ${Math.round(weatherLookup.value.minimumCelsius)}°C`}</dd></div>
+          <div><dt>{locale === "ko" ? "강수 확률" : "Precipitation chance"}</dt><dd>{weatherLookup.value.precipitationProbability === null ? t("unknown") : `${Math.round(weatherLookup.value.precipitationProbability)}%`}</dd></div>
+          <div><dt>{locale === "ko" ? "적설" : "Snowfall"}</dt><dd>{weatherLookup.value.snowfallCentimeters === null ? t("unknown") : `${weatherLookup.value.snowfallCentimeters} cm`}</dd></div>
+          <div><dt>{locale === "ko" ? "최대 풍속" : "Max wind"}</dt><dd>{weatherLookup.value.maximumWindKmh === null ? t("unknown") : `${Math.round(weatherLookup.value.maximumWindKmh)} km/h`}</dd></div>
+        </dl>
+        <small>{locale === "ko" ? "가져온 시각" : "Fetched"} {new Date(weatherLookup.value.fetchedAt).toLocaleString(locale === "ko" ? "ko-KR" : "en-US", { dateStyle: "medium", timeStyle: "short" })}</small>
+      </div> : <p>{weatherUnavailable ? weatherUnavailableCopy(weatherUnavailable, locale) : weatherLookup?.status === "unavailable" ? weatherUnavailableCopy(weatherLookup.reason, locale) : locale === "ko" ? "예보를 요청할 때까지 날씨는 미확인입니다." : "Weather stays unknown until you request a forecast."}</p>}
+      {weatherError && <p className="form-error" role="alert">{weatherError}</p>}
+      <Button type="button" size="sm" variant="outline" disabled={Boolean(weatherUnavailable) || weatherLoading} onClick={() => void requestWeatherForecast()}>{weatherLoading ? (locale === "ko" ? "예보 요청 중…" : "Loading forecast…") : locale === "ko" ? "날씨 예보 가져오기" : "Get weather forecast"}</Button>
+      {place?.coordinate && <small className="weather-coordinate-status">{locale === "ko" ? "장소 좌표 상태" : "Location coordinate status"}: {coordinateEvidence?.status ?? "unverified"}</small>}
+      <p className="weather-privacy-note">{locale === "ko" ? "요청을 누르면 이 장소의 위도·경도와 여행 시간대를 Open-Meteo로 전송해 16일 예보를 가져옵니다. 선택한 날짜는 이 기기에서 찾으며 활동명, 예약, 메모는 전송하지 않습니다. 무료 API는 개인 비상업용으로만 사용할 수 있습니다." : "When requested, this location’s latitude/longitude and trip time zone go to Open-Meteo for a 16-day forecast. The selected date is matched on this device; activity titles, bookings and notes are not sent. The free API is for personal, non-commercial use."}</p>
+      <p className="weather-attribution"><a href={openMeteoAttributionUrl} target="_blank" rel="noopener noreferrer">Weather data: Open-Meteo ↗</a> · <a href={openMeteoLicenseUrl} target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · <a href={openMeteoTermsUrl} target="_blank" rel="noopener noreferrer">Terms</a></p>
+    </section></>}
     {place?.address && <p className="address-line"><MapPin size={13} /> {place.address}</p>}
     <Button className="directions-button" onClick={onDirections}><Compass size={15} /> {t("navigation")}</Button>
     <small className="inspector-private">{trip.legacySource ? "Legacy fields preserved in this trip’s export." : t("private")}</small>
