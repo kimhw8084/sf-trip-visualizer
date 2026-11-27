@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
+    "perf:smoke": "node scripts/perf-smoke.mjs",
     "test": "vitest run && playwright test"
   },
   "dependencies": {
