@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { deflateSync } from "node:zlib"
 import { resolve } from "node:path"
 import { strToU8, zipSync } from "fflate"
 
@@ -106,8 +107,44 @@ function valhallaFixtureZip() {
   return zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
 }
 
+function crc32(value: Buffer) {
+  let crc = 0xffffffff
+  for (const byte of value) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer) {
+  const chunk = Buffer.alloc(12 + data.length)
+  chunk.writeUInt32BE(data.length, 0)
+  chunk.write(type, 4, "ascii")
+  data.copy(chunk, 8)
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)), 8 + data.length)
+  return chunk
+}
+
+function syntheticRasterTile() {
+  const width = 256
+  const height = 256
+  const scanlines = Buffer.alloc(height * (1 + width * 4))
+  for (let y = 0; y < height; y += 1) scanlines[y * (1 + width * 4)] = 0
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 6
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(scanlines)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ])
+}
+
 function minimalRasterPack() {
-  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jOZkAAAAASUVORK5CYII=", "base64")
+  const image = syntheticRasterTile()
   const directory = Buffer.from([...varint(1), ...varint(0), ...varint(1), ...varint(image.byteLength), ...varint(1)])
   const metadata = Buffer.from(JSON.stringify({ name: "Synthetic PMTiles fixture", format: "png", bounds: [-180, -85.0511287, 180, 85.0511287] }))
   const rootOffset = 127
@@ -418,6 +455,7 @@ test.use({ serviceWorkers: "block" })
 
 test("route references are explicit, sourced, and separate from schedule facts", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: syntheticRasterTile() }))
   const routeEndpoint = "http://127.0.0.1:4173/routing-fixture"
   let requestCount = 0
   let routeResponded = false
@@ -504,13 +542,23 @@ test("route references are explicit, sourced, and separate from schedule facts",
   }, `${routeEndpoint}/route`)
   expect(savedRoute).toEqual({ baselineQuality: "unknown", activeQuality: "reference", routeQuality: "reference", durationStatus: "estimate", durationMinutes: 30, timeFieldsRemainUnknown: true, operatorFactsPreserved: true, activityScheduleUnchanged: true, geometryPoints: 3, sourcePresent: true, workingBranch: true })
   await page.locator(".mobile-nav button").nth(0).click()
-  await expect(page.locator(".route-tray-row.active")).toBeVisible()
+  const activeRouteRow = page.locator(".route-tray-row.active")
+  await expect(activeRouteRow).toBeVisible()
+  await expect(activeRouteRow).toContainText("Route reference")
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
   const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
   expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
   if (testInfo.project.name === "chromium") {
     await expect(page.locator(".toast-message")).toHaveCount(0)
     await page.screenshot({ path: "evidence/screenshots/valhalla-route-reference.png", fullPage: false })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.reload()
+    await expect(page.getByRole("heading", { name: "Routing adapter fixture" })).toBeVisible()
+    await page.locator(".mobile-nav button").nth(0).click()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.locator(".map-route-tray")).toContainText("Route reference")
+    await expect(page.locator(".map-status")).toContainText("OpenStreetMap · route references")
+    await page.screenshot({ path: "evidence/screenshots/valhalla-route-map-desktop.png", fullPage: false })
   }
 })
 })

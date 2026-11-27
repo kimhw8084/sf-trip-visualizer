@@ -176,6 +176,8 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   }, [places, shownDays])
   const selectedRouteId = selectedLegId ?? selectedActivityId
   const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
+  const geojsonRef = useRef(geojson)
+  geojsonRef.current = geojson
   const transportActivities = day.activities.filter((activity) => activity.status !== "skipped" && activity.transport)
     .sort((left, right) => Number(right.id === selectedActivityId) - Number(left.id === selectedActivityId))
   const routeCount = day.legs.length + transportActivities.length
@@ -206,7 +208,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
           { id: "offline-place-labels", type: "symbol", source: "base", "source-layer": "places", minzoom: 6, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 12, 12], "text-padding": 4, "text-optional": true }, paint: { "text-color": dark ? "#e2e2de" : "#3b3d3f", "text-halo-color": dark ? "#1c1e20" : "#f6f5f0", "text-halo-width": 1.7 } },
           { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
         ]
-      : [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": dark ? -0.3 : -0.05, "raster-brightness-max": dark ? 0.55 : 1 } }]
+      : [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }]
     const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId) }
     const map = new MapLibreMap({
       container: container.current,
@@ -240,6 +242,8 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     }
     map.on("load", () => {
       map.addImage("fieldtrip-arrow", makeArrowImage(), { pixelRatio: 2 })
+      const routes = map.getSource("routes") as GeoJSONSource | undefined
+      routes?.setData(geojsonRef.current)
       setStatus("ready")
       updateOffsetLabels()
     })
@@ -266,14 +270,14 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
 
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map) return
     const source = map.getSource("routes") as GeoJSONSource | undefined
     source?.setData(geojson)
   }, [geojson])
 
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map) return
     const source = map.getSource("route-labels") as GeoJSONSource | undefined
     source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId, selectedActivityId))
   }, [selectedLegId, selectedActivityId, shownDays])
@@ -321,7 +325,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     if (raster) {
       map.setPaintProperty("base-raster", "raster-opacity", dark ? 0.82 : 1)
       map.setPaintProperty("base-raster", "raster-saturation", dark ? -0.75 : -0.05)
-      map.setPaintProperty("base-raster", "raster-brightness-min", dark ? -0.3 : -0.05)
+      map.setPaintProperty("base-raster", "raster-brightness-min", 0)
       map.setPaintProperty("base-raster", "raster-brightness-max", dark ? 0.55 : 1)
     }
     const colors = [
