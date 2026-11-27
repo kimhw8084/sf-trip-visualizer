@@ -30,8 +30,9 @@
       "sourcePaths": ["src/planner-core.mjs", "src/app_phase7.js", "data/phase7_app_data.json", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Source cards carry schedule windows, kind, tier, dependencies and branch metadata; core planner propagates duration/order and reports fixed-anchor conflicts.",
       "decision": "improve",
-      "migration": "Timeline is rebuilt in React; immutable baseline and scenario ordering retain fixed activities. Skipping a fixed or core event requires explicit confirmation. New connections created by changes are unknown until sourced.",
-      "acceptance": ["tests/domain.test.ts: fixed anchors, protected rest, fixed skip confirmation, reorder and missing-route checks", "tests/private-package.test.ts: source LOCK markers remain fixed, local optional skip preserves baseline, records diff and leaves reconnection unknown", "tests/e2e/workflows.spec.ts: scenario skip, fixed optional confirmation and baseline return"],
+      "implementationPaths": ["apps/fieldtrip/src/domain/scenarios.ts", "apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/index.css"],
+      "migration": "Timeline is rebuilt in React; immutable baseline and scenario ordering retain fixed activities. Skipping a fixed or core event requires explicit confirmation. New connections created by changes are unknown until sourced. Drop-first recommendations now place optional ahead of strong activities, protect fixed/core/recovery items, down-rank prerequisites, and prefer later timed stops when otherwise tied.",
+      "acceptance": ["apps/fieldtrip/tests/domain.test.ts: fixed anchors, protected rest, fixed skip confirmation, reorder, missing-route checks and priority-aware drop-first ordering", "apps/fieldtrip/tests/private-package.test.ts: source LOCK markers remain fixed, local optional skip preserves baseline, records diff and leaves reconnection unknown", "apps/fieldtrip/tests/e2e/workflows.spec.ts: scenario skip, fixed optional confirmation and baseline return"],
       "status": "partial"
     },
     {
@@ -220,8 +221,9 @@
       "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Legacy tests preserve fixed events, last departures and protected windows; weather and airport cutoffs are not uniformly structured.",
       "decision": "improve",
-      "migration": "Core fixed/protected conflict checks exist in candidate. Weather integration, airport cutoffs and full priority-aware deletion policy are incomplete.",
-      "acceptance": ["tests/domain.test.ts: fixed event and rest conflict", "weather/airport-specific scenario tests pending"],
+      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/index.css", "apps/fieldtrip/tests/domain.test.ts"],
+      "migration": "Core fixed/protected conflict checks exist. Drop-first suggestions rank optional before strong items, exclude fixed/core/recovery activities, account for active downstream dependencies, then favor later scheduled stops. This is a review order, not automatic deletion. Weather integration, airport cutoffs and last-departure feasibility remain incomplete.",
+      "acceptance": ["apps/fieldtrip/tests/domain.test.ts: fixed event and rest conflict plus priority/dependency/order ranking", "weather/airport-specific scenario tests pending"],
       "status": "partial"
     },
     {

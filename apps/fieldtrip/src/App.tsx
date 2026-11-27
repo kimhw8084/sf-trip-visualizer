@@ -184,6 +184,7 @@ export default function App() {
   const schedule = selectedDay ? calculateDay(selectedDay) : { rows: [], issues: [] }
   const diff = activeTrip && scenario ? diffFromBaseline(activeTrip, scenario) : { added: [], removed: [], changed: [] }
   const visibleActivities = selectedDay?.activities.filter((activity) => !search || `${activity.title} ${activity.reason} ${activity.notes}`.toLowerCase().includes(search.toLowerCase())) ?? []
+  const dropCandidates = selectedDay ? dropFirstActivities(selectedDay) : []
   const nextActivity = selectedDay?.activities.find((activity) => activity.status === "planned") ?? null
   const knownTotals = activeTrip ? Object.entries(activeTrip.costs
     .filter((line) => line.amountMinor !== null && (line.status === "paid" || line.status === "booked"))
@@ -853,7 +854,7 @@ export default function App() {
               })}
               {visibleActivities.length === 0 && <div className="empty-state">{activeTrip.locale === "ko" ? "검색 결과가 없습니다." : "No matching activities."}</div>}
               <Button className="add-activity-button" variant="outline" onClick={() => setModal("activity")}><Plus size={15} /> {t("addActivity")}</Button>
-              {dropFirstActivities(selectedDay).length > 0 && <div className="drop-first"><Heart size={14} /><span>{activeTrip.locale === "ko" ? "피로가 쌓이면 먼저 조정할 활동" : "Drop first if the day runs long"}</span><strong>{dropFirstActivities(selectedDay).slice(0, 2).map((activity) => activityName(activity, activeTrip.locale)).join(" · ")}</strong></div>}
+              {dropCandidates.length > 0 && <div className="drop-first"><Heart size={14} /><span>{activeTrip.locale === "ko" ? "일정이 길어지면 먼저 검토할 활동 · 선택 사항 우선" : "If the day runs long, review in this order · optional first"}</span><ol>{dropCandidates.slice(0, 3).map((activity, rank) => <li key={activity.id}><span>{rank + 1}</span><strong>{activityName(activity, activeTrip.locale)}</strong><small>{statusLabel(activity, activeTrip.locale)}{activity.targetStart ? ` · ${activity.targetStart}` : ""}</small></li>)}</ol></div>}
             </div>}
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />

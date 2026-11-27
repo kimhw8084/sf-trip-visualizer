@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
-import { calculateDay, connectionTiming, nextTravelCheck } from "../src/domain/schedule"
+import { calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
 import type { Activity, DayPlan, Evidence, Scenario, Trip } from "../src/domain/model"
@@ -161,6 +161,27 @@ describe("scenario re-planning", () => {
     const confirmed = setActivityStatus(working, "anchor", "skipped", "User confirmed skip", { allowProtectedSkip: true })
     expect(confirmed.days[0].activities[0].status).toBe("skipped")
     expect(working.days[0].activities[0].status).toBe("planned")
+  })
+
+  it("ranks drop-first suggestions by priority, downstream impact, flexibility, and day order", () => {
+    const plan = day([
+      activity("core", { priority: "core", targetStart: "09:00" }),
+      activity("fixed-optional", { fixed: true, targetStart: "10:00" }),
+      activity("protected-rest", { priority: "recovery", kind: "rest", targetStart: "12:00" }),
+      activity("unknown-time", { targetStart: null }),
+      activity("prerequisite", { targetStart: "15:00" }),
+      activity("late-optional", { targetStart: "16:00" }),
+      activity("bonus", { branchKind: "bonus", targetStart: "10:30" }),
+      activity("early-optional", { targetStart: "11:00" }),
+      activity("strong", { priority: "strong", targetStart: "18:00" }),
+      activity("dependent", { priority: "strong", dependencies: ["prerequisite"] }),
+      activity("done", { status: "done", targetStart: "19:00" }),
+      activity("skipped", { status: "skipped", targetStart: "20:00" }),
+    ])
+
+    expect(dropFirstActivities(plan).map((item) => item.id)).toEqual([
+      "bonus", "late-optional", "early-optional", "unknown-time", "prerequisite", "strong", "dependent",
+    ])
   })
 
   it("reports missing route time as unknown rather than zero", () => {

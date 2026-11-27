@@ -191,7 +191,32 @@ export function connectionTiming(day: DayPlan, leg: RouteLeg) {
 }
 
 export function dropFirstActivities(day: DayPlan): Activity[] {
-  return [...day.activities]
-    .filter((activity) => activity.status === "planned" && !activity.fixed && activity.priority === "optional")
-    .sort((a, b) => a.id.localeCompare(b.id))
+  const planned = day.activities.filter((activity) => activity.status === "planned")
+  const position = new Map(day.activities.map((activity, index) => [activity.id, index]))
+  const dependentCount = new Map<string, number>()
+  for (const activity of planned) {
+    for (const dependencyId of new Set(activity.dependencies)) {
+      dependentCount.set(dependencyId, (dependentCount.get(dependencyId) ?? 0) + 1)
+    }
+  }
+  const priorityRank: Record<Activity["priority"], number> = { optional: 0, strong: 1, core: 2, recovery: 3 }
+  const branchRank: Record<Activity["branchKind"], number> = { bonus: 0, conditional: 1, swap: 2, choice: 3, main: 4, recovery: 5 }
+  const startTime = (activity: Activity) => activity.targetStart ? minutes(activity.targetStart) : null
+
+  return planned
+    .filter((activity) => !activity.fixed && (activity.priority === "optional" || activity.priority === "strong"))
+    .sort((a, b) => {
+      const priorityDifference = priorityRank[a.priority] - priorityRank[b.priority]
+      if (priorityDifference) return priorityDifference
+      const branchDifference = branchRank[a.branchKind] - branchRank[b.branchKind]
+      if (branchDifference) return branchDifference
+      const dependencyDifference = (dependentCount.get(a.id) ?? 0) - (dependentCount.get(b.id) ?? 0)
+      if (dependencyDifference) return dependencyDifference
+      const aStart = startTime(a)
+      const bStart = startTime(b)
+      if (aStart !== null && bStart !== null && aStart !== bStart) return bStart - aStart
+      if ((aStart === null) !== (bStart === null)) return aStart === null ? 1 : -1
+      const positionDifference = (position.get(b.id) ?? 0) - (position.get(a.id) ?? 0)
+      return positionDifference || a.id.localeCompare(b.id)
+    })
 }

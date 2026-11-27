@@ -9,7 +9,7 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | ID | Area | Decision | Candidate status |
 | --- | --- | --- | --- |
 | TRIP-001 | Trip library and dates | Replace | Partial; exact SF source retained, local trip library works, private V11 ZIP import is exercised locally |
-| TRIP-002 | Timeline, ordering, priority | Improve | Partial; immutable maximum plan, scenario changes, and fixed/core deletion confirmation work; confirmed skip still exposes an unknown route connection |
+| TRIP-002 | Timeline, ordering, priority | Improve | Partial; immutable maximum plan, scenario changes, fixed/core deletion confirmation, unknown reconnections, and ranked drop-first suggestions (optional before strong, while protecting recovery/fixed/core and down-ranking prerequisites) |
 | TRIP-003 | Route reference geometry | Keep and improve | Partial; exact geometry source retained, only sourced lines render |
 | TRIP-004 | Map providers and route styling | Replace | Partial; new MapLibre map, day identity, offset lines, arrows, local user-supplied PMTiles |
 | TRIP-005 | Map/timeline/inspector/time sync | Improve | Partial; selection and planned-time scrubber are connected |
@@ -28,7 +28,7 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | TRIP-018 | Theme, language, design system | Replace | Implemented; actual shadcn Nova CLI preset and neutral tokens |
 | TRIP-019 | Today execution and delays | Improve | Partial; manual progress/delay actions and explicit pre-departure warnings for unsourced geometry or broken connections; no live status |
 | TRIP-020 | Scenario branches, undo, restore | Improve | Partial; skip/restore/reorder/replace, conditional-alternative branches, protected fixed/core stops, contextual diff, unknown reconnection, and up to 25 persistent local undo snapshots |
-| TRIP-021 | Weather, airport cutoffs, deletion rules | Improve | Partial; fixed/protected windows validated, domain-specific cutoffs pending |
+| TRIP-021 | Weather, airport cutoffs, deletion rules | Improve | Partial; fixed/protected windows validated; drop-first order prioritizes optional items, skips fixed/core/recovery, down-ranks prerequisites, and uses later schedule windows as a tie-breaker; weather and airport cutoffs pending |
 | TRIP-022 | Deployment, privacy, release authority | Preserve legacy release; replace later | Legacy pipeline untouched; no candidate publication |
 | TRIP-023 | Integrity, browser security, recovery | Improve | Partial; Zod import validation, local storage, map-pack hash checks |
 | TRIP-024 | Design, localization, accessibility, QA | Replace | Partial; EN/KO, automated axe, three browser engines and device sizes; manual assistive-technology and physical-device review pending |
