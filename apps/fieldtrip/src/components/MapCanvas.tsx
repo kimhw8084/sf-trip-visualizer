@@ -155,7 +155,7 @@ function initialCenter(day: DayPlan, places: Place[], offlineMapPack: OfflineMap
   if (offlineMapPack) return offlineMapPack.center
   const dayPlaceIds = new Set(day.activities.flatMap((activity) => activity.placeId ? [activity.placeId] : []))
   const points = places.filter((place) => dayPlaceIds.has(place.id) && place.coordinate).map((place) => place.coordinate!)
-  if (!points.length) return [-122.42, 37.77]
+  if (!points.length) return [0, 0]
   return [
     points.reduce((sum, point) => sum + point[0], 0) / points.length,
     points.reduce((sum, point) => sum + point[1], 0) / points.length,
@@ -214,7 +214,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const map = new MapLibreMap({
       container: container.current,
       center: initialCenter(day, places, offlineMapPack),
-      zoom: offlineMapPack ? Math.max(offlineMapPack.minZoom, Math.min(offlineMapPack.maxZoom, activePlaces.length > 2 ? 12 : 13)) : activePlaces.length > 2 ? 12 : 13,
+      zoom: offlineMapPack ? Math.max(offlineMapPack.minZoom, Math.min(offlineMapPack.maxZoom, activePlaces.length > 2 ? 12 : 13)) : activePlaces.length > 0 ? activePlaces.length > 2 ? 12 : 13 : 1.5,
       attributionControl: false,
       style: {
         version: 8,
@@ -362,7 +362,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
         {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : onlineBasemap ? "OpenStreetMap · route references" : "Local map · no basemap requests"}
       </div>
-      <div className="map-route-tray" aria-label="Route references for this day">
+      {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
         <div className="map-tray-title"><span>{day.label}</span><small>{renderableRouteCount} sourced line{renderableRouteCount === 1 ? "" : "s"} · map view</small></div>
         {routeCount ? <>
           {day.legs.slice(0, 3).map((leg) => {
@@ -391,7 +391,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
           })}
         </> : <div className="map-tray-empty">No route references are attached to this date.</div>}
         {routeCount > 3 && <span className="map-tray-more">+{routeCount - 3} more connections in the day plan</span>}
-      </div>
+      </div>}
       {renderableRouteCount < routeCount && <div className="map-unknown-note">Some connections are intentionally left without a line.</div>}
     </section>
   )

@@ -1,6 +1,6 @@
 import rawData from "../data/legacy-sf-source.json"
 import rawGeometry from "../data/legacy-sf-geometry.json"
-import type { Activity, ActivityKind, AppStore, DayPlan, Evidence, Place, Priority, RouteLeg, Scenario, Segment, Trip } from "./model"
+import type { Activity, ActivityKind, DayPlan, Evidence, Place, Priority, RouteLeg, Scenario, Segment, Trip } from "./model"
 
 const LEGACY_DATA_SHA256 = "e3573ad0890f7b0019d471984c8321cdd234c90ce69d70f011f0df27ac30bc16"
 const LEGACY_GEOMETRY_SHA256 = "340879a7c59fce5fec3fcdac5c8e35ec2a6a791100b0001be8d7e8c6c964f878"
@@ -277,11 +277,6 @@ export function migrateLegacyTrip(): Trip {
       { file: "data/route_geometry_cache.json", sha256: LEGACY_GEOMETRY_SHA256, payload: rawGeometry },
     ] },
   }
-}
-
-export function createInitialStore(): AppStore {
-  const trip = migrateLegacyTrip()
-  return { schemaVersion: 1, activeTripId: trip.id, trips: [trip] }
 }
 
 export const legacyMigrationEvidence = {

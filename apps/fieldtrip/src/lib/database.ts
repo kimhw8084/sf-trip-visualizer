@@ -44,8 +44,8 @@ const storeKey = "root"
 export async function loadStore(): Promise<AppStore> {
   const existing = await database.stores.get(storeKey)
   if (!existing) {
-    const { createInitialStore } = await import("@/domain/legacy-import")
-    const seed = createInitialStore()
+    const { createFirstRunStore } = await import("@/domain/first-run")
+    const seed = createFirstRunStore()
     await saveStore(seed)
     return seed
   }

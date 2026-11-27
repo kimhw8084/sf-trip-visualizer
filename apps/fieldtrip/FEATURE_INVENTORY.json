@@ -20,8 +20,8 @@
       "sourcePaths": ["src/app_phase7.js", "data/phase7_app_data.json", "src/atlas_state.js"],
       "baselineBehavior": "Canonical trip presents 11 dated day plans, 93 timeline cards and a single SF trip identity; historical app state is browser-local.",
       "decision": "replace",
-      "migration": "Current canonical records are mapped into a private IndexedDB trip with a lossless source payload and immutable Maximum plan. New trip, duplicate, archive and trip switching are supported; the local V11 ZIP adapter imports a separate trip without replacing the SF baseline.",
-      "acceptance": ["tests/domain.test.ts: legacy source hashes and dynamic migration counts", "tests/e2e/workflows.spec.ts: map/timeline/inspector linkage and separate private-trip import"],
+      "migration": "Canonical records are mapped into a private IndexedDB trip with a lossless source payload and immutable Maximum plan for explicit migration/regression only. A fresh install creates a neutral empty local trip with no legacy itinerary data; the local V11 ZIP adapter replaces that untouched draft on first import. Hokkaido V11 is the primary private family-plan acceptance case; a separate synthetic Portland family fixture drives general cross-browser flows; SF is retained only for migration and matching map-pack regression.",
+      "acceptance": ["tests/domain.test.ts: legacy source hashes and dynamic migration counts; first-run date is local, empty, schema-valid and contains no legacy payload", "tests/e2e/workflows.spec.ts with portland-family-fixture.ts: fresh install has no legacy itinerary, Portland synthetic UI flows, private Hokkaido V11 daily acceptance, map/timeline/inspector linkage", "tests/e2e/legacy-regression-fixture.ts: explicit SF migration and local SF PMTiles regression"],
       "status": "partial"
     },
     {

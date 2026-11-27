@@ -3,6 +3,8 @@ import AxeBuilder from "@axe-core/playwright"
 import { deflateSync } from "node:zlib"
 import { resolve } from "node:path"
 import { strToU8, zipSync } from "fflate"
+import { seedLegacyRegressionTrip } from "./legacy-regression-fixture"
+import { seedPortlandFamilyTrip } from "./portland-family-fixture"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
@@ -217,7 +219,39 @@ test.beforeEach(async ({ page }, testInfo) => {
     expect(basemapRequestCount(page)).toBe(0)
     return
   }
-  await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
+  if (testInfo.title === "fresh install starts with a neutral empty trip") return
+  await seedPortlandFamilyTrip(page)
+  await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
+})
+
+test("fresh install starts with a neutral empty trip", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "New trip" })).toBeVisible()
+  await expect(page.getByTestId("empty-itinerary")).toContainText("Add a first stop or import a plan you already have")
+  await expect(page.getByRole("button", { name: "Add first stop" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Import itinerary" })).toBeVisible()
+  await expect(page.locator(".map-empty-note")).toContainText("Places will appear here when you add them")
+  await expect(page.locator(".time-scrubber")).toHaveCount(0)
+  await expect(page.locator(".map-route-tray")).toHaveCount(0)
+  await expect(page.locator(".activity-card")).toHaveCount(0)
+  expect(basemapRequestCount(page)).toBe(0)
+  const data = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<{ activeTripId: string; trips: Array<{ id: string; name: string; legacySource?: unknown; places: unknown[] }> }>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    return store
+  })
+  expect(data.activeTripId).toBe("first-run-trip")
+  expect(data.trips).toHaveLength(1)
+  expect(data.trips[0]).toMatchObject({ id: "first-run-trip", name: "New trip", places: [] })
+  expect(data.trips[0].legacySource).toBeUndefined()
 })
 
 test("map, timeline and inspector stay linked; unknowns are stated", async ({ page }, testInfo) => {
@@ -235,7 +269,7 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   const title = (await target.locator(".activity-copy strong").innerText()).trim()
   await activate(page, target.locator(".activity-main"))
   await expect(page.getByRole("complementary", { name: "Selected" })).toContainText(title)
-  await expect(page.getByText("Stroller", { exact: true })).toBeVisible()
+  await expect(page.getByRole("complementary", { name: "Selected" }).locator("dt").filter({ hasText: "Stroller" })).toBeVisible()
   await expect(page.getByRole("complementary", { name: "Selected" })).toContainText("Unknown")
   if ((page.viewportSize()?.width ?? 1440) < 600) {
     await activate(page, page.getByRole("button", { name: "Close" }))
@@ -289,12 +323,12 @@ test("opening hours require evidence and save into a branch without changing the
   const editor = inspector.locator(".opening-hours-form")
   await editor.getByLabel("Opens").fill("09:00")
   await editor.getByLabel("Closes").fill("17:00")
-  await editor.getByLabel("Evidence status").selectOption("verified")
+  await editor.locator("select").first().selectOption("verified")
   await activate(page, editor.getByRole("button", { name: "Save hours" }))
   await expect(editor.getByRole("alert")).toContainText("Verified hours need")
-  await editor.getByLabel("Official or reference source (HTTPS)").fill("https://example.com/synthetic-opening-hours")
-  await editor.getByLabel("Checked on").fill("2026-11-27")
-  await editor.getByLabel("Valid until").fill("2026-12-01")
+  await editor.locator('input[type="url"]').first().fill("https://example.com/synthetic-opening-hours")
+  await editor.locator('input[type="date"]').nth(0).fill("2026-11-27")
+  await editor.locator('input[type="date"]').nth(1).fill("2027-04-01")
   await activate(page, editor.getByRole("button", { name: "Save hours" }))
   await expect(inspector.locator(".opening-hours-section .evidence-pill")).toHaveText("verified")
   await expect(inspector.locator(".opening-hours-section")).toContainText("09:00–17:00")
@@ -312,7 +346,7 @@ test("scenario skip keeps the baseline and inserts an unknown reconnection", asy
   await activate(page, page.getByRole("button", { name: "Explore a scenario" }))
   await page.getByLabel("Scenario name").fill("Low energy day")
   await activate(page, page.getByRole("button", { name: "Create scenario" }))
-  const first = page.locator('.activity-card[data-status="planned"]').nth(2)
+  const first = page.locator('.activity-card[data-status="planned"]').nth(1)
   await expect(first).toBeVisible()
   await activate(page, first.getByRole("button", { name: "Skip" }))
   const dialog = page.getByRole("dialog")
@@ -356,8 +390,8 @@ test("new map locations require sourced paired coordinates and stay unverified",
   const dialog = page.getByRole("dialog")
   await dialog.locator('[name="title"]').fill("Synthetic source pin")
   await dialog.locator(".place-evidence-fields summary").click()
-  await dialog.locator('[name="longitude"]').fill("-122.42")
-  await dialog.locator('[name="latitude"]').fill("37.77")
+  await dialog.locator('[name="longitude"]').fill("-122.68")
+  await dialog.locator('[name="latitude"]').fill("45.52")
   await activate(page, dialog.getByRole("button", { name: "Save" }))
   await expect(dialog.getByRole("alert")).toContainText("HTTPS")
   await dialog.locator('[name="coordinateSource"]').fill("http://example.org/coordinate-test")
@@ -388,7 +422,7 @@ test("new map locations require sourced paired coordinates and stay unverified",
     return { coordinate: place.coordinate, evidence: place.evidence }
   })
   expect(savedPlace).toMatchObject({
-    coordinate: [-122.42, 37.77],
+    coordinate: [-122.68, 45.52],
     evidence: [expect.objectContaining({ field: "coordinate", status: "unverified", sourceUrl: "https://example.org/coordinate-test" })],
   })
 })
@@ -514,7 +548,7 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   await activate(page, accessEditor.getByRole("button", { name: "접근 정보 저장" }))
   await expect(stopInspector.locator(".access-grid > div").first().locator(".evidence-pill")).toHaveText("stale")
   await activate(page, stopInspector.getByText("가족 접근 정보 및 출처 편집", { exact: true }))
-  await accessEditor.locator('[name="accessValidUntil"]').fill("2027-03-01")
+  await accessEditor.locator('[name="accessValidUntil"]').fill("2027-04-01")
   await activate(page, accessEditor.getByRole("button", { name: "접근 정보 저장" }))
   await expect(stopInspector.locator(".access-grid > div").first().locator(".evidence-pill")).toHaveText("verified")
   if (testInfo.project.name === "chromium") {
@@ -756,6 +790,8 @@ test.describe("private local acceptance (package path only)", () => {
       const bookings = trip.bookings as Array<{ confirmationCode: string | null; status: string }>
       const segments = activities.flatMap((activity) => Array.isArray(activity.segments) ? activity.segments as Array<{ geometry?: unknown; geometryQuality?: string; durationMinutes?: number | null }> : [])
       return {
+        tripCount: trips.length,
+        hasFirstRunDraft: trips.some((item) => item.id === "first-run-trip"),
         days: days.length,
         activities: activities.length,
         places: (trip.places as unknown[]).length,
@@ -771,7 +807,7 @@ test.describe("private local acceptance (package path only)", () => {
         confirmationCodes: bookings.filter((booking) => Boolean(booking.confirmationCode)).length,
       }
     })
-    expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+    expect(imported).toEqual({ tripCount: 1, hasFirstRunDraft: false, days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
   })
 
   test("Hokkaido V11 supports a sourced place edit with unknown reconnection", async ({ page }) => {
@@ -927,7 +963,8 @@ test.describe("private local acceptance (package path only)", () => {
     await endpointField.fill("https://routing.example")
     await activate(page, page.getByRole("button", { name: /Save endpoint|endpoint 저장/ }))
     expect(requestCount).toBe(0)
-    await expect(page.getByRole("combobox").locator("option").nth(1)).toBeAttached()
+    await expect(page.locator(".trip-select-wrap select option")).toHaveCount(1)
+    await expect(page.locator(".trip-select-wrap select option").first()).not.toHaveText("New trip")
     const languageButton = page.locator(".language-button")
     if ((await languageButton.innerText()).trim() === "EN") {
       await activate(page, languageButton)
@@ -1194,6 +1231,7 @@ test("licensed local PMTiles pack works without network requests", async ({ page
   let basemapRequests = 0
   await page.route("https://tile.openstreetmap.org/**", (route) => { basemapRequests += 1; return route.abort() })
   await page.goto("/")
+  await seedLegacyRegressionTrip(page)
   await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
   if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "More", exact: true }))
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))

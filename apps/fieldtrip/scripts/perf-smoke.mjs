@@ -28,7 +28,7 @@ async function measure(scenario) {
       const startedAt = Date.now()
       const response = await page.goto(url, { waitUntil: "domcontentloaded" })
       if (!response?.ok()) throw new Error(`${scenario.name}: app returned ${response?.status() ?? "no response"}`)
-      await page.getByRole("heading", { name: "San Francisco · family trip" }).waitFor({ state: "visible" })
+      await page.getByRole("heading", { name: "New trip" }).waitFor({ state: "visible" })
       const appReadyMs = await page.evaluate(() => performance.now())
       await page.locator(".maplibregl-canvas").waitFor({ state: "visible", timeout: 15_000 })
       await page.waitForFunction(() => {
@@ -82,7 +82,7 @@ const output = {
   generatedAt: new Date().toISOString(),
   url,
   rounds,
-  appData: "seeded public SF fixture; no private trip data",
+  appData: "neutral empty first-run draft; no trip or private data",
   browserCache: "fresh context each round",
   externalBasemap: "blocked",
   networkThrottling: "none",

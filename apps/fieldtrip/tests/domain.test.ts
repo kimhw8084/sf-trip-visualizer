@@ -2,7 +2,8 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "../src/domain/issue-copy"
-import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
+import { createFirstRunStore } from "../src/domain/first-run"
+import { legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
@@ -57,7 +58,8 @@ describe("legacy SF migration", () => {
   })
 
   it("creates a schema-valid store with an immutable baseline", () => {
-    const store = createInitialStore()
+    const trip = migrateLegacyTrip()
+    const store = { schemaVersion: 1 as const, activeTripId: trip.id, trips: [trip] }
     expect(appStoreSchema.safeParse(store).success).toBe(true)
     const baseline = store.trips[0].scenarios[0]
     expect(baseline.immutable).toBe(true)
@@ -80,6 +82,18 @@ describe("legacy SF migration", () => {
     firstPlace.evidence.push(accessEvidence)
     unsupportedAccessFact.trips[0].evidence.push(accessEvidence)
     expect(appStoreSchema.safeParse(unsupportedAccessFact).success).toBe(true)
+  })
+
+  it("starts new installs with a neutral empty trip and no migrated family data", () => {
+    const store = createFirstRunStore(new Date("2026-11-27T20:00:00.000Z"), "America/Los_Angeles")
+    expect(appStoreSchema.safeParse(store).success).toBe(true)
+    expect(store.activeTripId).toBe("first-run-trip")
+    expect(store.trips).toHaveLength(1)
+    expect(store.trips[0].name).toBe("New trip")
+    expect(store.trips[0].legacySource).toBeUndefined()
+    expect(store.trips[0].places).toEqual([])
+    expect(store.trips[0].scenarios[0]).toMatchObject({ immutable: true, days: [{ date: "2026-11-27", activities: [], legs: [] }] })
+    expect(store.trips[0].scenarios[0].days[0].date).not.toBe(migrateLegacyTrip().scenarios[0].days[0].date)
   })
 })
 

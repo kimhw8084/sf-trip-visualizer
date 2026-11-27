@@ -775,7 +775,11 @@ export default function App() {
       let packageTrip: Trip | null = null
       if (file.name.toLowerCase().endsWith(".zip")) {
         packageTrip = importV11TripZip(new Uint8Array(await file.arrayBuffer()))
-        next = { ...cloneStore(store), activeTripId: packageTrip.id, trips: [...store.trips, packageTrip] }
+        const trips = store.trips.filter((trip) => {
+          if (trip.id !== "first-run-trip" || trip.places.length || trip.bookings.length || trip.costs.length || trip.evidence.length) return true
+          return trip.scenarios.some((item) => item.days.some((day) => day.activities.length || day.legs.length))
+        })
+        next = { ...cloneStore(store), activeTripId: packageTrip.id, trips: [...trips, packageTrip] }
       } else {
         const parsed = JSON.parse(await file.text()) as unknown
         const validated = appStoreSchema.safeParse(parsed)
@@ -993,6 +997,7 @@ export default function App() {
                 {activeTrip.scenarios.map((item) => <option key={item.id} value={item.id}>{item.immutable ? t("maximumPlan") : item.name}</option>)}
               </select>
             </div>
+            {selectedDay.activities.length > 0 && <>
             <div className="day-metrics" aria-label="Day overview">
               <div><strong>{selectedDay.activities.filter((activity) => activity.status !== "skipped").length}</strong><span>{activeTrip.locale === "ko" ? "활동" : "activities"}</span></div>
               <div><strong>{selectedDay.legs.filter((leg) => leg.segments.some((segment) => segment.geometry)).length}</strong><span>{activeTrip.locale === "ko" ? "경로 참조" : "route refs"}</span></div>
@@ -1020,6 +1025,7 @@ export default function App() {
               <Button size="sm" variant="outline" onClick={undo}><Undo2 size={14} /> Undo</Button>
               <Button size="sm" variant="outline" onClick={() => setDiffOpen((value) => !value)}><span className="diff-dot" /> {t("reviewChanges")}</Button>
             </div>
+            </>}
             {diffOpen && <section className="diff-panel" aria-label={t("reviewChanges")}>
               <div className="section-head"><h3>{t("reviewChanges")}</h3><button className="text-button" onClick={() => setDiffOpen(false)}>{t("close")}</button></div>
               <p>{scenario.immutable ? t("baseline") : `${scenario.name} · ${scenario.edits.length} ${activeTrip.locale === "ko" ? "변경" : "edits"}`}</p>
@@ -1037,7 +1043,7 @@ export default function App() {
                 <button className="text-button" onClick={() => { chooseScenario(activeTrip.baseScenarioId); setDiffOpen(false) }}><RotateCcw size={13} /> {t("restoreBaseline")}</button>
               </>}
             </section>}
-            {section === "plan" && <div className="timeline-toolbar">
+            {section === "plan" && selectedDay.activities.length > 0 && <div className="timeline-toolbar">
               <label className="search-field"><Search size={14} /><input aria-label={t("search")} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("search")} /></label>
               <button className="icon-button quiet" type="button" title={t("addActivity")} aria-label={t("addActivity")} onClick={() => setModal("activity")}><Plus size={18} /></button>
             </div>}
@@ -1073,8 +1079,15 @@ export default function App() {
                   </article>
                 </div>
               })}
-              {visibleActivities.length === 0 && <div className="empty-state">{activeTrip.locale === "ko" ? "검색 결과가 없습니다." : "No matching activities."}</div>}
-              <Button className="add-activity-button" variant="outline" onClick={() => { setModalError(""); setModal("activity") }}><Plus size={15} /> {t("addActivity")}</Button>
+              {visibleActivities.length === 0 && (selectedDay.activities.length === 0 && !search ? <section className="empty-state empty-itinerary" data-testid="empty-itinerary">
+                <strong>{activeTrip.locale === "ko" ? "여행을 여기서 시작하세요" : "Start your trip here"}</strong>
+                <p>{activeTrip.locale === "ko" ? "첫 장소를 추가하거나 기존 일정을 가져오세요. 날짜와 운영 정보는 확인된 내용만 표시됩니다." : "Add a first stop or import a plan you already have. Dates and operating details stay yours to verify."}</p>
+                <div className="empty-state-actions">
+                  <Button size="sm" onClick={() => { setModalError(""); setModal("activity") }}><Plus size={14} /> {activeTrip.locale === "ko" ? "첫 장소 추가" : "Add first stop"}</Button>
+                  <Button size="sm" variant="outline" onClick={() => importRef.current?.click()}>{activeTrip.locale === "ko" ? "일정 가져오기" : "Import itinerary"}</Button>
+                </div>
+              </section> : <div className="empty-state">{activeTrip.locale === "ko" ? "검색 결과가 없습니다." : "No matching activities."}</div>)}
+              {selectedDay.activities.length > 0 && <Button className="add-activity-button" variant="outline" onClick={() => { setModalError(""); setModal("activity") }}><Plus size={15} /> {t("addActivity")}</Button>}
               {dropCandidates.length > 0 && <div className="drop-first"><Heart size={14} /><span>{activeTrip.locale === "ko" ? "일정이 길어지면 먼저 검토할 활동 · 선택 사항 우선" : "If the day runs long, review in this order · optional first"}</span><ol>{dropCandidates.slice(0, 3).map((activity, rank) => <li key={activity.id}><span>{rank + 1}</span><strong>{activityName(activity, activeTrip.locale)}</strong><small>{statusLabel(activity, activeTrip.locale)}{activity.targetStart ? ` · ${activity.targetStart}` : ""}</small></li>)}</ol></div>}
             </div>}
           </div>
@@ -1085,6 +1098,7 @@ export default function App() {
 
       <main className="map-region" aria-label={t("map")}>
         <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId) }} /></Suspense>
+        {activeTrip.places.every((place) => place.coordinate === null) && selectedDay.activities.length === 0 && <div className="map-empty-note" role="note">{activeTrip.locale === "ko" ? "장소를 추가하면 지도에 표시됩니다." : "Places will appear here when you add them."}</div>}
         <div className="map-top-controls">
           <div className="map-scope-switch"><button type="button" className={!mapAllDates ? "active" : ""} onClick={() => setMapAllDates(false)}>{t("dayMap")}</button><button type="button" className={mapAllDates ? "active" : ""} onClick={() => setMapAllDates(true)}>{t("tripMap")}</button></div>
           <div className="map-status-pills">
@@ -1093,11 +1107,11 @@ export default function App() {
           </div>
         </div>
         {!offlineMapPack && <div className="map-provider-note" id="map-provider-note" role="note">{onlineBasemap ? activeTrip.locale === "ko" ? <>열린 지도 영역의 타일 요청이 OpenStreetMap으로 전송됩니다. 여행 정보는 이 기기에 남습니다. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">타일 정책 ↗</a></> : <>OpenStreetMap receives tile requests for the map area in view. Trip details stay on this device. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">Tile policy ↗</a></> : activeTrip.locale === "ko" ? <>지도와 여행 정보는 이 기기에 남습니다. 온라인 지도를 불러오면 현재 보이는 지도 영역이 타일 서버에 전달됩니다. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">타일 정책 ↗</a></> : <>Map and trip details stay on this device. Loading OpenStreetMap shares the visible map area with its tile servers. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">Tile policy ↗</a></>}</div>}
-        <div className="time-scrubber">
+        {selectedDay.activities.length > 0 && <div className="time-scrubber">
           <div className="scrubber-heading"><span><Clock3 size={14} /> {t("timeScrub")}</span><strong>{clockValue(scrubTime)}</strong></div>
           <input type="range" min={0} max={1439} step={15} value={scrubTime} aria-label={t("timeScrub")} onChange={(event) => scrubToTime(Number(event.target.value))} />
           <small>{t("plannedOnly")}</small>
-        </div>
+        </div>}
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
