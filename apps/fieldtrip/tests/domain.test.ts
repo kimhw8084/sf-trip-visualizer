@@ -154,6 +154,15 @@ describe("scenario re-planning", () => {
     expect(result.issues.some((issue) => issue.code === "protected_window_conflict")).toBe(true)
   })
 
+  it("requires explicit confirmation before skipping a fixed optional activity", () => {
+    const anchor = activity("anchor", { fixed: true, fixedReason: "Timed reservation", priority: "optional" })
+    const working = scenario([day([anchor])])
+    expect(() => setActivityStatus(working, "anchor", "skipped", "User skip")).toThrow(/fixed and core activities need a separate confirmation/i)
+    const confirmed = setActivityStatus(working, "anchor", "skipped", "User confirmed skip", { allowProtectedSkip: true })
+    expect(confirmed.days[0].activities[0].status).toBe("skipped")
+    expect(working.days[0].activities[0].status).toBe("planned")
+  })
+
   it("reports missing route time as unknown rather than zero", () => {
     const result = calculateDay(day([activity("a"), activity("b")]))
     expect(result.rows[1].travelMinutes).toBeNull()

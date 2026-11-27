@@ -36,12 +36,16 @@ function recordEdit(scenario: Scenario, action: ScenarioEdit["action"], activity
   scenario.edits.push({ id: crypto.randomUUID(), action, activityId, before, after, at: new Date().toISOString(), reason })
 }
 
-export function setActivityStatus(scenarioInput: Scenario, activityId: string, status: Activity["status"], reason: string): Scenario {
+export function setActivityStatus(scenarioInput: Scenario, activityId: string, status: Activity["status"], reason: string, options: { allowProtectedSkip?: boolean } = {}): Scenario {
   if (scenarioInput.immutable) throw new Error("The baseline plan cannot be edited. Create a scenario first.")
   const scenario = copy(scenarioInput)
   const day = scenario.days.find((item) => item.activities.some((activity) => activity.id === activityId))
   if (!day) throw new Error("Activity was not found.")
   const index = day.activities.findIndex((item) => item.id === activityId)
+  const target = day.activities[index]
+  if (status === "skipped" && (target.fixed || target.priority === "core") && !options.allowProtectedSkip) {
+    throw new Error("Fixed and core activities need a separate confirmation before skipping.")
+  }
   const before = day.activities[index].status
   if (before === status) return scenario
   day.activities[index].status = status

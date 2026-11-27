@@ -383,14 +383,14 @@ export default function App() {
     }
   }
 
-  const applyActivityStatus = (activity: Activity, status: Activity["status"]) => {
-    changeScenario((working) => setActivityStatus(working, activity.id, status, status === "skipped" ? "Skipped from the itinerary." : status === "done" ? "Marked complete in Today mode." : "Restored to the plan."), status === "done" ? "Progress saved on this device." : "Itinerary updated. Reconnected route geometry is marked unknown.")
+  const applyActivityStatus = (activity: Activity, status: Activity["status"], allowProtectedSkip = false) => {
+    changeScenario((working) => setActivityStatus(working, activity.id, status, status === "skipped" ? "Skipped from the itinerary." : status === "done" ? "Marked complete in Today mode." : "Restored to the plan.", { allowProtectedSkip }), status === "done" ? "Progress saved on this device." : "Itinerary updated. Reconnected route geometry is marked unknown.")
     setPendingSkip(null)
     setModal(null)
   }
 
   const handleActivityStatus = (activity: Activity, status: Activity["status"]) => {
-    if (status === "skipped" && activity.priority === "core") {
+    if (status === "skipped" && (activity.fixed || activity.priority === "core")) {
       setPendingSkip(activity.id)
       setModal("skip")
       return
@@ -398,9 +398,9 @@ export default function App() {
     applyActivityStatus(activity, status)
   }
 
-  const confirmCoreSkip = () => {
+  const confirmProtectedSkip = () => {
     const activity = selectedDay?.activities.find((item) => item.id === pendingSkip) ?? days.flatMap((day) => day.activities).find((item) => item.id === pendingSkip)
-    if (activity) applyActivityStatus(activity, "skipped")
+    if (activity) applyActivityStatus(activity, "skipped", true)
   }
 
   const handleMove = (activity: Activity, direction: -1 | 1) => {
@@ -931,7 +931,7 @@ export default function App() {
           <div className="modal-actions"><Button type="button" variant="outline" onClick={() => { setModal(null); setPendingAlternative(null) }}>{t("cancel")}</Button><Button type="submit">{activeTrip.locale === "ko" ? "대안 분기 만들기" : "Create alternative branch"}</Button></div>
         </form>
       })()}
-      {modal === "skip" && <div className="modal-form"><p className="core-warning"><Flag size={16} /> {t("deleteCoreWarn")}</p><div className="modal-actions"><Button variant="outline" onClick={() => { setPendingSkip(null); setModal(null) }}>{t("cancel")}</Button><Button variant="destructive" onClick={confirmCoreSkip}>{t("confirmSkip")}</Button></div></div>}
+      {modal === "skip" && <div className="modal-form"><p className="core-warning"><Flag size={16} /> {t("deleteProtectedWarn")}</p><div className="modal-actions"><Button variant="outline" onClick={() => { setPendingSkip(null); setModal(null) }}>{t("cancel")}</Button><Button variant="destructive" onClick={confirmProtectedSkip}>{t("confirmSkip")}</Button></div></div>}
     </ModalShell>}
   </div>
 }
