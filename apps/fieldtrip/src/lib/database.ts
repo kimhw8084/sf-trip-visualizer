@@ -19,18 +19,22 @@ export type OfflineMapPack = {
 }
 
 export type OfflineMapChunk = { packHash: string; index: number; data: ArrayBuffer }
+export type UndoSnapshot = { id?: number; savedAt: string; store: AppStore }
 export const offlineMapChunkSize = 4 * 1024 * 1024
+export const undoHistoryLimit = 25
 
 class FieldtripDatabase extends Dexie {
   stores!: Table<AppStore, string>
   mapPacks!: Table<OfflineMapPack, string>
   mapChunks!: Table<OfflineMapChunk, [string, number]>
+  undoSnapshots!: Table<UndoSnapshot, number>
 
   constructor() {
     super("fieldtrip-v1")
     this.version(1).stores({ stores: "id" })
     this.version(2).stores({ stores: "id", mapPacks: "id" })
     this.version(3).stores({ stores: "id", mapPacks: "id", mapChunks: "[packHash+index],packHash" })
+    this.version(4).stores({ stores: "id", mapPacks: "id", mapChunks: "[packHash+index],packHash", undoSnapshots: "++id,savedAt" })
   }
 }
 
@@ -62,6 +66,22 @@ export async function replaceStore(store: AppStore): Promise<void> {
   await database.transaction("rw", database.stores, async () => {
     await database.stores.put({ ...validated, id: storeKey } as AppStore & { id: string })
   })
+}
+
+export async function loadUndoHistory(): Promise<AppStore[]> {
+  const entries = await database.undoSnapshots.orderBy("id").reverse().limit(undoHistoryLimit).toArray()
+  return entries.reverse().map((entry) => entry.store)
+}
+
+export async function saveUndoSnapshot(store: AppStore): Promise<void> {
+  await database.undoSnapshots.add({ savedAt: new Date().toISOString(), store })
+  const excess = await database.undoSnapshots.orderBy("id").reverse().offset(undoHistoryLimit).primaryKeys()
+  if (excess.length) await database.undoSnapshots.bulkDelete(excess)
+}
+
+export async function removeLatestUndoSnapshot(): Promise<void> {
+  const latest = await database.undoSnapshots.orderBy("id").last()
+  if (latest?.id !== undefined) await database.undoSnapshots.delete(latest.id)
 }
 
 export async function addTrip(store: AppStore, trip: Trip): Promise<AppStore> {

@@ -13,7 +13,7 @@ import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
 import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, Scenario, Trip } from "@/domain/model"
-import { addTrip, loadOfflineMapPack, loadStore, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, type OfflineMapPack } from "@/lib/database"
+import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
@@ -130,12 +130,16 @@ export default function App() {
   const [toast, setToast] = useState("")
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"))
   const undoStack = useRef<AppStore[]>([])
+  const undoPersistence = useRef(Promise.resolve())
   const dragStart = useRef<number | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
-    loadStore().then(setStore).catch((error: unknown) => setBootError(error instanceof Error ? error.message : "Unable to load local trip data."))
+    loadStore().then(async (initialStore) => {
+      undoStack.current = await loadUndoHistory().catch(() => [])
+      setStore(initialStore)
+    }).catch((error: unknown) => setBootError(error instanceof Error ? error.message : "Unable to load local trip data."))
     loadOfflineMapPack().then(setOfflineMapPack).catch(() => undefined)
     const onOnline = () => setIsOnline(true)
     const onOffline = () => setIsOnline(false)
@@ -182,8 +186,21 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(""), 3200)
   }
 
+  const queueUndoPersistence = (operation: () => Promise<void>) => {
+    undoPersistence.current = undoPersistence.current.then(operation).catch(() => {
+      announce("Undo history could not be saved. Your current trip is still saved on this device.")
+    })
+  }
+
+  const pushUndoState = (previous: AppStore) => {
+    const snapshot = cloneStore(previous)
+    undoStack.current.push(snapshot)
+    if (undoStack.current.length > 25) undoStack.current.shift()
+    queueUndoPersistence(() => saveUndoSnapshot(snapshot))
+  }
+
   const commit = (next: AppStore, recordUndo = true) => {
-    if (recordUndo && store) undoStack.current.push(cloneStore(store))
+    if (recordUndo && store) pushUndoState(store)
     setStore(next)
     setIsSaving(true)
     saveStore(next).then(() => setIsSaving(false)).catch((error: unknown) => {
@@ -225,7 +242,8 @@ export default function App() {
     const previous = undoStack.current.pop()
     if (!previous) { announce("No change to undo."); return }
     setStore(previous)
-    void saveStore(previous)
+    queueUndoPersistence(removeLatestUndoSnapshot)
+    void saveStore(previous).catch(() => announce("Undo could not be saved. Export your trip before continuing."))
     announce("Last change undone.")
   }
 
@@ -435,7 +453,7 @@ export default function App() {
     const created = newTrip(name, date, timezone)
     try {
       const next = await addTrip(store, created)
-      undoStack.current.push(cloneStore(store))
+      pushUndoState(store)
       setStore(next)
       setSelectedDayId(created.scenarios[0].days[0].id)
       setSelectedActivityId(null)
@@ -475,7 +493,7 @@ export default function App() {
       if (!valid.success) { announce(`Import rejected: ${valid.error.issues[0]?.message ?? "schema validation failed"}. Existing trips were kept.`); return }
       next = valid.data
       await replaceStore(next)
-      undoStack.current.push(cloneStore(store))
+      pushUndoState(store)
       setStore(next)
       const active = next.trips.find((trip) => trip.id === next.activeTripId)
       setSelectedDayId(active?.scenarios.find((item) => item.id === active.activeScenarioId)?.days[0]?.id ?? null)

@@ -96,6 +96,39 @@ test("scenario skip keeps the baseline and inserts an unknown reconnection", asy
   await expect(page.locator('.activity-card[data-status="planned"]').first()).toBeVisible()
 })
 
+test("undo snapshots survive a reload in the same local browser", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "Persistent history regression runs once against Chromium IndexedDB.")
+  const dateChips = page.locator(".date-chip:not(.all-days)")
+  const optionalStops = page.locator('.activity-card[data-priority="optional"][data-status="planned"]')
+  let dateIndex = -1
+  for (let index = 0; index < await dateChips.count(); index += 1) {
+    await activate(page, dateChips.nth(index))
+    if (await optionalStops.count()) { dateIndex = index; break }
+  }
+  expect(dateIndex).toBeGreaterThanOrEqual(0)
+  await activate(page, page.getByRole("button", { name: "Explore a scenario" }))
+  await page.getByLabel("Scenario name").fill("Persistent undo check")
+  await activate(page, page.getByRole("button", { name: "Create scenario" }))
+  const optionalStop = optionalStops.first()
+  await expect(optionalStop).toBeVisible()
+  const activityId = await optionalStop.getAttribute("data-activity-id")
+  await activate(page, optionalStop.getByRole("button", { name: "Skip" }))
+  await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "skipped")
+
+  await page.reload()
+  await activate(page, dateChips.nth(dateIndex))
+  await expect(page.locator(".scenario-select")).toHaveValue(/.+/)
+  await expect(page.locator(".scenario-select option:checked")).toHaveText("Persistent undo check")
+  await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "skipped")
+  await activate(page, page.getByRole("button", { name: "Undo last change" }))
+  await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "planned")
+
+  await page.reload()
+  await activate(page, dateChips.nth(dateIndex))
+  await expect(page.locator(".scenario-select option:checked")).toHaveText("Persistent undo check")
+  await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "planned")
+})
+
 test("supported trip ZIP imports privately and branches its conditional alternative", async ({ page }, testInfo) => {
   const packageRows: Record<string, unknown> = {
     "trip.json": { schema_version: "hokkaido-interchange-1.1", title: "Fixture trip", timezone: "Asia/Tokyo", constraints: {} },
