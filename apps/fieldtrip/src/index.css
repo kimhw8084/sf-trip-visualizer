@@ -286,6 +286,10 @@ a { color: inherit; }
 .next-action-card p { margin: 4px 0; color: var(--soft-text); font-size: 10px; }
 .today-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 4px; }
 .today-actions button { height: 31px; padding: 0 9px; gap: 5px; font-size: 9px; }
+.today-route-check { display: flex; align-items: flex-start; gap: 7px; margin-top: 9px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--foreground); font-size: 9px; line-height: 1.45; }
+.today-route-check svg { flex: 0 0 15px; margin-top: 1px; color: var(--soft-text); }
+.today-route-check span { display: flex; flex-direction: column; gap: 3px; }
+.today-route-check strong { font-weight: 620; }
 .today-safety { margin-top: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
 .today-safety p { margin: 0 0 7px; color: var(--soft-text); font-size: 9px; }
 .private-note { margin-top: 20px; color: var(--soft-text); font-size: 9px; }
@@ -402,6 +406,7 @@ a { color: inherit; }
   .day-metrics span { font-size: 8px; }
   .plan-actions { margin-bottom: 8px; }
   .plan-actions button { height: 27px; }
+  .plan-actions .desktop-today { display: none; }
   .activity-main { min-height: 62px; padding: 8px; gap: 8px; }
   .activity-card { margin-bottom: 6px; }
   .activity-copy strong { font-size: 10px; }

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "vitest"
 import { importV11TripZip } from "../src/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, setActivityStatus } from "../src/domain/scenarios"
+import { nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
@@ -25,6 +26,9 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     expect(activities.filter((activity) => activity.transport).length).toBe(83)
     expect(baseline.days.every((day) => day.legs.length === 0)).toBe(true)
     expect(activities.every((activity) => !activity.transport || activity.transport.geometryQuality === "unknown")).toBe(true)
+    const nextTransport = activities.find((activity) => activity.transport)!
+    const transportDay = baseline.days.find((day) => day.activities.some((activity) => activity.id === nextTransport.id))!
+    expect(nextTravelCheck(transportDay, nextTransport)).toBe("geometry_unknown")
     expect(imported.bookings.every((booking) => booking.status === "planned" && booking.confirmationCode === null)).toBe(true)
     expect(imported.places.every((place) => Object.values(place.familyAccess).every((value) => value === null))).toBe(true)
 

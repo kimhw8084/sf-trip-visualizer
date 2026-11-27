@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
-import { calculateDay, connectionTiming } from "../src/domain/schedule"
+import { calculateDay, connectionTiming, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
 import type { Activity, DayPlan, Scenario, Trip } from "../src/domain/model"
@@ -141,6 +141,14 @@ describe("scenario re-planning", () => {
     expect(result.rows[1].travelMinutes).toBeNull()
     expect(result.rows[1].timingKnown).toBe(false)
     expect(result.issues.some((issue) => issue.code === "missing_leg" && issue.severity === "blocking")).toBe(true)
+  })
+
+  it("gives Today an explicit route-check state for unsourced transport and missing connections", () => {
+    const ride = activity("ride", { placeId: null, kind: "transport", transport: { mode: "rail", fromPlaceId: "station-a", toPlaceId: "station-b", geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, navigationUrl: null } })
+    expect(nextTravelCheck(day([ride]), ride)).toBe("geometry_unknown")
+    const first = activity("first")
+    const next = activity("next")
+    expect(nextTravelCheck(day([first, next]), next)).toBe("connection_unknown")
   })
 
   it("derives planned route departure and arrival only when the route duration is known", () => {

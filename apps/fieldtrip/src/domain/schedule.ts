@@ -13,6 +13,15 @@ function minutes(value: string | null): number | null {
   return hours * 60 + mins
 }
 
+export function nextTravelCheck(day: DayPlan, activity: Activity): "geometry_unknown" | "connection_unknown" | null {
+  if (activity.transport?.geometryQuality === "unknown") return "geometry_unknown"
+  const routeIssues = calculateDay(day).issues.filter((issue) => issue.activityId === activity.id)
+  if (routeIssues.some((issue) => ["transport_endpoint_mismatch", "route_unknown", "missing_leg", "reconnect_required"].includes(issue.code))) {
+    return "connection_unknown"
+  }
+  return null
+}
+
 export function calculateDay(day: DayPlan): DaySchedule {
   const issues: ScheduleIssue[] = []
   const rows = []

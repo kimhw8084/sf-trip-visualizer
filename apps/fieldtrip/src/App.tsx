@@ -7,7 +7,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { FileSource, PMTiles, TileType } from "pmtiles"
 import { useTheme } from "@/components/theme-provider"
-import { calculateDay, connectionTiming, dropFirstActivities } from "@/domain/schedule"
+import { calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
@@ -693,6 +693,7 @@ export default function App() {
               <div><strong>{schedule.issues.filter((issue) => issue.severity === "blocking").length + schedule.issues.filter((issue) => issue.severity === "unknown").length}</strong><span>{t("gaps")}</span></div>
             </div>
             <div className="plan-actions">
+              <Button className="desktop-today" size="sm" variant="outline" onClick={() => setSection("today")}><Compass size={14} /> {t("today")}</Button>
               <Button size="sm" variant="outline" onClick={() => { setModal("scenario"); setModalError("") }}><Flag size={14} /> {t("branch")}</Button>
               <Button size="sm" variant="outline" onClick={undo}><Undo2 size={14} /> Undo</Button>
               <Button size="sm" variant="outline" onClick={() => setDiffOpen((value) => !value)}><span className="diff-dot" /> {t("reviewChanges")}</Button>
@@ -854,10 +855,16 @@ function routePaletteColor(index: number) {
 function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }: { day: DayPlan; activity: Activity | null; locale: Locale; onSelect: (activity: Activity) => void; onDone: (activity: Activity) => void; onDelay: (activity: Activity) => void; onSkip: (activity: Activity) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const name = activity ? activityName(activity, locale) : locale === "ko" ? "남은 활동이 없습니다." : "No planned activity remains."
+  const travelCheck = activity ? nextTravelCheck(day, activity) : null
+  const travelCheckMessage = travelCheck === "geometry_unknown"
+    ? locale === "ko" ? "운영사에 역·승강장·하차 지점을 확인하세요. 경로 형태는 미확인입니다." : "Route geometry is unverified. Confirm the station, platform and exit with the operator."
+    : travelCheck === "connection_unknown"
+      ? locale === "ko" ? "연결 경로가 미확인입니다. 출발 전에 다음 장소까지 이동 방법을 확인하세요." : "The connection is unknown. Confirm how to reach the next stop before leaving."
+      : null
   return <div className="special-panel today-panel">
     <div className="eyebrow">{t("today").toUpperCase()} · {shortDate(day.date, locale)}</div><h2>{locale === "ko" ? "지금부터 다음 일정까지" : "From here to what’s next"}</h2>
     <p className="muted-copy">{t("plannedOnly")}</p>
-    <section className="next-action-card"><div className="eyebrow">{locale === "ko" ? "다음 활동" : "NEXT UP"}</div><h3>{name}</h3>{activity && <><p>{itineraryTime(activity, locale)}</p><p>{durationSummary(activity, locale)}</p><div className="today-actions"><Button onClick={() => onDone(activity)}><Check size={15} /> {t("done")}</Button><Button variant="outline" onClick={() => onDelay(activity)}>+15 min</Button><Button variant="outline" onClick={() => onSkip(activity)}>{t("skip")}</Button></div><button className="text-button" onClick={() => onSelect(activity)}>{locale === "ko" ? "상세 정보" : "Open details"} ↗</button></>}</section>
+    <section className="next-action-card"><div className="eyebrow">{locale === "ko" ? "다음 활동" : "NEXT UP"}</div><h3>{name}</h3>{activity && <><p>{itineraryTime(activity, locale)}</p><p>{durationSummary(activity, locale)}</p>{travelCheck && <div className="today-route-check" role="status"><CircleHelp size={15} /><span><strong>{locale === "ko" ? "출발 전 경로 확인" : "Check before departure"}</strong>{travelCheckMessage}</span></div>}<div className="today-actions"><Button onClick={() => onDone(activity)}><Check size={15} /> {t("done")}</Button><Button variant="outline" onClick={() => onDelay(activity)}>+15 min</Button><Button variant="outline" onClick={() => onSkip(activity)}>{t("skip")}</Button></div><button className="text-button" onClick={() => onSelect(activity)}>{locale === "ko" ? "상세 정보" : "Open details"} ↗</button></>}</section>
     <section className="today-safety"><h3>{t("latestSafe")}</h3><p>{day.lastDeparture?.at ? `${day.lastDeparture.at} · ${day.lastDeparture.label}` : t("notSet")}</p><span className="evidence-pill">{day.lastDeparture?.source === "verified" ? t("verified") : t("unknown")}</span></section>
     <section className="today-safety"><h3>{t("transport")}</h3><p>{locale === "ko" ? "실시간 운행·지연 정보는 연결되지 않았습니다." : "Live transit conditions are not connected. Verify the next service with the operator."}</p></section>
     <p className="private-note">{t("private")}</p>
