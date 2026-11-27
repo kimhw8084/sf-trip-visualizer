@@ -21,11 +21,14 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     const activities = baseline.days.flatMap((day) => day.activities)
     const sourceItinerary = imported.legacySource?.files.find((file) => file.file === "itinerary.json")?.payload as Record<string, { activities?: { priority?: unknown }[] }> | undefined
     const sourceLockedCount = Object.values(sourceItinerary ?? {}).flatMap((day) => Array.isArray(day.activities) ? day.activities : []).filter((activity) => String(activity.priority ?? "").toUpperCase() === "LOCK").length
+    const sourcePlaces = imported.legacySource?.files.find((file) => file.file === "places.json")?.payload as { id?: string; coordinate_status?: string }[] | undefined
+    const sourceMappedPlaceIds = (sourcePlaces ?? []).filter((place) => /^sourced_(representative_point|facility_proxy)$/.test(String(place.coordinate_status))).map((place) => place.id).sort()
     const sourceRoutes = imported.legacySource?.files.find((file) => file.file === "routes.json")?.payload as { routes?: unknown[] } | unknown[] | undefined
     const routes = Array.isArray(sourceRoutes) ? sourceRoutes : sourceRoutes && "routes" in sourceRoutes ? sourceRoutes.routes ?? [] : []
     expect({ days: baseline.days.length, activities: activities.length, places: imported.places.length, sourceRoutes: routes.length, bookings: imported.bookings.length })
       .toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, bookings: 13 })
     expect(activities.filter((activity) => activity.fixed)).toHaveLength(sourceLockedCount)
+    expect(imported.places.filter((place) => place.coordinate).map((place) => place.id).sort()).toEqual(sourceMappedPlaceIds)
     expect(activities.filter((activity) => activity.transport).length).toBe(83)
     const importedSublegs = activities.flatMap((activity) => activity.segments ?? [])
     expect(importedSublegs).toHaveLength(2)

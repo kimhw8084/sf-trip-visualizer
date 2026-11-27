@@ -68,8 +68,13 @@ function timingStatus(value: unknown, evidence: Evidence[]): EvidenceStatus {
   return "unknown"
 }
 function coordinate(value: unknown): [number, number] | null {
-  if (!Array.isArray(value) || value.length !== 2) return null
-  const [longitude, latitude] = value
+  const pair = Array.isArray(value) && value.length === 2
+    ? value
+    : value !== null && typeof value === "object" && !Array.isArray(value)
+      ? [row(value).lon, row(value).lat]
+      : null
+  if (!pair) return null
+  const [longitude, latitude] = pair
   if (typeof longitude !== "number" || typeof latitude !== "number" || longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) return null
   return [longitude, latitude]
 }

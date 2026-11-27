@@ -61,6 +61,20 @@ describe("interchange trip package import", () => {
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
   })
 
+  it("imports only explicitly sourced object coordinates and excludes candidate or legacy centroids", () => {
+    const trip = importV11TripZip(packageBytes({
+      "places.json": [
+        { id: "representative", name_ko: "Representative", coordinate_status: "sourced_representative_point", coordinate: { lon: 139, lat: 35 } },
+        { id: "facility", name_ko: "Facility", coordinate_status: "sourced_facility_proxy", coordinate: { lon: 140, lat: 36 } },
+        { id: "legacy", name_ko: "Legacy", coordinate_status: "legacy_unverified_centroid", coordinate: { lon: 141, lat: 37 } },
+        { id: "candidate", name_ko: "Candidate", coordinate_status: "sourced_candidate_only", coordinate: { lon: 142, lat: 38 } },
+        { id: "invalid", name_ko: "Invalid", coordinate_status: "sourced_representative_point", coordinate: { lon: 181, lat: 39 } },
+      ],
+    }))
+    expect(trip.places.filter((place) => place.coordinate).map((place) => place.id)).toEqual(["representative", "facility"])
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
+  })
+
   it("rejects packages with an unsupported interchange version", () => {
     expect(() => importV11TripZip(packageBytes({ "trip.json": { schema_version: "future-version" } }))).toThrow(/unsupported trip package version/i)
   })

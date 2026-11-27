@@ -313,7 +313,34 @@ test.describe("private local acceptance (package path only)", () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await activate(page, page.getByRole("button", { name: "More", exact: true }))
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
-    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    const dateChips = page.locator(".date-chip:not(.all-days)")
+    await expect(dateChips).toHaveCount(5)
+    const mappedPlacesByDay = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const places = trip.places as Array<{ id: string; coordinate: [number, number] | null }>
+      const mapped = new Set(places.filter((place) => place.coordinate).map((place) => place.id))
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      return (baseline.days as Array<{ activities: Array<{ placeId?: string | null; status: string }> }>).map((day) =>
+        new Set(day.activities.filter((activity) => activity.status !== "skipped" && activity.placeId && mapped.has(activity.placeId)).map((activity) => activity.placeId)).size,
+      )
+    })
+    expect(mappedPlacesByDay.some((count) => count > 0)).toBe(true)
+    for (let index = 0; index < mappedPlacesByDay.length; index += 1) {
+      await activate(page, dateChips.nth(index))
+      await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
+    }
+    await activate(page, dateChips.nth(0))
     await activate(page, page.locator(".mobile-nav button:nth-child(4)"))
     await expect(page.locator(".booking-item")).toHaveCount(13)
 
