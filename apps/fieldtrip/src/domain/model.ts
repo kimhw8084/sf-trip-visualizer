@@ -86,6 +86,7 @@ export interface Activity {
   openingWindow: { opens: string | null; closes: string | null; status: EvidenceStatus; validUntil?: string | null } | null
   dependencies: string[]
   evidenceIds?: string[]
+  operationalNotes?: { action: string | null; decision: string | null; guideDecision: string | null; onSite: string | null; sourceLabel: string | null }
   segments?: Segment[]
   branchKind: "main" | "conditional" | "swap" | "bonus" | "recovery" | "choice"
   reason: string

@@ -30,6 +30,9 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     expect(activities.some((activity) => activity.transport?.departureOptions?.length)).toBe(true)
     expect(baseline.days.every((day) => day.legs.length === 0)).toBe(true)
     expect(activities.every((activity) => !activity.transport || activity.transport.geometryQuality === "unknown")).toBe(true)
+    expect(activities.some((activity) => Boolean(activity.operationalNotes?.onSite))).toBe(true)
+    expect(activities.some((activity) => Boolean(activity.operationalNotes?.action || activity.operationalNotes?.decision))).toBe(true)
+    expect(activities.some((activity) => activity.operationalNotes?.onSite && activity.evidenceIds?.some((id) => imported.evidence.some((fact) => fact.id === id)))).toBe(true)
     const nextTransport = activities.find((activity) => activity.transport)!
     const transportDay = baseline.days.find((day) => day.activities.some((activity) => activity.id === nextTransport.id))!
     expect(nextTravelCheck(transportDay, nextTransport)).toBe("geometry_unknown")

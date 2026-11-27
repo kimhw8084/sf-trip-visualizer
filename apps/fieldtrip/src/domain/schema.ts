@@ -79,6 +79,7 @@ const activity = z.object({
   openingWindow: z.object({ opens: time, closes: time, status: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]), validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).nullable(),
   dependencies: z.array(z.string().max(160)).max(200),
   evidenceIds: z.array(z.string().max(160)).max(200).optional(),
+  operationalNotes: z.object({ action: z.string().max(5000).nullable(), decision: z.string().max(5000).nullable(), guideDecision: z.string().max(5000).nullable(), onSite: z.string().max(5000).nullable(), sourceLabel: z.string().max(240).nullable() }).optional(),
   segments: z.array(segment).max(100).optional(),
   branchKind: z.enum(["main", "conditional", "swap", "bonus", "recovery", "choice"]),
   reason: z.string().max(5000),

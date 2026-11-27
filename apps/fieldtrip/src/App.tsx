@@ -1103,6 +1103,14 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
     </>}
     <div className="inspector-section"><h3>{t("evidence")}</h3>{fieldEvidence.length ? fieldEvidence.map((evidence) => <div className="evidence-item" key={evidence.id}><span className={`evidence-dot evidence-${evidence.status}`} /><span><strong>{evidence.field}</strong><small>{evidence.status} · {evidence.observedAt ?? t("unknown")}</small>{evidence.note && <small>{evidence.note}</small>}{evidence.sourceUrl && <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">{evidence.sourceName ?? "Source"} ↗</a>}</span></div>) : <p>{t("noEvidence")}</p>}</div>
     {activity.notes && <div className="inspector-section"><h3>{locale === "ko" ? "현장 메모" : "Field notes"}</h3><p className="field-notes">{activity.notes}</p></div>}
+    {activity.operationalNotes && Object.values(activity.operationalNotes).some(Boolean) && <div className="inspector-section operational-guidance">
+      <h3>{locale === "ko" ? "가져온 현장 안내" : "Imported field guidance"}</h3>
+      {activity.operationalNotes.onSite && <p className="operational-note"><strong>{locale === "ko" ? "현장 안내" : "On-site notes"}</strong><span>{activity.operationalNotes.onSite}</span></p>}
+      {activity.operationalNotes.action && <p className="operational-note"><strong>{locale === "ko" ? "실행 참고" : "Runbook action"}</strong><span>{activity.operationalNotes.action}</span></p>}
+      {activity.operationalNotes.decision && <p className="operational-note"><strong>{locale === "ko" ? "계획 결정" : "Planning decision"}</strong><span>{activity.operationalNotes.decision}</span></p>}
+      {activity.operationalNotes.guideDecision && <p className="operational-note"><strong>{locale === "ko" ? "현장 안내 결정" : "Field-guide decision"}</strong><span>{activity.operationalNotes.guideDecision}</span></p>}
+      {activity.operationalNotes.sourceLabel && <small>{locale === "ko" ? "가져온 원본 상태 표기" : "Imported source label"}: {activity.operationalNotes.sourceLabel}</small>}
+    </div>}
     {!activity.transport && <><div className="inspector-section"><h3>{t("meals")}</h3><p>{activity.kind === "rest" || activity.kind === "meal" ? activity.notes || t("unknown") : t("unknown")}</p></div><div className="inspector-section"><h3>{t("weather")}</h3><p>{t("noWeather")}</p></div></>}
     {place?.address && <p className="address-line"><MapPin size={13} /> {place.address}</p>}
     <Button className="directions-button" onClick={onDirections}><Compass size={15} /> {t("navigation")}</Button>

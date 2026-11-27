@@ -17,7 +17,7 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | TRIP-007 | Day geometry and route labels | Improve | Partial; selected route label uses collision-aware variable anchor; all route summaries remain in the tray; venue insets pending |
 | TRIP-008 | Place identity, zoom, coordinates | Keep and improve | Partial; coordinates preserved, precise inset/editor pending |
 | TRIP-009 | Hours, tickets, operational evidence | Improve | Partial; venue hours can be entered with an HTTPS source, checked date and optional expiry; schema rejects verified hours without linked evidence; stale hours and impossible timed visits are surfaced while unsupported or uncertain checks remain unknown. The private V11 package supplies no venue opening-hour fields, so Japan hours remain unknown until sourced. Ticket and operator-rule verification remain pending. |
-| TRIP-010 | Family access and stroller logistics | Improve | Partial; access fields exist and unknowns are explicit; unsourced venue facts stay Unknown |
+| TRIP-010 | Family access and stroller logistics | Improve | Partial; all eight structured access fields remain Unknown unless verified; imported Japan on-site guide notes and runbook actions/decisions display separately with attached source references, without being promoted into facility claims |
 | TRIP-011 | Meals, naps, warming, weather, buffers | Improve | Partial; protected windows and buffer segments exist; integrations pending |
 | TRIP-012 | Photos and rights | Keep rights checks; replace delivery | Not implemented; no unlicensed legacy photos copied |
 | TRIP-013 | Cost center and reservations | Replace | Partial; private manual entities and source quote conversion exist; private reservations remain unconfirmed |

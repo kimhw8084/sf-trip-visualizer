@@ -240,14 +240,19 @@ export function importV11TripZip(data: Uint8Array): Trip {
         }
       })
       const guide = place ? row(guideById.get(place.id)) : {}
-      const notes = [str(item.notes), str(runbook.action), str(runbook.decision), str(guide.onsite), str(transportInfo?.notes), route ? "Route geometry status: " + statusText(route.geometry_status) + "." : "", route && !sourcedLine ? "No verified route geometry is available; no line is drawn on the map." : ""].filter(Boolean).join("\n\n").slice(0, 10000)
+      const notes = [str(item.notes), str(transportInfo?.notes), route ? "Route geometry status: " + statusText(route.geometry_status) + "." : "", route && !sourcedLine ? "No verified route geometry is available; no line is drawn on the map." : ""].filter(Boolean).join("\n\n").slice(0, 10000)
       const title = limit(item.title_ko, 500, place?.name ?? "Day " + key + " activity " + (index + 1))
       const activity: Activity = {
         id, placeId, title, localTitle: place?.localName ?? null, kind, priority, status: "planned",
         targetStart: start, targetEnd: end, targetTimeText: start || end ? (start ?? "—") + (end ? "–" + end : "") : limit(item.start, 300) || null,
         timeStatus: timingStatus(item.timing_status, linked), durationMinutes: duration, delayMinutes: 0,
         fixed: prioritySource === "LOCK", fixedReason: prioritySource === "LOCK" ? "The source itinerary marks this block LOCK. Verify current operations before travel." : null,
-        openingWindow: null, dependencies: [], evidenceIds: [...new Set(sourceIds)].slice(0, 200), ...(sublegs.length ? { segments: sublegs } : {}), branchKind: "main", reason: limit(item.notes, 1500), notes, legacySource: item,
+        openingWindow: null, dependencies: [], evidenceIds: [...new Set([...sourceIds, ...list(runbook.source_ids), ...list(guide.source_ids)])].slice(0, 200),
+        operationalNotes: {
+          action: limit(runbook.action, 5000) || null, decision: limit(runbook.decision, 5000) || null,
+          guideDecision: limit(guide.decision, 5000) || null, onSite: limit(guide.onsite, 5000) || null, sourceLabel: limit(guide.status, 240) || null,
+        },
+        ...(sublegs.length ? { segments: sublegs } : {}), branchKind: "main", reason: limit(item.notes, 1500), notes, legacySource: item,
       }
       if (kind === "transport") {
         const sourceUrl = sourceUrlFor(sourceIds, evidenceById) ?? sourceUrlFor(route?.source_ids, evidenceById)

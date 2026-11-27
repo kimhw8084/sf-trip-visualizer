@@ -265,6 +265,9 @@ a { color: inherit; }
 .opening-hours-note { font-size: 8px !important; }
 .opening-hours-form .form-error { margin: 0; font-size: 9px !important; }
 .opening-hours-form button { align-self: flex-start; }
+.operational-note { display: grid; gap: 4px; margin: 0 0 9px !important; white-space: pre-wrap; line-height: 1.5; }
+.operational-note strong { color: var(--foreground); font-size: 8px; font-weight: 620; }
+.operational-guidance > small { color: var(--soft-text); font-size: 8px; }
 .transport-reference { margin-top: 9px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-muted); }
 .transport-reference > summary { display: flex; align-items: center; justify-content: space-between; gap: 7px; cursor: pointer; font-size: 9px; font-weight: 610; }
 .transport-subsegments { display: grid; gap: 6px; margin: 9px 0 0; padding: 0; list-style: none; }

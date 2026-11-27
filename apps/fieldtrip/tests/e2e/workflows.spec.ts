@@ -180,7 +180,11 @@ test("supported trip ZIP imports privately and branches its conditional alternat
     "routes.json": [{ id: "route-1", from: "station-a", to: "station-b", mode: "jr", geometry_status: "not_verified", geometry: [[139, 36], [140, 37]] }],
     "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown", exit: "Exit unknown", departures: ["08:15", "09:15"], arrivals: ["08:45"], boarding_cutoff_min: 12, status: "prior timetable" }],
     "evidence.json": [{ id: "source-1", scope: "fixture schedule", url: "https://example.com/", status: "reference" }],
-    "activity_runbook.json": [{ activity_id: "ride-1", action: "fixture" }],
+    "activity_runbook.json": [
+      { activity_id: "ride-1", action: "Synthetic transfer action." },
+      { activity_id: "park-stop", action: "Synthetic arrival note.", decision: "Synthetic keep decision.", place_guide_id: "park", source_ids: ["source-1"] },
+    ],
+    "place_guides.json": [{ place_id: "park", onsite: "Synthetic family facility note.", decision: "Synthetic field-guide decision.", status: "fixture source label", source_ids: ["source-1"] }],
     "family.json": { party: { adults: 2, infant_months: 12 }, policy: [] },
     "reservations.json": [{ id: "hotel-fixture", pre_request_candidate: "Fixture hotel", status: "not_booked" }],
     "alternatives.json": [{ id: "rain-plan", day: "2027-02-01", trigger: "Heavy rain", action: "Choose indoor activities", preserve: ["Museum stop"] }],
@@ -205,8 +209,14 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   await expect(stopInspector.locator(".transport-subsegments")).toContainText("도보 · 도보")
   await expect(stopInspector.locator(".transport-subsegments")).toContainText("미확인 · 대기")
   await expect(stopInspector.locator(".transport-subsegments")).toContainText("소요 시간 미확인")
+  await expect(stopInspector.locator(".operational-guidance")).toContainText("Synthetic family facility note.")
+  await expect(stopInspector.locator(".operational-guidance")).toContainText("Synthetic arrival note.")
+  await expect(stopInspector.locator(".operational-guidance")).toContainText("Synthetic field-guide decision.")
+  await expect(stopInspector.locator(".evidence-item a")).toHaveAttribute("href", "https://example.com/")
   if (testInfo.project.name === "chromium") {
     await expect(page.locator(".toast-message")).toHaveCount(0)
+    await stopInspector.locator(".operational-guidance").scrollIntoViewIfNeeded()
+    await page.screenshot({ path: "evidence/screenshots/imported-field-guidance.png", fullPage: false })
     await page.screenshot({ path: "evidence/screenshots/transport-breakdown.png", fullPage: false })
   }
   await activate(page, stopInspector.locator(".inspector-head button"))
