@@ -19,10 +19,13 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     const imported = store.trips[0]
     const baseline = imported.scenarios.find((item) => item.id === imported.baseScenarioId)!
     const activities = baseline.days.flatMap((day) => day.activities)
+    const sourceItinerary = imported.legacySource?.files.find((file) => file.file === "itinerary.json")?.payload as Record<string, { activities?: { priority?: unknown }[] }> | undefined
+    const sourceLockedCount = Object.values(sourceItinerary ?? {}).flatMap((day) => Array.isArray(day.activities) ? day.activities : []).filter((activity) => String(activity.priority ?? "").toUpperCase() === "LOCK").length
     const sourceRoutes = imported.legacySource?.files.find((file) => file.file === "routes.json")?.payload as { routes?: unknown[] } | unknown[] | undefined
     const routes = Array.isArray(sourceRoutes) ? sourceRoutes : sourceRoutes && "routes" in sourceRoutes ? sourceRoutes.routes ?? [] : []
     expect({ days: baseline.days.length, activities: activities.length, places: imported.places.length, sourceRoutes: routes.length, bookings: imported.bookings.length })
       .toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, bookings: 13 })
+    expect(activities.filter((activity) => activity.fixed)).toHaveLength(sourceLockedCount)
     expect(activities.filter((activity) => activity.transport).length).toBe(83)
     const importedSublegs = activities.flatMap((activity) => activity.segments ?? [])
     expect(importedSublegs).toHaveLength(2)

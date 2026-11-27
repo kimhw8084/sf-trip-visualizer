@@ -31,7 +31,7 @@
       "baselineBehavior": "Source cards carry schedule windows, kind, tier, dependencies and branch metadata; core planner propagates duration/order and reports fixed-anchor conflicts.",
       "decision": "improve",
       "migration": "Timeline is rebuilt in React; immutable baseline and scenario ordering retain fixed activities. Skipping a fixed or core event requires explicit confirmation. New connections created by changes are unknown until sourced.",
-      "acceptance": ["tests/domain.test.ts: fixed anchors, protected rest, fixed skip confirmation, reorder and missing-route checks", "tests/private-package.test.ts: local optional skip preserves baseline, records diff and leaves reconnection unknown", "tests/e2e/workflows.spec.ts: scenario skip, fixed optional confirmation and baseline return"],
+      "acceptance": ["tests/domain.test.ts: fixed anchors, protected rest, fixed skip confirmation, reorder and missing-route checks", "tests/private-package.test.ts: source LOCK markers remain fixed, local optional skip preserves baseline, records diff and leaves reconnection unknown", "tests/e2e/workflows.spec.ts: scenario skip, fixed optional confirmation and baseline return"],
       "status": "partial"
     },
     {
