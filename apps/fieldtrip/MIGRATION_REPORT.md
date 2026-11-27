@@ -11,6 +11,10 @@
 
 The implementation is an independent React + TypeScript + Vite application. It uses the actual shadcn CLI Nova preset (`components.json`: Radix base, neutral palette, Lucide). The legacy app's UI, DOM wiring, CSS/layout, iframe shell, planner runtime and production workflow are not reused as the new architecture. The source inspection and per-feature decisions are in [`FEATURE_INVENTORY.json`](./FEATURE_INVENTORY.json) and [`FEATURE_INVENTORY.md`](./FEATURE_INVENTORY.md).
 
+## Clean-install and official preset verification
+
+At source SHA `56b67c773011bde2f2d08fbdb4165c726482d861` (tree `bd178252026dfa905ef48d9891cb78b8e1be87a1`), `npm ci` succeeded from the checked-in lockfile, installing 470 packages and auditing 477 with zero vulnerabilities. The lockfile SHA-256 is `b1272eb9b3521ac1f7bde2df2c84f80623506447af332b26fa3092c612a314cd`. Production build, lint, typecheck, and unit tests then passed (36 passed, one environment-gated skip). The official CLI reported version 4.23.1; `npx --yes shadcn@latest preset resolve --cwd apps/fieldtrip --json` resolves the config to Nova, neutral base/theme, Lucide, and Geist. The exact command output is retained in [`evidence/shadcn-preset-resolve.json`](./evidence/shadcn-preset-resolve.json).
+
 ## Baseline and migration evidence
 
 - Upstream main: `b6be80c93c47a8d3341be9b15ed0d24e69508e4a`; tree `8d7e632b3e502b5a6bcb40603730ff8807bf2b59`.
