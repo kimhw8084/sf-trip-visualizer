@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { createInitialStore, legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
-import { calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
+import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
 import type { Activity, DayPlan, Evidence, Scenario, Trip } from "../src/domain/model"
@@ -182,6 +182,21 @@ describe("scenario re-planning", () => {
     expect(dropFirstActivities(plan).map((item) => item.id)).toEqual([
       "bonus", "late-optional", "early-optional", "unknown-time", "prerequisite", "strong", "dependent",
     ])
+  })
+
+  it("turns a sourced boarding cutoff into a planned, non-live arrival target", () => {
+    const baseTransport = {
+      mode: "bus" as const, fromPlaceId: "station", toPlaceId: "park", geometryQuality: "unknown" as const,
+      boardAt: "North lane", exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, navigationUrl: null,
+      boardingCutoffMinutes: 15, serviceStatus: "unverified" as const,
+    }
+    expect(boardingCutoffPlan(activity("ride", { placeId: null, kind: "transport", targetStart: "10:20", transport: baseTransport })))
+      .toEqual({ cutoffMinutes: 15, departureTarget: "10:20", boardBy: "10:05", dayOffset: 0 })
+    expect(boardingCutoffPlan(activity("early-ride", { placeId: null, kind: "transport", targetStart: "00:10", transport: { ...baseTransport, boardingCutoffMinutes: 20 } })))
+      .toEqual({ cutoffMinutes: 20, departureTarget: "00:10", boardBy: "23:50", dayOffset: -1 })
+    expect(boardingCutoffPlan(activity("unknown-time-ride", { placeId: null, kind: "transport", targetStart: null, transport: baseTransport })))
+      .toEqual({ cutoffMinutes: 15, departureTarget: null, boardBy: null, dayOffset: null })
+    expect(boardingCutoffPlan(activity("place"))).toBeNull()
   })
 
   it("reports missing route time as unknown rather than zero", () => {

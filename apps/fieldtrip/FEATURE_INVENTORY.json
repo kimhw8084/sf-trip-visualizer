@@ -71,8 +71,9 @@
       "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "data/route_geometry_cache.json", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Core planner distinguishes travel, waits, manual buffers, same-place activities and fixed anchors. Some older Google planner estimates use straight-line factors and missing routes can be treated as zero in its legacy schedule path.",
       "decision": "improve",
-      "migration": "Ride/walk/wait/transfer/buffer and unknown are separate segment kinds. V11 source sublegs map to typed activity segments; unsupported modes, absent duration and geometry remain unknown. Matching timetable options and boarding cutoffs are displayed as source references, explicitly not live data.",
-      "acceptance": ["tests/domain.test.ts: unknown duration and connectionTiming", "tests/interchange.test.ts: typed walk/wait/unknown sublegs and stale timetable status", "tests/private-package.test.ts: actual V11 sublegs and schedule fields remain conservative", "tests/e2e/workflows.spec.ts: source references and segment breakdown in five projects", "evidence/screenshots/transport-breakdown.png: synthetic fixture only"],
+      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/domain/fieldtrip-interchange.ts", "apps/fieldtrip/src/App.tsx"],
+      "migration": "Ride/walk/wait/transfer/buffer and unknown are separate segment kinds. V11 source sublegs map to typed activity segments; unsupported modes, absent duration and geometry remain unknown. Imported timetable options and boarding cutoffs remain non-live references. Today derives a planned board-by time only when a planned departure target exists, handles previous-day rollover, and says when the exact target time is unknown.",
+      "acceptance": ["apps/fieldtrip/tests/domain.test.ts: unknown duration, connectionTiming and cutoff calculation including midnight rollover/missing target", "apps/fieldtrip/tests/interchange.test.ts: typed walk/wait/unknown sublegs and stale timetable status", "apps/fieldtrip/tests/private-package.test.ts: actual V11 sublegs and schedule fields remain conservative", "apps/fieldtrip/tests/e2e/workflows.spec.ts: private V11 Today cutoff appears as non-live guidance with mobile overflow and axe checks", "evidence/screenshots/transport-breakdown.png: synthetic fixture only"],
       "status": "partial"
     },
     {
@@ -201,8 +202,9 @@
       "sourcePaths": ["src/planner-core.mjs", "src/planner.mjs", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Legacy core handles actual/progress status, delay and remaining-route calculations; time handling has broad unit coverage.",
       "decision": "improve",
-      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It now warns before departure when transport geometry or the next connection is unknown; live transit and emergency-safe recommendations remain unconnected.",
-      "acceptance": ["tests/planner-core.test.mjs: actual progress and delay tests", "tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state", "tests/e2e/workflows.spec.ts: Today route warning on all five browser projects", "evidence/screenshots/today-unknown-route.png: synthetic fixture only"],
+      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It warns before departure when transport geometry or the next connection is unknown. When the selected next transport has an imported cutoff, Today shows a planned board-by reference, source status and not-live warning; live transit and emergency-safe recommendations remain unconnected.",
+      "acceptance": ["tests/planner-core.test.mjs: actual progress and delay tests", "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules", "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today route warning across browser projects and local V11 cutoff in Chromium", "evidence/screenshots/today-unknown-route.png: synthetic fixture only"],
       "status": "partial"
     },
     {

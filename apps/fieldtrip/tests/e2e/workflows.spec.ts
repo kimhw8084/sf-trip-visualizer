@@ -38,6 +38,26 @@ async function mappedPlaceCounts(page: Page) {
   })
 }
 
+async function localActivityStatus(page: Page, activityId: string) {
+  return page.evaluate(async (targetId) => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
+    const activities = (scenario.days as Array<{ activities: Array<{ id: string; status: string }> }>).flatMap((day) => day.activities)
+    return activities.find((activity) => activity.id === targetId)?.status ?? null
+  }, activityId)
+}
+
 function varint(value: number) {
   const bytes: number[] = []
   while (value > 127) { bytes.push((value & 127) | 128); value >>>= 7 }
@@ -392,6 +412,60 @@ test.describe("private local acceptance (package path only)", () => {
     expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
   })
 
+  test("Today shows an imported boarding cutoff as non-live guidance", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
+    const cutoffPlan = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      const days = baseline.days as Array<{
+        activities: Array<{
+          id: string
+          status: string
+          transport?: { boardingCutoffMinutes?: number | null }
+        }>
+      }>
+      for (const [dayIndex, day] of days.entries()) {
+        const targetIndex = day.activities.findIndex((activity) => activity.status === "planned" && (activity.transport?.boardingCutoffMinutes ?? 0) > 0)
+        if (targetIndex < 0) continue
+        return { dayIndex, precedingPlannedIds: day.activities.slice(0, targetIndex).filter((activity) => activity.status === "planned").map((activity) => activity.id) }
+      }
+      return null
+    })
+    expect(cutoffPlan).not.toBeNull()
+    if (!cutoffPlan) return
+    const dateChips = page.locator(".date-chip:not(.all-days)")
+    await expect(dateChips).toHaveCount(5)
+    await activate(page, dateChips.nth(cutoffPlan.dayIndex))
+    await activate(page, page.getByRole("button", { name: /Today|오늘/ }))
+    for (const activityId of cutoffPlan.precedingPlannedIds) {
+      await activate(page, page.getByRole("button", { name: /Mark done|완료 표시/ }))
+      await expect.poll(() => localActivityStatus(page, activityId)).toBe("done")
+    }
+    const cutoff = page.locator(".today-cutoff")
+    await expect(cutoff).toBeVisible()
+    await expect(cutoff).toContainText(/not live|실시간 아님/)
+    await expect(cutoff.locator(".evidence-pill")).toBeVisible()
+    await expect(cutoff.locator("small")).toContainText(/operator|운영사/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+    const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
+  })
+
   test("keeps regional map tiles and imported place markers on this device without network", async ({ page, context }, testInfo) => {
     test.skip(!privatePackagePath || !localMapPackPath || testInfo.project.name !== "chromium", "Requires local private trip and regional map package paths; runs only in Chromium.")
     test.setTimeout(120_000)
@@ -510,6 +584,7 @@ test("licensed local PMTiles pack works without network requests", async ({ page
   const localStatus = page.getByText("Offline regional map · route references", { exact: true })
   if (testInfo.project.name !== "mobile-webkit") await expect(localStatus).toBeVisible({ timeout: 30_000 })
   const requestsAfterInstall = basemapRequests
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state ?? null), { timeout: 30_000 }).toBe("activated")
   const serviceWorkerState = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration()
     return {

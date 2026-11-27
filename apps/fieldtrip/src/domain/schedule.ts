@@ -73,6 +73,21 @@ export function nextTravelCheck(day: DayPlan, activity: Activity): "geometry_unk
   return null
 }
 
+export function boardingCutoffPlan(activity: Activity): { cutoffMinutes: number; departureTarget: string | null; boardBy: string | null; dayOffset: number | null } | null {
+  const cutoffMinutes = activity.transport?.boardingCutoffMinutes
+  if (cutoffMinutes === undefined || cutoffMinutes === null || cutoffMinutes <= 0) return null
+  const departureTarget = activity.targetStart
+  if (!departureTarget) return { cutoffMinutes, departureTarget: null, boardBy: null, dayOffset: null }
+  const departureMinutes = minutes(departureTarget)
+  if (departureMinutes === null) return { cutoffMinutes, departureTarget, boardBy: null, dayOffset: null }
+  return {
+    cutoffMinutes,
+    departureTarget,
+    boardBy: addMinutes(departureTarget, -cutoffMinutes),
+    dayOffset: Math.floor((departureMinutes - cutoffMinutes) / 1440),
+  }
+}
+
 export function calculateDay(day: DayPlan): DaySchedule {
   const issues: ScheduleIssue[] = []
   const rows = []

@@ -7,7 +7,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { FileSource, PMTiles, TileType } from "pmtiles"
 import { useTheme } from "@/components/theme-provider"
-import { calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
+import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
@@ -957,6 +957,7 @@ function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }
   const t = (key: LabelKey) => label(locale, key)
   const name = activity ? activityName(activity, locale) : locale === "ko" ? "남은 활동이 없습니다." : "No planned activity remains."
   const travelCheck = activity ? nextTravelCheck(day, activity) : null
+  const boardingPlan = activity ? boardingCutoffPlan(activity) : null
   const travelCheckMessage = travelCheck === "geometry_unknown"
     ? locale === "ko" ? "운영사에 역·승강장·하차 지점을 확인하세요. 경로 형태는 미확인입니다." : "Route geometry is unverified. Confirm the station, platform and exit with the operator."
     : travelCheck === "connection_unknown"
@@ -967,6 +968,13 @@ function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }
     <p className="muted-copy">{t("plannedOnly")}</p>
     <section className="next-action-card"><div className="eyebrow">{locale === "ko" ? "다음 활동" : "NEXT UP"}</div><h3>{name}</h3>{activity && <><p>{itineraryTime(activity, locale)}</p><p>{durationSummary(activity, locale)}</p>{travelCheck && <div className="today-route-check" role="status"><CircleHelp size={15} /><span><strong>{locale === "ko" ? "출발 전 경로 확인" : "Check before departure"}</strong>{travelCheckMessage}</span></div>}<div className="today-actions"><Button onClick={() => onDone(activity)}><Check size={15} /> {t("done")}</Button><Button variant="outline" onClick={() => onDelay(activity)}>+15 min</Button><Button variant="outline" onClick={() => onSkip(activity)}>{t("skip")}</Button></div><button className="text-button" onClick={() => onSelect(activity)}>{locale === "ko" ? "상세 정보" : "Open details"} ↗</button></>}</section>
     <section className="today-safety"><h3>{t("latestSafe")}</h3><p>{day.lastDeparture?.at ? `${day.lastDeparture.at} · ${day.lastDeparture.label}` : t("notSet")}</p><span className="evidence-pill">{day.lastDeparture?.source === "verified" ? t("verified") : t("unknown")}</span></section>
+    {boardingPlan && activity?.transport && <section className="today-safety today-cutoff"><h3>{locale === "ko" ? "승차 마감 참고" : "Boarding cutoff reference"}</h3><p>{boardingPlan.boardBy
+      ? locale === "ko"
+        ? `${activity.transport.boardAt ?? "승차 위치 미확인"}에 ${boardingPlan.boardBy}${boardingPlan.dayOffset === -1 ? " 전날" : ""}까지 도착하세요. ${boardingPlan.departureTarget} 예정 시간 기준입니다.`
+        : `Be at ${activity.transport.boardAt ?? "the unknown boarding point"} by ${boardingPlan.boardBy}${boardingPlan.dayOffset === -1 ? " the previous day" : ""}, based on the ${boardingPlan.departureTarget} planned target.`
+      : locale === "ko"
+        ? `출발 전 ${boardingPlan.cutoffMinutes}분이 필요하다는 참고입니다. 정확한 출발 목표 시각은 미확인입니다.`
+        : `Allow ${boardingPlan.cutoffMinutes} min before departure. The exact departure target is unknown.`}</p><span className={`evidence-pill ${activity.transport.serviceStatus ?? "unknown"}`}>{activity.transport.serviceStatus ?? t("unknown")}</span><small>{locale === "ko" ? "가져온 운행 참고 · 실시간 아님. 운영사에 현재 출발 시각을 확인하세요." : "Imported service reference · not live. Confirm the current departure with the operator."}</small>{activity.transport.sourceUrl && <a href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}</section>}
     <section className="today-safety"><h3>{t("transport")}</h3><p>{locale === "ko" ? "실시간 운행·지연 정보는 연결되지 않았습니다." : "Live transit conditions are not connected. Verify the next service with the operator."}</p></section>
     <p className="private-note">{t("private")}</p>
   </div>
