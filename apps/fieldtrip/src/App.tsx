@@ -864,8 +864,20 @@ export default function App() {
   }
 
   const onSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
     dragStart.current = event.clientY
     event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const onSheetPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragStart.current === null) return
+    const delta = event.clientY - dragStart.current
+    if (delta < -50) {
+      dragStart.current = null
+      setSheet((value) => value === "compact" ? "expanded" : "full")
+    } else if (delta > 50) {
+      dragStart.current = null
+      setSheet((value) => value === "full" ? "expanded" : "compact")
+    }
   }
   const onSheetPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dragStart.current === null) return
@@ -874,6 +886,7 @@ export default function App() {
     if (delta > 50) setSheet((value) => value === "full" ? "expanded" : "compact")
     dragStart.current = null
   }
+  const onSheetPointerCancel = () => { dragStart.current = null }
 
   if (bootError) return <main className="fatal-state"><h1>Fieldtrip could not open</h1><p>{bootError}</p><button className="plain-button" onClick={exportBackup}>Export recovery copy</button></main>
   if (!store || !activeTrip || !scenario || !selectedDay) return <main className="loading-state"><span className="loading-mark">F</span><p>Opening your trip…</p></main>
@@ -905,7 +918,7 @@ export default function App() {
 
     <div className={`workspace ${hasSelection ? "has-inspector" : ""}`}>
       <aside id="plan-pane" className={`plan-pane ${section === "today" || section === "bookings" || section === "more" ? "pane-special" : ""}`} aria-label={t("itinerary")}>
-        <div className="sheet-grip" onPointerDown={onSheetPointerDown} onPointerUp={onSheetPointerUp} role="separator" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={2} aria-valuenow={sheet === "compact" ? 0 : sheet === "expanded" ? 1 : 2} aria-controls="plan-pane" aria-label="Drag to resize itinerary sheet" tabIndex={0} onKeyDown={(event) => { if (event.key === "ArrowUp") setSheet("full"); if (event.key === "ArrowDown") setSheet("compact") }}><span /></div>
+        <div className="sheet-grip" onPointerDown={onSheetPointerDown} onPointerMove={onSheetPointerMove} onPointerUp={onSheetPointerUp} onPointerCancel={onSheetPointerCancel} role="separator" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={2} aria-valuenow={sheet === "compact" ? 0 : sheet === "expanded" ? 1 : 2} aria-controls="plan-pane" aria-label="Drag to resize itinerary sheet" tabIndex={0} onKeyDown={(event) => { if (event.key === "ArrowUp") setSheet("full"); if (event.key === "ArrowDown") setSheet("compact") }}><span /></div>
         {section === "plan" || section === "map" ? <>
           <div className="plan-heading">
             <div className="eyebrow">{activeTrip.locale === "ko" ? "가족 여행 계획" : "FAMILY TRAVEL PLAN"}</div>

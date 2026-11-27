@@ -860,6 +860,40 @@ test("mobile sheet exposes one-handed Today actions without horizontal overflow"
   await page.screenshot({ path: "evidence/screenshots/mobile-today-375.png", fullPage: false })
 })
 
+test("mobile map itinerary sheet expands and collapses with a drag", async ({ page, isMobile }) => {
+  if (!isMobile) test.skip()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const shell = page.locator(".app-shell")
+  const pane = page.locator(".plan-pane")
+  await activate(page, page.getByRole("button", { name: "Map", exact: true }))
+  await expect(shell).toHaveAttribute("data-sheet", "compact")
+  await page.waitForTimeout(250)
+  const compactHeight = await pane.evaluate((element) => element.getBoundingClientRect().height)
+  const grip = page.getByRole("separator", { name: "Drag to resize itinerary sheet" })
+  const bounds = await grip.boundingBox()
+  if (!bounds) throw new Error("The mobile itinerary sheet grip is not visible.")
+  const gripX = bounds.x + bounds.width / 2
+  const gripY = bounds.y + bounds.height / 2
+  await page.mouse.move(gripX, gripY)
+  await page.mouse.down()
+  await page.mouse.move(gripX, gripY - 110, { steps: 8 })
+  await page.mouse.up()
+  await expect(shell).toHaveAttribute("data-sheet", "expanded")
+  await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(compactHeight + 100)
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("")
+  await page.screenshot({ path: "evidence/screenshots/mobile-map-sheet-expanded.png", fullPage: false })
+  const expandedBounds = await grip.boundingBox()
+  if (!expandedBounds) throw new Error("The expanded itinerary sheet grip is not visible.")
+  const expandedX = expandedBounds.x + expandedBounds.width / 2
+  const expandedY = expandedBounds.y + expandedBounds.height / 2
+  await page.mouse.move(expandedX, expandedY)
+  await page.mouse.down()
+  await page.mouse.move(expandedX, expandedY + 110, { steps: 8 })
+  await page.mouse.up()
+  await expect(shell).toHaveAttribute("data-sheet", "compact")
+  await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(compactHeight + 40)
+})
+
 test("licensed local PMTiles pack works without network requests", async ({ page, context }, testInfo) => {
   if (!["chromium", "mobile-webkit"].includes(testInfo.project.name)) test.skip()
   if (testInfo.project.name === "mobile-webkit") test.setTimeout(120_000)
