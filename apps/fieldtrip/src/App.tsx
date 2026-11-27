@@ -262,7 +262,7 @@ export default function App() {
     commit(next, recordUndo)
   }
 
-  const changeScenario = (edit: (scenario: Scenario) => Scenario | void, reason: string) => {
+  const changeScenario = (edit: (scenario: Scenario) => Scenario | void, reason: string, editTrip?: (trip: Trip) => void) => {
     if (!store || !activeTrip) return
     const next = cloneStore(store)
     const trip = next.trips.find((item) => item.id === activeTrip.id)
@@ -278,6 +278,7 @@ export default function App() {
     if (result) working = result
     const index = trip.scenarios.findIndex((item) => item.id === working?.id)
     if (index >= 0) trip.scenarios[index] = working
+    editTrip?.(trip)
     commit(next)
     if (reason) announce(reason)
   }
@@ -572,10 +573,55 @@ export default function App() {
 
   const handleAddActivity = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!selectedDay) return
+    if (!selectedDay || !activeTrip) return
     const form = new FormData(event.currentTarget)
     const activity = newActivity()
     activity.title = String(form.get("title") || "New activity").trim()
+    const address = String(form.get("placeAddress") || "").trim()
+    const longitudeText = String(form.get("longitude") || "").trim()
+    const latitudeText = String(form.get("latitude") || "").trim()
+    const sourceText = String(form.get("coordinateSource") || "").trim()
+    const hasCoordinates = Boolean(longitudeText || latitudeText)
+    let sourceUrl: string | null = null
+    if (sourceText) {
+      try {
+        const parsedSource = new URL(sourceText)
+        if (parsedSource.protocol !== "https:" || parsedSource.username || parsedSource.password) throw new Error("invalid source")
+        sourceUrl = parsedSource.href
+      } catch {
+        setModalError(activeTrip.locale === "ko" ? "위치 출처는 자격 정보가 없는 HTTPS 링크를 입력하세요." : "Use an HTTPS source link without embedded credentials.")
+        return
+      }
+    }
+    if (hasCoordinates && (!longitudeText || !latitudeText)) {
+      setModalError(activeTrip.locale === "ko" ? "경도와 위도를 모두 입력하세요." : "Enter both longitude and latitude.")
+      return
+    }
+    if (sourceUrl && !address && !hasCoordinates) {
+      setModalError(activeTrip.locale === "ko" ? "출처 링크를 쓰려면 주소 메모나 좌표를 함께 입력하세요." : "Add an address note or coordinates with the source link.")
+      return
+    }
+    let coordinate: [number, number] | null = null
+    if (hasCoordinates) {
+      const longitude = Number(longitudeText)
+      const latitude = Number(latitudeText)
+      if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180 || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+        setModalError(activeTrip.locale === "ko" ? "경도는 −180~180, 위도는 −90~90 사이여야 합니다." : "Longitude must be −180 to 180 and latitude −90 to 90.")
+        return
+      }
+      if (!sourceUrl) {
+        setModalError(activeTrip.locale === "ko" ? "지도 위치에는 출처 HTTPS 링크가 필요합니다." : "Add an HTTPS source link before placing a coordinate on the map.")
+        return
+      }
+      coordinate = [longitude, latitude]
+    }
+    const hasPlaceDetails = Boolean(address || coordinate || sourceUrl)
+    const place: Place | null = hasPlaceDetails ? {
+      id: id(), name: activity.title, localName: null, coordinate, address: address || null, sourceUrl,
+      evidence: [{ id: id(), field: coordinate ? "coordinate" : "address", sourceUrl, sourceName: sourceUrl ? "User supplied source" : null, observedAt: new Date().toISOString(), validUntil: null, status: sourceUrl ? "unverified" : "unknown", note: coordinate ? "Coordinates entered with a source link; not independently verified." : "Location details entered by the user; not independently verified." }],
+      familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [],
+    } : null
+    if (place) activity.placeId = place.id
     activity.kind = String(form.get("kind") || "place") as ActivityKind
     activity.priority = String(form.get("priority") || "optional") as Activity["priority"]
     activity.targetStart = String(form.get("targetStart") || "") || null
@@ -599,8 +645,14 @@ export default function App() {
         })
       }
       return next
-    }, "Activity added. Its route and place remain unknown until you add evidence.")
+    }, place?.coordinate
+      ? "Activity added with a user-supplied coordinate. Verify its location and route before relying on it."
+      : place
+        ? "Activity and location note added. Map position and route remain unknown."
+        : "Activity added. Its route and place remain unknown until you add evidence.",
+    place ? (trip) => { trip.places.push(place) } : undefined)
     setSelectedActivityId(activity.id)
+    setModalError("")
     setModal(null)
   }
 
@@ -1019,7 +1071,7 @@ export default function App() {
                 </div>
               })}
               {visibleActivities.length === 0 && <div className="empty-state">{activeTrip.locale === "ko" ? "검색 결과가 없습니다." : "No matching activities."}</div>}
-              <Button className="add-activity-button" variant="outline" onClick={() => setModal("activity")}><Plus size={15} /> {t("addActivity")}</Button>
+              <Button className="add-activity-button" variant="outline" onClick={() => { setModalError(""); setModal("activity") }}><Plus size={15} /> {t("addActivity")}</Button>
               {dropCandidates.length > 0 && <div className="drop-first"><Heart size={14} /><span>{activeTrip.locale === "ko" ? "일정이 길어지면 먼저 검토할 활동 · 선택 사항 우선" : "If the day runs long, review in this order · optional first"}</span><ol>{dropCandidates.slice(0, 3).map((activity, rank) => <li key={activity.id}><span>{rank + 1}</span><strong>{activityName(activity, activeTrip.locale)}</strong><small>{statusLabel(activity, activeTrip.locale)}{activity.targetStart ? ` · ${activity.targetStart}` : ""}</small></li>)}</ol></div>}
             </div>}
           </div>
@@ -1066,10 +1118,16 @@ export default function App() {
       </form>}
       {modal === "activity" && <form className="modal-form" onSubmit={handleAddActivity}>
         <label>{t("title")}<input name="title" required maxLength={500} defaultValue="" autoFocus /></label>
+        <details className="place-evidence-fields"><summary>{activeTrip.locale === "ko" ? "장소 위치 근거 (선택)" : "Place location evidence (optional)"}</summary>
+          <label>{activeTrip.locale === "ko" ? "주소 또는 위치 메모" : "Address or location note"}<input name="placeAddress" maxLength={1000} /></label>
+          <div className="form-grid"><label>{activeTrip.locale === "ko" ? "경도" : "Longitude"}<input name="longitude" type="number" min="-180" max="180" step="any" inputMode="decimal" /></label><label>{activeTrip.locale === "ko" ? "위도" : "Latitude"}<input name="latitude" type="number" min="-90" max="90" step="any" inputMode="decimal" /></label></div>
+          <label>{activeTrip.locale === "ko" ? "위치 출처 링크 (HTTPS)" : "Location source link (HTTPS)"}<input name="coordinateSource" type="url" inputMode="url" autoComplete="off" placeholder="https://…" /></label>
+          <p className="form-note">{activeTrip.locale === "ko" ? "지도에 점을 표시하려면 경도·위도와 출처를 입력하세요. 직접 입력한 위치는 확인되지 않음으로 표시됩니다." : "To place a map pin, enter both coordinates and a source link. User-entered coordinates stay marked unverified."}</p>
+        </details>
         <div className="form-grid"><label>Type<select name="kind" defaultValue="place"><option value="place">Place</option><option value="meal">Meal</option><option value="rest">Rest</option><option value="transport">Transport</option><option value="event">Event</option><option value="logistics">Logistics</option></select></label><label>{t("priority")}<select name="priority" defaultValue="optional"><option value="core">{t("core")}</option><option value="strong">{t("strong")}</option><option value="optional">{t("optional")}</option><option value="recovery">{t("recovery")}</option></select></label></div>
         <div className="form-grid"><label>{t("start")}<input name="targetStart" type="time" /></label><label>{t("end")}<input name="targetEnd" type="time" /></label></div>
         <label>{t("dwell")} · {activeTrip.locale === "ko" ? "분 (선택)" : "minutes (optional)"}<input name="duration" type="number" min="0" max="1440" /></label><label className="check-field"><input name="fixed" type="checkbox" />{t("fixed")}</label><label>{t("note")}<textarea name="reason" rows={2} maxLength={5000} /></label>
-        <p className="form-note">{activeTrip.locale === "ko" ? "위치와 이동 경로는 추가할 때까지 미확인 상태로 둡니다." : "Place and route stay unknown until you add evidence."}</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("save")}</Button></div>
+        <p className="form-note">{activeTrip.locale === "ko" ? "이동 경로, 운영 시간 및 접근 정보는 별도 근거가 없으면 미확인입니다." : "Route, opening hours and family access stay unknown until separately sourced."}</p>{modalError && <p className="form-error" role="alert">{modalError}</p>}<div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("save")}</Button></div>
       </form>}
       {modal === "replace" && <form className="modal-form" onSubmit={handleReplaceActivity}>
         <label>{t("title")}<input name="title" required maxLength={500} autoFocus /></label><label>Type<select name="kind" defaultValue="place"><option value="place">Place</option><option value="meal">Meal</option><option value="rest">Rest</option><option value="event">Event</option><option value="other">Other</option></select></label><label>{t("note")}<textarea name="reason" rows={2} maxLength={5000} /></label><p className="form-note">{activeTrip.locale === "ko" ? "이전 장소와의 경로 및 운영 시간은 근거를 추가할 때까지 미확인입니다." : "The replacement’s location, route and operating details stay unknown until sourced."}</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => { setPendingReplace(null); setModal(null) }}>{t("cancel")}</Button><Button type="submit">{activeTrip.locale === "ko" ? "활동 대체" : "Replace activity"}</Button></div>

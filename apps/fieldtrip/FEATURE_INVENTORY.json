@@ -92,8 +92,8 @@
       "sourcePaths": ["data/phase7_app_data.json", "src/planner-map.mjs", "tests/test_place_list_membership.py"],
       "baselineBehavior": "Markers have stable place keys, coordinates, map links and occurrences; old map exposes location-focused views.",
       "decision": "keep and improve",
-      "migration": "Stable marker keys are retained. V11 object coordinates map only for explicitly sourced representative/facility points; candidate-only, legacy centroid, and unresolved coordinates stay unmapped. Selecting a place drives the map and inspector. Dedicated venue zoom/inset and coordinate correction UI are pending.",
-      "acceptance": ["tests/interchange.test.ts: sourced object coordinates and excluded candidates", "tests/private-package.test.ts: V11 imported map IDs equal sourced point IDs", "tests/e2e/workflows.spec.ts: private V11 daily marker reconciliation and linked selection"],
+      "migration": "Stable marker keys are retained. V11 object coordinates map only for explicitly sourced representative/facility points; candidate-only, legacy centroid, and unresolved coordinates stay unmapped. New activities can carry an address note or a user-supplied coordinate only with a paired HTTPS source; the map pin remains explicitly unverified until independently reviewed. Selecting a place drives the map and inspector. Dedicated venue zoom/inset and coordinate correction UI are pending.",
+      "acceptance": ["tests/interchange.test.ts: sourced object coordinates and excluded candidates", "tests/private-package.test.ts: V11 imported map IDs equal sourced point IDs", "tests/e2e/workflows.spec.ts: private Hokkaido V11 daily marker reconciliation, source-backed scenario pin, immutable baseline and unknown reconnection", "tests/e2e/workflows.spec.ts: synthetic five-browser coordinate/source validation and IndexedDB persistence"],
       "status": "partial"
     },
     {

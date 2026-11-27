@@ -286,6 +286,49 @@ test("fixed optional activities ask before skipping and keep the baseline", asyn
   await expect(page.locator(".activity-card")).toHaveCount(baselineCount)
 })
 
+test("new map locations require sourced paired coordinates and stay unverified", async ({ page }) => {
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button:nth-child(2)"))
+  await activate(page, page.locator(".add-activity-button"))
+  const dialog = page.getByRole("dialog")
+  await dialog.locator('[name="title"]').fill("Synthetic source pin")
+  await dialog.locator(".place-evidence-fields summary").click()
+  await dialog.locator('[name="longitude"]').fill("-122.42")
+  await dialog.locator('[name="latitude"]').fill("37.77")
+  await activate(page, dialog.getByRole("button", { name: "Save" }))
+  await expect(dialog.getByRole("alert")).toContainText("HTTPS")
+  await dialog.locator('[name="coordinateSource"]').fill("http://example.org/coordinate-test")
+  await activate(page, dialog.getByRole("button", { name: "Save" }))
+  await expect(dialog.getByRole("alert")).toContainText("HTTPS")
+  await dialog.locator('[name="coordinateSource"]').fill("https://example.org/coordinate-test")
+  await activate(page, dialog.getByRole("button", { name: "Save" }))
+
+  await expect(page.locator(".activity-card").filter({ hasText: "Synthetic source pin" })).toBeVisible()
+  await expect(page.locator(".inspector")).toContainText("unverified")
+  await expect(page.locator(".route-row.is-unknown").first()).toBeVisible()
+  const savedPlace = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
+    const added = (scenario.days as Array<{ activities: Array<{ id: string; title: string; placeId: string | null }> }>).flatMap((day) => day.activities).find((activity) => activity.title === "Synthetic source pin")!
+    const place = (trip.places as Array<Record<string, unknown>>).find((item) => item.id === added.placeId)!
+    return { coordinate: place.coordinate, evidence: place.evidence }
+  })
+  expect(savedPlace).toMatchObject({
+    coordinate: [-122.42, 37.77],
+    evidence: [expect.objectContaining({ field: "coordinate", status: "unverified", sourceUrl: "https://example.org/coordinate-test" })],
+  })
+})
+
 test("undo snapshots survive a reload in the same local browser", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Persistent history regression runs once against Chromium IndexedDB.")
   const dateChips = page.locator(".date-chip:not(.all-days)")
@@ -622,6 +665,93 @@ test.describe("private local acceptance (package path only)", () => {
       }
     })
     expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+  })
+
+  test("Hokkaido V11 supports a sourced place edit with unknown reconnection", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    const sourcedStop = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      const places = new Map((trip.places as Array<{ id: string; coordinate: [number, number] | null; sourceUrl: string | null }>).map((place) => [place.id, place]))
+      for (const [dayIndex, day] of (baseline.days as Array<{ activities: Array<{ status: string; placeId: string | null }> }>).entries()) {
+        const activity = day.activities.find((item) => item.status === "planned" && item.placeId && places.get(item.placeId)?.coordinate && places.get(item.placeId)?.sourceUrl)
+        if (!activity?.placeId) continue
+        const place = places.get(activity.placeId)!
+        return { dayIndex, coordinate: place.coordinate!, sourceUrl: place.sourceUrl! }
+      }
+      return null
+    })
+    expect(sourcedStop).not.toBeNull()
+    if (!sourcedStop) return
+
+    const dateChips = page.locator(".date-chip:not(.all-days)")
+    await expect(dateChips).toHaveCount(5)
+    await activate(page, dateChips.nth(sourcedStop.dayIndex))
+    const pinsBefore = await page.locator(".map-place-dot").count()
+    await activate(page, page.locator(".add-activity-button"))
+    const dialog = page.getByRole("dialog")
+    await dialog.locator('[name="title"]').fill("Japan plan location check")
+    await dialog.locator(".place-evidence-fields summary").click()
+    await dialog.locator('[name="longitude"]').fill(String(sourcedStop.coordinate[0]))
+    await dialog.locator('[name="latitude"]').fill(String(sourcedStop.coordinate[1]))
+    await activate(page, dialog.getByRole("button", { name: /Save|저장/ }))
+    await expect(dialog.getByRole("alert")).toContainText(/HTTPS|출처/)
+    await dialog.locator('[name="coordinateSource"]').fill(sourcedStop.sourceUrl)
+    await activate(page, dialog.getByRole("button", { name: /Save|저장/ }))
+
+    const newCard = page.locator('.activity-card').filter({ hasText: "Japan plan location check" })
+    await expect(newCard).toBeVisible()
+    await expect(page.locator(".inspector")).toContainText(/unverified|확인되지 않음/)
+    await expect.poll(() => page.locator(".map-place-dot").count()).toBe(pinsBefore + 1)
+
+    const editState = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const scenarios = trip.scenarios as Array<Record<string, unknown>>
+      const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
+      const active = scenarios.find((item) => item.id === trip.activeScenarioId)!
+      const activeDays = active.days as Array<{ activities: Array<{ id: string; title: string; placeId: string | null }>; legs: Array<{ toActivityId: string; geometryQuality: string }> }>
+      const added = activeDays.flatMap((day) => day.activities).find((activity) => activity.title === "Japan plan location check")
+      const tripPlaces = trip.places as Array<{ id: string; coordinate: [number, number] | null; evidence: Array<{ field: string; status: string; sourceUrl: string | null }> }>
+      const addedPlace = tripPlaces.find((place) => place.id === added?.placeId)
+      const baselineActivityCount = (baseline.days as Array<{ activities: unknown[] }>).reduce((total, day) => total + day.activities.length, 0)
+      return {
+        addedActivity: Boolean(added),
+        baselineActivityCount,
+        activeActivityCount: activeDays.reduce((total, day) => total + day.activities.length, 0),
+        unknownReconnection: activeDays.some((day) => day.legs.some((leg) => leg.toActivityId === added?.id && leg.geometryQuality === "unknown")),
+        addedPlace,
+      }
+    })
+    expect(editState).toMatchObject({ addedActivity: true, baselineActivityCount: 133, activeActivityCount: 134, unknownReconnection: true })
+    expect(editState.addedPlace).toMatchObject({ evidence: [expect.objectContaining({ field: "coordinate", status: "unverified", sourceUrl: sourcedStop.sourceUrl })] })
   })
 
   test("Today shows an imported boarding cutoff as non-live guidance", async ({ page }, testInfo) => {

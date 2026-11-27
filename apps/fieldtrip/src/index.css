@@ -394,6 +394,8 @@ a { color: inherit; }
 .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 620; }
 .modal-form { display: flex; flex-direction: column; gap: 11px; padding: 15px; }
 .modal-form label { display: flex; flex-direction: column; gap: 5px; color: var(--soft-text); font-size: 9px; font-weight: 560; }
+.place-evidence-fields { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
+.place-evidence-fields summary { cursor: pointer; color: var(--foreground); font-size: 10px; font-weight: 600; }
 .modal-form input, .modal-form select, .modal-form textarea { width: 100%; min-height: 34px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--background); color: var(--foreground); font-size: 11px; }
 .modal-form textarea { min-height: auto; resize: vertical; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
