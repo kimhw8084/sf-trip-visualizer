@@ -97,11 +97,11 @@
     {
       "id": "TRIP-009",
       "area": "Opening hours, tickets and operational evidence",
-      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs", "tests/test_canonical_pipeline.py"],
+      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs", "tests/test_canonical_pipeline.py", "apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
       "baselineBehavior": "Canonical source includes selected operational notes and 17 freshness records; facts are not uniformly field-sourced or current.",
       "decision": "improve",
-      "migration": "Source snapshot remains lossless. The candidate exposes evidence status/source/observation/expiry shapes and maps unambiguously matched V11 timetable references, status and boarding cutoffs into typed transport fields. These are labeled non-live; user editing, current venue hours and ticket-rule verification remain incomplete.",
-      "acceptance": ["tests/domain.test.ts: schema and no invented access facts", "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state", "tests/e2e/workflows.spec.ts: environment-gated local package import and aggregate schedule reconciliation"],
+      "migration": "Source snapshot remains lossless. The candidate maps unambiguously matched V11 timetable references, status and boarding cutoffs into typed transport fields and labels them non-live. Venue hours can be entered with HTTPS source, observation date, status and optional expiry; schema requires linked verified evidence before accepting a verified claim. Schedule checks block only known conflicts with verified hours and sufficiently known visit timing; expired or incomplete checks remain unknown. V11 provides no venue opening-hour fields, so its hours remain unknown. Ticket-rule verification remains incomplete.",
+      "acceptance": ["tests/domain.test.ts: missing and verified opening hours, overnight visits, stale expiry and evidence-link schema checks", "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state", "tests/e2e/workflows.spec.ts: source-required hours editor, scenario branch and immutable baseline; environment-gated local package import and aggregate schedule reconciliation"],
       "status": "partial"
     },
     {
