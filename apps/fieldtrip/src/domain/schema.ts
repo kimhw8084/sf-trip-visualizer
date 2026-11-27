@@ -219,6 +219,21 @@ export const appStoreSchema = z.object({
     if (!item.scenarios.some((scenarioItem) => scenarioItem.id === item.activeScenarioId)) {
       ctx.addIssue({ code: "custom", message: "Active scenario does not exist.", path: ["trips", tripIndex, "activeScenarioId"] })
     }
+    for (const [placeIndex, placeItem] of item.places.entries()) {
+      for (const [field, value] of Object.entries(placeItem.familyAccess)) {
+        const evidenceField = `familyAccess.${field}`
+        const facts = placeItem.evidence.filter((fact) => fact.field === evidenceField)
+        if (value && facts.length === 0) ctx.addIssue({
+          code: "custom", message: "A family access fact requires field-specific evidence status.",
+          path: ["trips", tripIndex, "places", placeIndex, "familyAccess", field],
+        })
+        const verifiedFacts = facts.filter((fact) => fact.status === "verified")
+        if (verifiedFacts.length > 0 && (!value || verifiedFacts.some((fact) => !fact.sourceUrl?.toLowerCase().startsWith("https://") || !fact.observedAt))) ctx.addIssue({
+          code: "custom", message: "Verified family access requires a matching value, HTTPS evidence and a checked timestamp.",
+          path: ["trips", tripIndex, "places", placeIndex, "evidence"],
+        })
+      }
+    }
     const verifiedOpeningEvidence = new Map(item.evidence.filter((fact) => fact.field === "opening_hours" && fact.status === "verified" && fact.sourceUrl?.toLowerCase().startsWith("https://") && fact.observedAt).map((fact) => [fact.id, fact]))
     for (const [scenarioIndex, scenarioItem] of item.scenarios.entries()) {
       for (const [dayIndex, dayItem] of scenarioItem.days.entries()) {

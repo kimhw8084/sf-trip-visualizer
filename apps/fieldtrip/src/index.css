@@ -260,11 +260,13 @@ a { color: inherit; }
 .opening-hours-editor summary { color: var(--soft-text); font-size: 9px; cursor: pointer; }
 .opening-hours-form { display: flex; flex-direction: column; gap: 7px; padding-top: 8px; }
 .opening-hours-form label { display: flex; flex-direction: column; gap: 4px; color: var(--soft-text); font-size: 8px; }
-.opening-hours-form input, .opening-hours-form select { width: 100%; min-width: 0; min-height: 30px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--background); color: var(--foreground); font-size: 10px; }
+.opening-hours-form input, .opening-hours-form select, .opening-hours-form textarea { width: 100%; min-width: 0; min-height: 30px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--background); color: var(--foreground); font-size: 10px; }
+.opening-hours-form textarea { min-height: 48px; resize: vertical; }
 .opening-hours-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .opening-hours-note { font-size: 8px !important; }
 .opening-hours-form .form-error { margin: 0; font-size: 9px !important; }
 .opening-hours-form button { align-self: flex-start; }
+.access-grid dd .evidence-pill { display: inline-block; margin-left: 3px; vertical-align: middle; font-size: 7px; }
 .operational-note { display: grid; gap: 4px; margin: 0 0 9px !important; white-space: pre-wrap; line-height: 1.5; }
 .operational-note strong { color: var(--foreground); font-size: 8px; font-weight: 620; }
 .operational-guidance > small { color: var(--soft-text); font-size: 8px; }

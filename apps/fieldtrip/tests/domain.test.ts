@@ -70,6 +70,15 @@ describe("legacy SF migration", () => {
     unsupportedVerifiedHours.trips[0].evidence.push(sourceEvidence)
     firstActivity.evidenceIds = [sourceEvidence.id]
     expect(appStoreSchema.safeParse(unsupportedVerifiedHours).success).toBe(true)
+
+    const unsupportedAccessFact = structuredClone(store)
+    const firstPlace = unsupportedAccessFact.trips[0].places[0]
+    firstPlace.familyAccess.stroller = "Synthetic sourced access fixture."
+    expect(appStoreSchema.safeParse(unsupportedAccessFact).success).toBe(false)
+    const accessEvidence: Evidence = { id: "access-source", field: "familyAccess.stroller", sourceUrl: "https://example.com/access", sourceName: "example.com", observedAt: "2026-11-27T12:00:00.000Z", validUntil: null, status: "verified", note: "Synthetic schema fixture." }
+    firstPlace.evidence.push(accessEvidence)
+    unsupportedAccessFact.trips[0].evidence.push(accessEvidence)
+    expect(appStoreSchema.safeParse(unsupportedAccessFact).success).toBe(true)
   })
 })
 

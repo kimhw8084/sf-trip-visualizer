@@ -12,7 +12,7 @@ import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Scenario, SegmentKind, TransportMode, Trip } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, Scenario, SegmentKind, TransportMode, Trip } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 
@@ -20,6 +20,8 @@ type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
 type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | null
 type OpeningHoursInput = { opens: string; closes: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
+type FamilyAccessField = keyof Place["familyAccess"]
+type FamilyAccessInput = { value: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 
 const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
 
@@ -292,6 +294,36 @@ export default function App() {
     commit(next)
     announce("Opening hours and source saved to this scenario.")
     return true
+  }
+
+  const saveFamilyAccess = (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => {
+    if (!store || !activeTrip) return false
+    const sourceUrl = values.sourceUrl.trim()
+    if (sourceUrl) {
+      try { if (new URL(sourceUrl).protocol !== "https:") return false }
+      catch { return false }
+    }
+    if (values.status === "verified" && (!values.value.trim() || !sourceUrl || !values.checkedOn)) return false
+    if (values.checkedOn && values.validUntil && values.validUntil < values.checkedOn) return false
+    let saved = false
+    const evidence: Evidence = {
+      id: `family-access:${id()}`, field: `familyAccess.${field}`, sourceUrl: sourceUrl || null,
+      sourceName: sourceUrl ? new URL(sourceUrl).hostname : null,
+      observedAt: values.checkedOn ? `${values.checkedOn}T12:00:00.000Z` : null,
+      validUntil: values.validUntil ? `${values.validUntil}T12:00:00.000Z` : null,
+      status: values.status,
+      note: values.status === "verified" ? "Manually recorded from the cited source; recheck before travel." : "Family access note saved with the selected evidence status.",
+    }
+    updateTrip((trip) => {
+      const place = trip.places.find((item) => item.id === placeId)
+      if (!place) return
+      place.familyAccess[field] = values.value.trim() || null
+      place.evidence = [...place.evidence.filter((item) => item.field !== evidence.field), evidence]
+      trip.evidence.push(evidence)
+      saved = true
+    })
+    if (saved) announce("Family access fact and evidence saved on this device.")
+    return saved
   }
 
   const undo = () => {
@@ -832,7 +864,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${(selectedActivity.evidenceIds ?? []).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSaveOpeningHours={saveOpeningHours} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -995,7 +1027,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpeningHours, onDirections }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onDirections: () => void }) {
+function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpeningHours, onSaveFamilyAccess, onDirections }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onDirections: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -1010,12 +1042,32 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
   const openingEvidence = activityEvidence.find((item) => item.field === "opening_hours")
   const openingStatus = activity.openingWindow?.validUntil && visitDate > activity.openingWindow.validUntil ? "stale" : openingEvidence?.status ?? activity.openingWindow?.status ?? "unknown"
   const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
+  const evidenceFieldLabel = (field: string) => {
+    if (field === "opening_hours") return locale === "ko" ? "운영 시간" : "Opening hours"
+    if (field.startsWith("familyAccess.")) {
+      const accessField = field.slice("familyAccess.".length) as FamilyAccessField
+      if (unknownFields.includes(accessField)) return t(fieldLabel[accessField])
+    }
+    return field
+  }
+  const accessInputFor = (field: FamilyAccessField): FamilyAccessInput => {
+    const evidence = place?.evidence.find((item) => item.field === `familyAccess.${field}`)
+    const value = place?.familyAccess[field] ?? ""
+    return { value, status: evidence?.status ?? (value ? "unverified" : "unknown"), sourceUrl: evidence?.sourceUrl ?? "", checkedOn: evidence?.observedAt?.slice(0, 10) ?? "", validUntil: evidence?.validUntil?.slice(0, 10) ?? "" }
+  }
   const [openingValues, setOpeningValues] = useState<OpeningHoursInput>({
     opens: activity.openingWindow?.opens ?? "", closes: activity.openingWindow?.closes ?? "",
     status: activity.openingWindow?.status ?? "unknown", sourceUrl: openingEvidence?.sourceUrl ?? "",
     checkedOn: openingEvidence?.observedAt?.slice(0, 10) ?? "", validUntil: openingEvidence?.validUntil?.slice(0, 10) ?? "",
   })
   const [openingError, setOpeningError] = useState("")
+  const [accessField, setAccessField] = useState<FamilyAccessField>("stroller")
+  const [accessValues, setAccessValues] = useState<FamilyAccessInput>(() => accessInputFor("stroller"))
+  const [accessError, setAccessError] = useState("")
+  function updateAccessValue<K extends keyof FamilyAccessInput>(field: K, value: FamilyAccessInput[K]) {
+    setAccessValues((current) => ({ ...current, [field]: value }))
+    setAccessError("")
+  }
   function updateOpeningValue<K extends keyof OpeningHoursInput>(field: K, value: OpeningHoursInput[K]) {
     setOpeningValues((current) => ({ ...current, [field]: value }))
     setOpeningError("")
@@ -1040,6 +1092,27 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
       return
     }
     setOpeningError("")
+  }
+  const handleFamilyAccessSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const sourceUrl = accessValues.sourceUrl.trim()
+    if (sourceUrl) {
+      try { if (new URL(sourceUrl).protocol !== "https:") throw new Error() }
+      catch { setAccessError(locale === "ko" ? "출처는 HTTPS 링크여야 합니다." : "Source must be an HTTPS link."); return }
+    }
+    if (accessValues.status === "verified" && (!accessValues.value.trim() || !sourceUrl || !accessValues.checkedOn)) {
+      setAccessError(locale === "ko" ? "확인된 접근 정보에는 내용, HTTPS 출처, 확인 날짜가 필요합니다." : "Verified access facts need a value, an HTTPS source and a checked date.")
+      return
+    }
+    if (accessValues.checkedOn && accessValues.validUntil && accessValues.validUntil < accessValues.checkedOn) {
+      setAccessError(locale === "ko" ? "유효 종료일은 확인 날짜보다 빠를 수 없습니다." : "Expiry date cannot be earlier than the checked date.")
+      return
+    }
+    if (!place || !onSaveFamilyAccess(place.id, accessField, accessValues)) {
+      setAccessError(locale === "ko" ? "접근 정보와 출처를 저장할 수 없습니다." : "Family access fact could not be saved.")
+      return
+    }
+    setAccessError("")
   }
   return <div className="inspector-body">
     <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
@@ -1098,10 +1171,35 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
           </form>
         </details>
       </section>
-      <div className="inspector-section"><h3>{t("access")}</h3><dl className="access-grid">{unknownFields.map((field) => <div key={field}><dt>{t(fieldLabel[field])}</dt><dd>{place?.familyAccess[field] || t("unknown")}</dd></div>)}</dl></div>
+      <div className="inspector-section"><h3>{t("access")}</h3><dl className="access-grid">{unknownFields.map((field) => {
+        const value = place?.familyAccess[field]
+        const evidence = place?.evidence.find((item) => item.field === `familyAccess.${field}`)
+        const status = evidence?.validUntil && visitDate > evidence.validUntil.slice(0, 10) ? "stale" : evidence?.status ?? (value ? "unverified" : "unknown")
+        return <div key={field}><dt>{t(fieldLabel[field])}</dt><dd>{value || t("unknown")} <span className={`evidence-pill ${status}`}>{status}</span></dd></div>
+      })}</dl>
+        {place && <details className="family-access-editor"><summary>{locale === "ko" ? "가족 접근 정보 및 출처 편집" : "Edit family access facts and sources"}</summary>
+          <form className="opening-hours-form family-access-form" onSubmit={handleFamilyAccessSubmit}>
+            <label>{locale === "ko" ? "항목" : "Fact"}<select name="accessField" value={accessField} onChange={(event) => { const field = event.target.value as FamilyAccessField; setAccessField(field); setAccessValues(accessInputFor(field)); setAccessError("") }}>
+              {unknownFields.map((field) => <option key={field} value={field}>{t(fieldLabel[field])}</option>)}
+            </select></label>
+            <label>{locale === "ko" ? "접근 정보" : "Access fact"}<textarea name="accessValue" rows={2} maxLength={1000} value={accessValues.value} onChange={(event) => updateAccessValue("value", event.target.value)} placeholder={locale === "ko" ? "예: 엘리베이터 위치와 사용 조건" : "For example, elevator location and conditions"} /></label>
+            <label>{locale === "ko" ? "근거 상태" : "Evidence status"}<select name="accessStatus" value={accessValues.status} onChange={(event) => updateAccessValue("status", event.target.value as EvidenceStatus)}>
+              {(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"] as const).map((status) => <option key={status} value={status}>{status}</option>)}
+            </select></label>
+            <label>{locale === "ko" ? "공식 또는 참고 출처 (HTTPS)" : "Official or reference source (HTTPS)"}<input name="accessSourceUrl" type="url" inputMode="url" placeholder="https://" value={accessValues.sourceUrl} onChange={(event) => updateAccessValue("sourceUrl", event.target.value)} /></label>
+            <div className="opening-hours-grid">
+              <label>{locale === "ko" ? "확인 날짜" : "Checked on"}<input name="accessCheckedOn" type="date" value={accessValues.checkedOn} onChange={(event) => updateAccessValue("checkedOn", event.target.value)} /></label>
+              <label>{locale === "ko" ? "유효 종료일" : "Valid until"}<input name="accessValidUntil" type="date" value={accessValues.validUntil} onChange={(event) => updateAccessValue("validUntil", event.target.value)} /></label>
+            </div>
+            <p className="opening-hours-note">{locale === "ko" ? "항목별로 저장됩니다. 확인되지 않은 정보는 상태와 출처를 함께 표시합니다." : "Each fact is saved separately. Unverified notes keep their evidence status visible."}</p>
+            {accessError && <p className="form-error" role="alert">{accessError}</p>}
+            <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "접근 정보 저장" : "Save access fact"}</Button>
+          </form>
+        </details>}
+      </div>
       <div className="inspector-section"><h3>{t("photo")}</h3><div className="photo-empty"><span className="photo-placeholder"><MapPin size={17} /></span><span>{t("noPhoto")}</span></div></div>
     </>}
-    <div className="inspector-section"><h3>{t("evidence")}</h3>{fieldEvidence.length ? fieldEvidence.map((evidence) => <div className="evidence-item" key={evidence.id}><span className={`evidence-dot evidence-${evidence.status}`} /><span><strong>{evidence.field}</strong><small>{evidence.status} · {evidence.observedAt ?? t("unknown")}</small>{evidence.note && <small>{evidence.note}</small>}{evidence.sourceUrl && <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">{evidence.sourceName ?? "Source"} ↗</a>}</span></div>) : <p>{t("noEvidence")}</p>}</div>
+    <div className="inspector-section"><h3>{t("evidence")}</h3>{fieldEvidence.length ? fieldEvidence.map((evidence) => <div className="evidence-item" key={evidence.id}><span className={`evidence-dot evidence-${evidence.status}`} /><span><strong>{evidenceFieldLabel(evidence.field)}</strong><small>{evidence.status} · {evidence.observedAt ?? t("unknown")}</small>{evidence.note && <small>{evidence.note}</small>}{evidence.sourceUrl && <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">{evidence.sourceName ?? "Source"} ↗</a>}</span></div>) : <p>{t("noEvidence")}</p>}</div>
     {activity.notes && <div className="inspector-section"><h3>{locale === "ko" ? "현장 메모" : "Field notes"}</h3><p className="field-notes">{activity.notes}</p></div>}
     {activity.operationalNotes && Object.values(activity.operationalNotes).some(Boolean) && <div className="inspector-section operational-guidance">
       <h3>{locale === "ko" ? "가져온 현장 안내" : "Imported field guidance"}</h3>
