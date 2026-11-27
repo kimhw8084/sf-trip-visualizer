@@ -204,9 +204,11 @@ export default function App() {
   }
 
   const queueUndoPersistence = (operation: () => Promise<void>) => {
-    undoPersistence.current = undoPersistence.current.then(operation).catch(() => {
+    const pending = undoPersistence.current.then(operation)
+    undoPersistence.current = pending.catch(() => {
       announce("Undo history could not be saved. Your current trip is still saved on this device.")
     })
+    return pending
   }
 
   const pushUndoState = (previous: AppStore) => {
@@ -326,13 +328,23 @@ export default function App() {
     return saved
   }
 
-  const undo = () => {
+  const undo = async () => {
     const previous = undoStack.current.pop()
     if (!previous) { announce("No change to undo."); return }
     setStore(previous)
-    queueUndoPersistence(removeLatestUndoSnapshot)
-    void saveStore(previous).catch(() => announce("Undo could not be saved. Export your trip before continuing."))
-    announce("Last change undone.")
+    setIsSaving(true)
+    try {
+      await queueUndoPersistence(async () => {
+        await removeLatestUndoSnapshot()
+        await saveStore(previous)
+      })
+      announce("Last change undone.")
+    } catch {
+      undoStack.current.push(previous)
+      announce("Undo could not be saved. Export your trip before continuing.")
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const selectTrip = (tripId: string) => {

@@ -4,6 +4,7 @@ import { resolve } from "node:path"
 import { strToU8, zipSync } from "fflate"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
+const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
 
 async function activate(page: Page, locator: Locator) {
   const browser = page.context().browser()?.browserType().name()
@@ -12,6 +13,29 @@ async function activate(page: Page, locator: Locator) {
     await locator.press("Enter")
   } else if (browser === "webkit") await locator.tap()
   else await locator.click()
+}
+
+async function mappedPlaceCounts(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const places = trip.places as Array<{ id: string; coordinate: [number, number] | null }>
+    const mapped = new Set(places.filter((place) => place.coordinate).map((place) => place.id))
+    const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+    return (baseline.days as Array<{ activities: Array<{ placeId?: string | null; status: string }> }>).map((day) =>
+      new Set(day.activities.filter((activity) => activity.status !== "skipped" && activity.placeId && mapped.has(activity.placeId)).map((activity) => activity.placeId)).size,
+    )
+  })
 }
 
 function varint(value: number) {
@@ -179,6 +203,7 @@ test("undo snapshots survive a reload in the same local browser", async ({ page 
   await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "skipped")
   await activate(page, page.getByRole("button", { name: "Undo last change" }))
   await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "planned")
+  await expect(page.getByText("Last change undone.")).toBeVisible()
 
   await page.reload()
   await activate(page, dateChips.nth(dateIndex))
@@ -315,26 +340,7 @@ test.describe("private local acceptance (package path only)", () => {
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
     const dateChips = page.locator(".date-chip:not(.all-days)")
     await expect(dateChips).toHaveCount(5)
-    const mappedPlacesByDay = await page.evaluate(async () => {
-      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
-        const request = indexedDB.open("fieldtrip-v1")
-        request.onsuccess = () => resolveDb(request.result)
-        request.onerror = () => rejectDb(request.error)
-      })
-      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
-        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
-        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
-        request.onerror = () => rejectStore(request.error)
-      })
-      db.close()
-      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
-      const places = trip.places as Array<{ id: string; coordinate: [number, number] | null }>
-      const mapped = new Set(places.filter((place) => place.coordinate).map((place) => place.id))
-      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
-      return (baseline.days as Array<{ activities: Array<{ placeId?: string | null; status: string }> }>).map((day) =>
-        new Set(day.activities.filter((activity) => activity.status !== "skipped" && activity.placeId && mapped.has(activity.placeId)).map((activity) => activity.placeId)).size,
-      )
-    })
+    const mappedPlacesByDay = await mappedPlaceCounts(page)
     expect(mappedPlacesByDay.some((count) => count > 0)).toBe(true)
     for (let index = 0; index < mappedPlacesByDay.length; index += 1) {
       await activate(page, dateChips.nth(index))
@@ -384,6 +390,51 @@ test.describe("private local acceptance (package path only)", () => {
       }
     })
     expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+  })
+
+  test("keeps regional map tiles and imported place markers on this device without network", async ({ page, context }, testInfo) => {
+    test.skip(!privatePackagePath || !localMapPackPath || testInfo.project.name !== "chromium", "Requires local private trip and regional map package paths; runs only in Chromium.")
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
+    const dateChips = page.locator(".date-chip:not(.all-days)")
+    await expect(dateChips).toHaveCount(5)
+    const mappedPlacesByDay = await mappedPlaceCounts(page)
+    await page.locator(".mobile-nav button").nth(4).click()
+    await page.locator('input[name="mapPack"]').setInputFiles(resolve(localMapPackPath!))
+    await page.locator('input[name="attribution"]').fill("© OpenStreetMap contributors · Protomaps Basemap · ESA WorldCover (CC BY 4.0)")
+    await page.locator('input[name="licenseUrl"]').fill("https://github.com/protomaps/basemaps/blob/main/LICENSE_DATA.md")
+    await page.locator('input[name="licensed"]').check()
+    await page.locator(".map-pack-form button[type=submit]").click()
+    const mapSettings = page.locator(".tool-section").filter({ has: page.getByRole("heading", { name: /Offline & maps|오프라인 및 지도/ }) })
+    await expect(mapSettings.locator(".evidence-pill")).toHaveText(/Offline map stored on this device|이 기기에 저장된 오프라인 지도/, { timeout: 90_000 })
+    const localStatus = page.getByText("Offline regional map · route references", { exact: true })
+    await expect(localStatus).toBeVisible({ timeout: 30_000 })
+    const serviceWorkerState = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration()
+      return { controlled: Boolean(navigator.serviceWorker.controller), active: registration?.active?.state ?? null }
+    })
+    expect(serviceWorkerState.active).toBe("activated")
+    if (!serviceWorkerState.controlled) {
+      await page.reload()
+      await expect(dateChips).toHaveCount(5)
+    }
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    await context.setOffline(true)
+    try {
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+      await page.reload()
+      await expect(dateChips).toHaveCount(5)
+      await expect(localStatus).toBeVisible({ timeout: 30_000 })
+      for (let index = 0; index < mappedPlacesByDay.length; index += 1) {
+        await activate(page, dateChips.nth(index))
+        await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
+      }
+      await expect(page.locator(".map-tray-empty")).toHaveText("No route geometry is available for this date.")
+    } finally {
+      await context.setOffline(false)
+    }
   })
 })
 

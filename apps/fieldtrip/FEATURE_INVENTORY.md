@@ -22,7 +22,7 @@ The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3
 | TRIP-012 | Photos and rights | Keep rights checks; replace delivery | Not implemented; no unlicensed legacy photos copied |
 | TRIP-013 | Cost center and reservations | Replace | Partial; private manual entities and source quote conversion exist; private reservations remain unconfirmed |
 | TRIP-014 | Import/export and lossless preservation | Improve | Partial; source files and per-file hashes retained; validated JSON and V11 ZIP import pass locally and map available sublegs/timetable references into typed trip fields |
-| TRIP-015 | Offline trip and regional maps | Improve | User-supplied licensed PMTiles stored in 4 MB IndexedDB chunks; real SF pack cold-offline render verified on Chromium; mobile WebKit checks shell/storage with a synthetic pack |
+| TRIP-015 | Offline trip and regional maps | Improve | User-supplied licensed PMTiles stored in 4 MB IndexedDB chunks; real SF cold-offline render verified on Chromium; private regional pack loaded after offline reload with per-date markers; mobile WebKit checks shell/storage with a synthetic pack; map-pack workflow documented in [MAP_PACKS.md](./MAP_PACKS.md) |
 | TRIP-016 | External navigation and paid providers | Keep optional-provider pattern | Partial; external navigation works, provider adapters pending |
 | TRIP-017 | Mobile and one-handed use | Replace | Implemented candidate; responsive sheet and Today actions |
 | TRIP-018 | Theme, language, design system | Replace | Implemented; actual shadcn Nova CLI preset and neutral tokens |
