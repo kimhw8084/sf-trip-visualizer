@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "vitest"
 import { importV11TripZip } from "../src/domain/fieldtrip-interchange"
+import { createScenario, diffFromBaseline, setActivityStatus } from "../src/domain/scenarios"
 import { appStoreSchema } from "../src/domain/schema"
 
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
@@ -26,5 +27,26 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     expect(activities.every((activity) => !activity.transport || activity.transport.geometryQuality === "unknown")).toBe(true)
     expect(imported.bookings.every((booking) => booking.status === "planned" && booking.confirmationCode === null)).toBe(true)
     expect(imported.places.every((place) => Object.values(place.familyAccess).every((value) => value === null))).toBe(true)
+
+    const candidate = baseline.days.flatMap((day) => day.activities.map((activity, index) => ({ day, activity, index })))
+      .find(({ day, activity, index }) => index > 0 && index < day.activities.length - 1 && activity.priority === "optional" && !activity.fixed)
+    if (!candidate) throw new Error("No eligible non-fixed activity exists for the local scenario regression.")
+    const scenario = createScenario(imported, "Private scenario regression")
+    const changed = setActivityStatus(scenario, candidate.activity.id, "skipped", "Local regression")
+    const changedDay = changed.days.find((day) => day.id === candidate.day.id)!
+    const previous = changedDay.activities.slice(0, candidate.index).reverse().find((activity) => activity.status !== "skipped")
+    const next = changedDay.activities.slice(candidate.index + 1).find((activity) => activity.status !== "skipped")
+    const reconnect = changedDay.legs.find((leg) => leg.fromActivityId === previous?.id && leg.toActivityId === next?.id)
+    const baselineTarget = baseline.days.flatMap((day) => day.activities).find((activity) => activity.id === candidate.activity.id)
+    const diff = diffFromBaseline(imported, changed)
+    expect({
+      editableBranch: !changed.immutable,
+      baselinePreserved: baselineTarget?.status === "planned",
+      candidateSkipped: changedDay.activities.find((activity) => activity.id === candidate.activity.id)?.status === "skipped",
+      diffRecorded: diff.changed.some(({ baseline: original, current }) => original.id === candidate.activity.id && current.status === "skipped"),
+      reconnectRequired: reconnect?.reconnectRequired === true,
+      geometryUnknown: reconnect?.geometryQuality === "unknown" && reconnect.segments.every((segment) => segment.geometry === null),
+      travelDurationUnknown: reconnect?.segments.every((segment) => segment.durationMinutes === null) === true,
+    }).toEqual({ editableBranch: true, baselinePreserved: true, candidateSkipped: true, diffRecorded: true, reconnectRequired: true, geometryUnknown: true, travelDurationUnknown: true })
   })
 })

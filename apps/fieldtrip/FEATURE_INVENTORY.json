@@ -31,7 +31,7 @@
       "baselineBehavior": "Source cards carry schedule windows, kind, tier, dependencies and branch metadata; core planner propagates duration/order and reports fixed-anchor conflicts.",
       "decision": "improve",
       "migration": "Timeline is rebuilt in React; immutable baseline and scenario ordering retain fixed activities. New connections created by changes are unknown until sourced.",
-      "acceptance": ["tests/domain.test.ts: fixed anchors, protected rest, reorder and missing-route checks", "tests/e2e/workflows.spec.ts: scenario skip and baseline return"],
+      "acceptance": ["tests/domain.test.ts: fixed anchors, protected rest, reorder and missing-route checks", "tests/private-package.test.ts: local optional skip preserves baseline, records diff and leaves reconnection unknown", "tests/e2e/workflows.spec.ts: scenario skip and baseline return"],
       "status": "partial"
     },
     {
@@ -211,7 +211,7 @@
       "baselineBehavior": "Legacy has reorder, restore, skip, replacement and undo mechanics, with hard-anchor safeguards.",
       "decision": "improve",
       "migration": "Immutable baseline and branches support skip/restore/reorder/replace, diff and in-memory undo. New route connections are marked unknown; undo history does not yet persist across reload.",
-      "acceptance": ["tests/domain.test.ts: all scenario operations", "tests/e2e/workflows.spec.ts: skip plus return to Maximum plan"],
+      "acceptance": ["tests/domain.test.ts: all scenario operations", "tests/private-package.test.ts: actual V11 optional-skip regression", "tests/e2e/workflows.spec.ts: skip plus return to Maximum plan"],
       "status": "partial"
     },
     {
