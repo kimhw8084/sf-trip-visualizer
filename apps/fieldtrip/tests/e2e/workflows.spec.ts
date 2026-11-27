@@ -199,7 +199,7 @@ function minimalRasterPack() {
 test.beforeEach(async ({ page }, testInfo) => {
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
   await page.goto("/")
-  if (privatePackagePath && testInfo.project.name === "chromium" && testInfo.titlePath.includes("private local acceptance (package path only)")) {
+  if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)")) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button:nth-child(5)").click()
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath))
@@ -645,8 +645,8 @@ test("route references are explicit, sourced, and separate from schedule facts",
 })
 
 test.describe("private local acceptance (package path only)", () => {
-  test("keeps Hokkaido weather unknown until a permitted local-date forecast is requested", async ({ page }, testInfo) => {
-    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private Hokkaido package; runs only in Chromium.")
+  test("keeps Hokkaido weather unknown until a permitted local-date forecast is requested", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the private Hokkaido package path.")
     const target = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
         const request = indexedDB.open("fieldtrip-v1")
@@ -690,8 +690,8 @@ test.describe("private local acceptance (package path only)", () => {
     expect(await weatherRequestSummary(page)).toEqual({ count: 1, keys: ["daily", "forecast_days", "latitude", "longitude", "timezone"], locationAndForecastOnly: true })
   })
 
-  test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }, testInfo) => {
-    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private package path and runs only in Chromium.")
+  test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the private Hokkaido package path.")
     const dateChips = page.locator(".date-chip:not(.all-days)")
     await expect(dateChips).toHaveCount(5)
     const mappedPlacesByDay = await mappedPlaceCounts(page)
@@ -746,8 +746,8 @@ test.describe("private local acceptance (package path only)", () => {
     expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
   })
 
-  test("Hokkaido V11 supports a sourced place edit with unknown reconnection", async ({ page }, testInfo) => {
-    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
+  test("Hokkaido V11 supports a sourced place edit with unknown reconnection", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the local Hokkaido package path.")
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 1440, height: 900 })
 
@@ -830,8 +830,8 @@ test.describe("private local acceptance (package path only)", () => {
     expect(editState.addedPlace).toMatchObject({ evidence: [expect.objectContaining({ field: "coordinate", status: "unverified", sourceUrl: sourcedStop.sourceUrl })] })
   })
 
-  test("Today shows an imported boarding cutoff as non-live guidance", async ({ page }, testInfo) => {
-    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
+  test("Today shows an imported boarding cutoff as non-live guidance", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the local Hokkaido package path.")
     test.setTimeout(120_000)
     const cutoffPlan = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -887,8 +887,8 @@ test.describe("private local acceptance (package path only)", () => {
     expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
   })
 
-  test("Hokkaido route references require sourced endpoints and remain opt-in", async ({ page }, testInfo) => {
-    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
+  test("Hokkaido route references require sourced endpoints and remain opt-in", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the local Hokkaido package path.")
     test.setTimeout(120_000)
     let requestCount = 0
     await page.route("https://routing.example/route", async (route) => { requestCount += 1; await route.abort() })

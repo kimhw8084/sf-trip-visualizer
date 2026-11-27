@@ -8,7 +8,7 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : 2,
-  reporter: [["list"], ["html", { open: "never", outputFolder: "evidence/playwright-report" }]],
+  reporter: [["list"], ["html", { open: "never", outputFolder: process.env.FIELDTRIP_PRIVATE_PACKAGE ? "/tmp/fieldtrip-private-report" : "evidence/playwright-report" }]],
   outputDir: process.env.FIELDTRIP_PRIVATE_PACKAGE ? "/tmp/fieldtrip-private-test-results" : "evidence/test-results",
   timeout: 45_000,
   expect: { timeout: 10_000 },
