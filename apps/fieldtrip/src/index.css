@@ -254,6 +254,17 @@ a { color: inherit; }
 .inspector-section { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .inspector-section h3, .today-safety h3, .tool-section h3 { margin: 0 0 8px; font-size: 10px; font-weight: 640; }
 .inspector-section p { margin: 0; color: var(--soft-text); font-size: 9px; }
+.transport-reference { margin-top: 9px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-muted); }
+.transport-reference > summary { display: flex; align-items: center; justify-content: space-between; gap: 7px; cursor: pointer; font-size: 9px; font-weight: 610; }
+.transport-subsegments { display: grid; gap: 6px; margin: 9px 0 0; padding: 0; list-style: none; }
+.transport-subsegments li { display: flex; justify-content: space-between; gap: 9px; padding-top: 6px; border-top: 1px solid var(--line); }
+.transport-subsegments li div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.transport-subsegments li strong { font-size: 9px; font-weight: 590; }
+.transport-subsegments li span, .transport-subsegments li small { color: var(--soft-text); font-size: 8px; overflow-wrap: anywhere; }
+.transport-subsegments li small { flex: 0 0 auto; text-align: right; }
+.transport-schedule-options { max-height: 190px; overflow: auto; margin-top: 8px; }
+.transport-schedule-options p { display: flex; flex-direction: column; gap: 3px; margin: 7px 0; color: var(--soft-text); font-size: 8px; overflow-wrap: anywhere; }
+.transport-schedule-options p strong { color: var(--foreground); font-size: 8px; }
 .access-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; margin: 0; }
 .access-grid div { min-width: 0; }
 .access-grid dd { color: var(--soft-text); font-weight: 460; }

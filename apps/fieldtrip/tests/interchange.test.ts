@@ -35,6 +35,32 @@ describe("interchange trip package import", () => {
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
   })
 
+  it("imports sublegs and source timetable references without presenting them as live or mapped routes", () => {
+    const trip = importV11TripZip(packageBytes({
+      "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [
+        { id: "ride-1", mode: "jr", from_place: "station-a", to_place: "station-b", start: "09:10", end: "09:40", duration_min: 30, priority: "P0", timing_status: "planned_target", title_ko: "Sample train" },
+        { id: "stop-2", mode: "stay", from_place: "station-b", to_place: "station-b", start: "10:00", duration_min: 45, priority: "P2", timing_status: "planned_target", title_ko: "Sample stop", sublegs: [
+          { mode: "walk", from_place: "station-b", to_place: "station-b", duration_min: 5 },
+          { mode: "wait", from_place: "station-b", to_place: "station-b", duration_min: null },
+          { mode: "future-mode", from_place: "station-b", to_place: "station-b", duration_min: null },
+        ] },
+      ] } },
+      "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown", exit: "Exit unknown", departures: ["08:15", "09:15"], arrivals: ["08:45"], boarding_cutoff_min: 12, status: "prior timetable" }],
+    }))
+    const [ride, stop] = trip.scenarios[0].days[0].activities
+    expect(ride.transport).toMatchObject({
+      mode: "rail", geometryQuality: "unknown", boardAt: "Platform unknown", exitAt: "Exit unknown",
+      departureOptions: ["08:15", "09:15"], arrivalOptions: ["08:45"], boardingCutoffMinutes: 12, serviceStatus: "stale",
+    })
+    expect(stop.kind).toBe("place")
+    expect(stop.segments).toMatchObject([
+      { kind: "walk", mode: "walk", fromPlaceId: "station-b", toPlaceId: "station-b", durationMinutes: 5, durationStatus: "planned", geometry: null, geometryQuality: "unknown" },
+      { kind: "wait", mode: "unknown", durationMinutes: null, durationStatus: "unknown", geometry: null, geometryQuality: "unknown" },
+      { kind: "unknown", mode: "unknown", durationMinutes: null, durationStatus: "unknown", geometry: null, geometryQuality: "unknown" },
+    ])
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
+  })
+
   it("rejects packages with an unsupported interchange version", () => {
     expect(() => importV11TripZip(packageBytes({ "trip.json": { schema_version: "future-version" } }))).toThrow(/unsupported trip package version/i)
   })

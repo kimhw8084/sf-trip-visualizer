@@ -86,6 +86,7 @@ export interface Activity {
   openingWindow: { opens: string | null; closes: string | null; status: EvidenceStatus } | null
   dependencies: string[]
   evidenceIds?: string[]
+  segments?: Segment[]
   branchKind: "main" | "conditional" | "swap" | "bonus" | "recovery" | "choice"
   reason: string
   notes: string
@@ -100,17 +101,23 @@ export interface Activity {
     sourceUrl: string | null
     sourceName: string | null
     navigationUrl: string | null
+    departureOptions?: string[]
+    arrivalOptions?: string[]
+    boardingCutoffMinutes?: number | null
+    serviceStatus?: EvidenceStatus
   }
   legacySource?: unknown
 }
 
-export type SegmentKind = "ride" | "walk" | "wait" | "transfer" | "buffer"
+export type SegmentKind = "ride" | "walk" | "wait" | "transfer" | "buffer" | "unknown"
 export type GeometryQuality = "verified" | "reference" | "schematic" | "unknown"
 
 export interface Segment {
   id: string
   kind: SegmentKind
   mode: TransportMode
+  fromPlaceId?: string | null
+  toPlaceId?: string | null
   departure: string | null
   arrival: string | null
   durationMinutes: number | null

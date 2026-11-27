@@ -12,7 +12,7 @@ import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, Scenario, Trip } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, Scenario, SegmentKind, TransportMode, Trip } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 
@@ -943,12 +943,30 @@ function ActivityInspector({ trip, activity, place, locale, onDirections }: { tr
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
+  const modeNames: Record<TransportMode, string> = locale === "ko"
+    ? { walk: "도보", rail: "철도", metro: "지하철", bus: "버스", shuttle: "셔틀", ropeway: "로프웨이", ferry: "페리", flight: "항공", bike: "자전거", drive: "자동차", taxi: "택시", transfer: "환승", unknown: "미확인" }
+    : { walk: "Walk", rail: "Rail", metro: "Metro", bus: "Bus", shuttle: "Shuttle", ropeway: "Ropeway", ferry: "Ferry", flight: "Flight", bike: "Bike", drive: "Drive", taxi: "Taxi", transfer: "Transfer", unknown: "Unknown" }
+  const segmentKinds: Record<SegmentKind, string> = locale === "ko"
+    ? { ride: "승차", walk: "도보", wait: "대기", transfer: "환승", buffer: "여유", unknown: "미확인" }
+    : { ride: "Ride", walk: "Walk", wait: "Wait", transfer: "Transfer", buffer: "Buffer", unknown: "Unknown" }
   const origin = activity.transport ? trip.places.find((item) => item.id === activity.transport?.fromPlaceId) : undefined
   const activityEvidence = (activity.evidenceIds ?? []).map((id) => trip.evidence.find((item) => item.id === id)).filter((item): item is Evidence => item !== undefined)
   const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
   return <div className="inspector-body">
     <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
     <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {t("noWeather")}</dd></div>}</dl>
+    {activity.segments && activity.segments.length > 0 && <details className="transport-reference" open={activity.segments.length <= 2}>
+      <summary>{locale === "ko" ? `가져온 이동 단계 · ${activity.segments.length}` : `Imported travel breakdown · ${activity.segments.length}`}</summary>
+      <ol className="transport-subsegments">{activity.segments.map((segment) => {
+        const fromName = segment.fromPlaceId ? trip.places.find((item) => item.id === segment.fromPlaceId)?.name : null
+        const toName = segment.toPlaceId ? trip.places.find((item) => item.id === segment.toPlaceId)?.name : null
+        const endpoints = [fromName, toName].filter((value): value is string => Boolean(value)).join(" → ")
+        return <li key={segment.id}>
+          <div><strong>{modeNames[segment.mode]} · {segmentKinds[segment.kind]}</strong>{endpoints && <span>{endpoints}</span>}</div>
+          <small>{segment.durationMinutes === null ? (locale === "ko" ? "소요 시간 미확인" : "Duration unknown") : `${segment.durationMinutes} min`} · {segment.geometryQuality === "unknown" ? (locale === "ko" ? "경로 형태 미확인" : "Geometry unknown") : segment.geometryQuality}</small>
+        </li>
+      })}</ol>
+    </details>}
     {activity.transport ? <div className="inspector-section"><h3>{locale === "ko" ? "이동 구간" : "Travel segment"}</h3><dl className="inspector-facts">
       <div><dt>{locale === "ko" ? "출발" : "From"}</dt><dd>{origin?.name ?? t("unknown")}</dd></div>
       <div><dt>{locale === "ko" ? "도착" : "To"}</dt><dd>{place?.name ?? t("unknown")}</dd></div>
@@ -957,6 +975,14 @@ function ActivityInspector({ trip, activity, place, locale, onDirections }: { tr
       <div><dt>{locale === "ko" ? "하차 위치" : "Exit at"}</dt><dd>{activity.transport.exitAt ?? t("unknown")}</dd></div>
       <div><dt>{locale === "ko" ? "경로 선" : "Route line"}</dt><dd>{activity.transport.geometryQuality === "unknown" ? t("unknown") : activity.transport.geometryQuality}</dd></div>
     </dl>
+    {(activity.transport.departureOptions?.length || activity.transport.arrivalOptions?.length || activity.transport.boardingCutoffMinutes !== null && activity.transport.boardingCutoffMinutes !== undefined) && <details className="transport-reference">
+      <summary>{locale === "ko" ? "가져온 운행 참고 · 실시간 아님" : "Imported service reference · not live"} <span className={`evidence-pill ${activity.transport.serviceStatus ?? "unknown"}`}>{activity.transport.serviceStatus ?? t("unknown")}</span></summary>
+      <div className="transport-schedule-options">
+        {activity.transport.boardingCutoffMinutes !== null && activity.transport.boardingCutoffMinutes !== undefined && <p>{locale === "ko" ? "승차 마감" : "Boarding cutoff"}: {activity.transport.boardingCutoffMinutes} min</p>}
+        {activity.transport.departureOptions && activity.transport.departureOptions.length > 0 && <p><strong>{locale === "ko" ? "출발 참고" : "Departure references"}</strong><span>{activity.transport.departureOptions.join(" · ")}</span></p>}
+        {activity.transport.arrivalOptions && activity.transport.arrivalOptions.length > 0 && <p><strong>{locale === "ko" ? "도착 참고" : "Arrival references"}</strong><span>{activity.transport.arrivalOptions.join(" · ")}</span></p>}
+      </div>
+    </details>}
     {activity.transport.operatorPolicy && <p>{activity.transport.operatorPolicy}</p>}
     {activity.transport.sourceUrl && <a href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
     </div> : <>

@@ -134,7 +134,10 @@ test("supported trip ZIP imports privately and branches its conditional alternat
     "trip.json": { schema_version: "hokkaido-interchange-1.1", title: "Fixture trip", timezone: "Asia/Tokyo", constraints: {} },
     "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [
       { id: "ride-1", mode: "jr", from_place: "station-a", to_place: "station-b", start: "09:10", end: "09:40", duration_min: 30, priority: "P0", timing_status: "planned_target", title_ko: "Sample train" },
-      { id: "park-stop", mode: "stay", to_place: "park", start: "10:00", duration_min: 45, priority: "P2", title_ko: "Park stop" },
+      { id: "park-stop", mode: "stay", from_place: "station-b", to_place: "park", start: "10:00", duration_min: 45, priority: "P2", title_ko: "Park stop", sublegs: [
+        { mode: "walk", from_place: "station-b", to_place: "park", duration_min: 5 },
+        { mode: "wait", from_place: "station-b", to_place: "park", duration_min: null },
+      ] },
       { id: "museum-stop", mode: "stay", to_place: "museum", start: "11:00", duration_min: 60, priority: "P1", title_ko: "Museum stop" },
     ] } },
     "places.json": [
@@ -144,7 +147,7 @@ test("supported trip ZIP imports privately and branches its conditional alternat
       { id: "museum", name_ko: "Museum", name_ja: "博物館", coordinate_status: "not_sourced" },
     ],
     "routes.json": [{ id: "route-1", from: "station-a", to: "station-b", mode: "jr", geometry_status: "not_verified", geometry: [[139, 36], [140, 37]] }],
-    "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown" }],
+    "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown", exit: "Exit unknown", departures: ["08:15", "09:15"], arrivals: ["08:45"], boarding_cutoff_min: 12, status: "prior timetable" }],
     "evidence.json": [{ id: "source-1", scope: "fixture schedule", url: "https://example.com/", status: "reference" }],
     "activity_runbook.json": [{ activity_id: "ride-1", action: "fixture" }],
     "family.json": { party: { adults: 2, infant_months: 12 }, policy: [] },
@@ -158,6 +161,24 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   await expect(page.locator(".plan-heading h1")).toHaveText("Fixture trip")
   await expect(page.getByText("駅B", { exact: true })).toBeVisible()
   await expect(page.locator(".map-tray-title small")).toHaveText("0 sourced lines · map view")
+  await activate(page, page.locator('.activity-card[data-activity-id="ride-1"] .activity-main'))
+  const rideInspector = page.locator(".inspector")
+  await expect(rideInspector.locator(".transport-reference")).toContainText("stale")
+  await activate(page, rideInspector.locator(".transport-reference summary"))
+  await expect(rideInspector.locator(".transport-schedule-options")).toContainText("08:15")
+  await expect(rideInspector.locator(".transport-reference")).toContainText("실시간 아님")
+  await expect(rideInspector).toContainText("12 min")
+  await activate(page, rideInspector.locator(".inspector-head button"))
+  await activate(page, page.locator('.activity-card[data-activity-id="park-stop"] .activity-main'))
+  const stopInspector = page.locator(".inspector")
+  await expect(stopInspector.locator(".transport-subsegments")).toContainText("도보 · 도보")
+  await expect(stopInspector.locator(".transport-subsegments")).toContainText("미확인 · 대기")
+  await expect(stopInspector.locator(".transport-subsegments")).toContainText("소요 시간 미확인")
+  if (testInfo.project.name === "chromium") {
+    await expect(page.locator(".toast-message")).toHaveCount(0)
+    await page.screenshot({ path: "evidence/screenshots/transport-breakdown.png", fullPage: false })
+  }
+  await activate(page, stopInspector.locator(".inspector-head button"))
   if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
   const conditionalAlternatives = page.locator(".package-section").filter({ hasText: "조건별 대안" })
@@ -223,6 +244,7 @@ test.describe("private local acceptance (package path only)", () => {
       const routePayload = files.find((file) => file.file === "routes.json")?.payload
       const routes = Array.isArray(routePayload) ? routePayload : routePayload && typeof routePayload === "object" ? (routePayload as { routes?: unknown[] }).routes ?? [] : []
       const bookings = trip.bookings as Array<{ confirmationCode: string | null; status: string }>
+      const segments = activities.flatMap((activity) => Array.isArray(activity.segments) ? activity.segments as Array<{ geometry?: unknown; geometryQuality?: string; durationMinutes?: number | null }> : [])
       return {
         days: days.length,
         activities: activities.length,
@@ -230,12 +252,16 @@ test.describe("private local acceptance (package path only)", () => {
         sourceRoutes: routes.length,
         unverifiedGeometry: activities.filter((activity) => (activity.transport as { geometryQuality?: string } | undefined)?.geometryQuality === "unknown").length,
         confirmedRoutes: activities.filter((activity) => (activity.transport as { geometryQuality?: string } | undefined)?.geometryQuality === "verified").length,
+        importedSublegs: segments.length,
+        sublegsWithoutGeometry: segments.filter((segment) => segment.geometry === null && segment.geometryQuality === "unknown").length,
+        sublegsWithoutDuration: segments.filter((segment) => segment.durationMinutes === null).length,
+        timetableReferences: activities.filter((activity) => ((activity.transport as { departureOptions?: string[] } | undefined)?.departureOptions?.length ?? 0) > 0).length,
         bookings: bookings.length,
         bookedRecords: bookings.filter((booking) => booking.status === "confirmed" || booking.status === "reserved").length,
         confirmationCodes: bookings.filter((booking) => Boolean(booking.confirmationCode)).length,
       }
     })
-    expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+    expect(imported).toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
   })
 })
 

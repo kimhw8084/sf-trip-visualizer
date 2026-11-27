@@ -39,6 +39,27 @@ const place = z.object({
   legacySource: z.unknown().optional(),
 })
 
+const segment = z.object({
+  id: z.string().min(1).max(160),
+  kind: z.enum(["ride", "walk", "wait", "transfer", "buffer", "unknown"]),
+  mode: z.enum(["walk", "rail", "metro", "bus", "shuttle", "ropeway", "ferry", "flight", "bike", "drive", "taxi", "transfer", "unknown"]),
+  fromPlaceId: z.string().max(160).nullable().optional(),
+  toPlaceId: z.string().max(160).nullable().optional(),
+  departure: time,
+  arrival: time,
+  durationMinutes: z.number().min(0).max(2880).nullable(),
+  durationStatus: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]),
+  distanceKm: z.number().min(0).max(100000).nullable(),
+  geometry: z.array(coordinate).max(100000).nullable(),
+  geometryQuality: z.enum(["verified", "reference", "schematic", "unknown"]),
+  boardAt: z.string().max(1000).nullable(),
+  exitAt: z.string().max(1000).nullable(),
+  operatorPolicy: z.string().max(3000).nullable(),
+  sourceUrl: z.string().url().max(2048).nullable(),
+  sourceName: z.string().max(240).nullable(),
+  note: z.string().max(5000),
+})
+
 const activity = z.object({
   id: z.string().min(1).max(160),
   placeId: z.string().max(160).nullable(),
@@ -58,6 +79,7 @@ const activity = z.object({
   openingWindow: z.object({ opens: time, closes: time, status: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]) }).nullable(),
   dependencies: z.array(z.string().max(160)).max(200),
   evidenceIds: z.array(z.string().max(160)).max(200).optional(),
+  segments: z.array(segment).max(100).optional(),
   branchKind: z.enum(["main", "conditional", "swap", "bonus", "recovery", "choice"]),
   reason: z.string().max(5000),
   notes: z.string().max(10000),
@@ -72,28 +94,13 @@ const activity = z.object({
     sourceUrl: z.string().url().max(2048).nullable(),
     sourceName: z.string().max(240).nullable(),
     navigationUrl: z.string().url().max(2048).nullable(),
+    departureOptions: z.array(z.string().max(160)).max(100).optional(),
+    arrivalOptions: z.array(z.string().max(160)).max(100).optional(),
+    boardingCutoffMinutes: z.number().int().min(0).max(1440).nullable().optional(),
+    serviceStatus: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]).optional(),
   }).optional(),
   planningConstraints: z.array(z.string().max(3000)).max(300).optional(),
   legacySource: z.unknown().optional(),
-})
-
-const segment = z.object({
-  id: z.string().min(1).max(160),
-  kind: z.enum(["ride", "walk", "wait", "transfer", "buffer"]),
-  mode: z.enum(["walk", "rail", "metro", "bus", "shuttle", "ropeway", "ferry", "flight", "bike", "drive", "taxi", "transfer", "unknown"]),
-  departure: time,
-  arrival: time,
-  durationMinutes: z.number().min(0).max(2880).nullable(),
-  durationStatus: z.enum(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"]),
-  distanceKm: z.number().min(0).max(100000).nullable(),
-  geometry: z.array(coordinate).max(100000).nullable(),
-  geometryQuality: z.enum(["verified", "reference", "schematic", "unknown"]),
-  boardAt: z.string().max(1000).nullable(),
-  exitAt: z.string().max(1000).nullable(),
-  operatorPolicy: z.string().max(3000).nullable(),
-  sourceUrl: z.string().url().max(2048).nullable(),
-  sourceName: z.string().max(240).nullable(),
-  note: z.string().max(5000),
 })
 
 const leg = z.object({

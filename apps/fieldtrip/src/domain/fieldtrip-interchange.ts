@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js"
 import { strFromU8, unzipSync, type UnzipFileInfo } from "fflate"
-import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Evidence, EvidenceStatus, FamilyProfile, OpenItem, Place, PreflightTask, Scenario, TransportMode, Trip } from "./model"
+import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Evidence, EvidenceStatus, FamilyProfile, OpenItem, Place, PreflightTask, Scenario, Segment, TransportMode, Trip } from "./model"
 
 type Row = Record<string, unknown>
 const MAX_ARCHIVE_BYTES = 10_000_000
@@ -13,6 +13,7 @@ function rows(value: unknown): Row[] { return Array.isArray(value) ? value.map(r
 function str(value: unknown, fallback = ""): string { return typeof value === "string" ? value.trim() : fallback }
 function limit(value: unknown, max: number, fallback = ""): string { return str(value, fallback).slice(0, max) }
 function list(value: unknown, max = 200): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, max) : [] }
+function sourceOptions(value: unknown): string[] { return list(value, 100).map((item) => item.slice(0, 160)) }
 function num(value: unknown): number | null {
   const result = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN
   return Number.isFinite(result) ? result : null
@@ -37,6 +38,14 @@ function mode(value: unknown): TransportMode {
   if (valueText === "jr") return "rail"
   if (["walk", "rail", "metro", "bus", "shuttle", "ropeway", "ferry", "flight", "bike", "drive", "taxi", "transfer"].includes(valueText)) return valueText as TransportMode
   return "unknown"
+}
+function sublegKind(value: unknown): Segment["kind"] {
+  const valueText = str(value).toLowerCase()
+  if (valueText === "walk") return "walk"
+  if (valueText === "wait") return "wait"
+  if (valueText === "transfer") return "transfer"
+  if (valueText === "buffer") return "buffer"
+  return mode(valueText) === "unknown" ? "unknown" : "ride"
 }
 function statusText(value: unknown): string { return str(value, "unknown").replaceAll("_", " ").slice(0, 160) }
 function evidenceStatus(value: unknown): EvidenceStatus {
@@ -166,7 +175,11 @@ export function importV11TripZip(data: Uint8Array): Trip {
     const key = str(route.from) + "\0" + str(route.to)
     routeByPair.set(key, [...(routeByPair.get(key) ?? []), route])
   }
-  const transportByPair = new Map(rows(payloads.get("transport.json")).map((item) => [str(item.from_place) + "\0" + str(item.to_place), item]))
+  const transportByPair = new Map<string, Row[]>()
+  for (const item of rows(payloads.get("transport.json"))) {
+    const key = str(item.from_place) + "\0" + str(item.to_place)
+    transportByPair.set(key, [...(transportByPair.get(key) ?? []), item])
+  }
   const runbookById = new Map(rows(payloads.get("activity_runbook.json")).map((item) => [str(item.activity_id), item]))
   const rawDays = Object.entries(row(payloads.get("itinerary.json"))).flatMap(([key, raw]) => {
     const day = row(raw)
@@ -198,7 +211,34 @@ export function importV11TripZip(data: Uint8Array): Trip {
       const points = Array.isArray(route?.geometry) ? route.geometry.map(coordinate).filter((point): point is [number, number] => point !== null) : []
       const geometryStatus = str(route?.geometry_status).toLowerCase()
       const sourcedLine = points.length > 1 && routeEvidence.some((evidence) => evidence.status === "verified") && ["verified", "reference"].includes(geometryStatus)
-      const transportInfo = transportByPair.get(str(item.from_place) + "\0" + str(item.to_place))
+      const transportCandidates = transportByPair.get(str(item.from_place) + "\0" + str(item.to_place)) ?? []
+      const matchingTransport = transportCandidates.filter((candidate) => mode(candidate.mode) === activityMode)
+      const onlyModeUnknown = transportCandidates.length === 1 && mode(transportCandidates[0].mode) === "unknown"
+      const transportInfo = matchingTransport.length === 1 ? matchingTransport[0] : onlyModeUnknown ? transportCandidates[0] : undefined
+      const sublegs: Segment[] = rows(item.sublegs).slice(0, 100).map((subleg, sublegIndex) => {
+        const rawSublegDuration = num(subleg.duration_min)
+        const sublegDuration = rawSublegDuration !== null && rawSublegDuration >= 0 && rawSublegDuration <= 1440 ? rawSublegDuration : null
+        return {
+          id: `${id}:subleg:${sublegIndex + 1}`,
+          kind: sublegKind(subleg.mode),
+          mode: mode(subleg.mode),
+          fromPlaceId: limit(subleg.from_place, 160) || null,
+          toPlaceId: limit(subleg.to_place, 160) || null,
+          departure: null,
+          arrival: null,
+          durationMinutes: sublegDuration,
+          durationStatus: sublegDuration === null ? "unknown" : timingStatus(item.timing_status, linked),
+          distanceKm: null,
+          geometry: null,
+          geometryQuality: "unknown",
+          boardAt: null,
+          exitAt: null,
+          operatorPolicy: null,
+          sourceUrl: null,
+          sourceName: null,
+          note: "Imported subleg. Route geometry, segment timing and interchange details remain unverified.",
+        }
+      })
       const guide = place ? row(guideById.get(place.id)) : {}
       const notes = [str(item.notes), str(runbook.action), str(runbook.decision), str(guide.onsite), str(transportInfo?.notes), route ? "Route geometry status: " + statusText(route.geometry_status) + "." : "", route && !sourcedLine ? "No verified route geometry is available; no line is drawn on the map." : ""].filter(Boolean).join("\n\n").slice(0, 10000)
       const title = limit(item.title_ko, 500, place?.name ?? "Day " + key + " activity " + (index + 1))
@@ -207,18 +247,27 @@ export function importV11TripZip(data: Uint8Array): Trip {
         targetStart: start, targetEnd: end, targetTimeText: start || end ? (start ?? "—") + (end ? "–" + end : "") : limit(item.start, 300) || null,
         timeStatus: timingStatus(item.timing_status, linked), durationMinutes: duration, delayMinutes: 0,
         fixed: prioritySource === "LOCK", fixedReason: prioritySource === "LOCK" ? "The source itinerary marks this block LOCK. Verify current operations before travel." : null,
-        openingWindow: null, dependencies: [], evidenceIds: [...new Set(sourceIds)].slice(0, 200), branchKind: "main", reason: limit(item.notes, 1500), notes, legacySource: item,
+        openingWindow: null, dependencies: [], evidenceIds: [...new Set(sourceIds)].slice(0, 200), ...(sublegs.length ? { segments: sublegs } : {}), branchKind: "main", reason: limit(item.notes, 1500), notes, legacySource: item,
       }
       if (kind === "transport") {
         const sourceUrl = sourceUrlFor(sourceIds, evidenceById) ?? sourceUrlFor(route?.source_ids, evidenceById)
+        const operatorPolicy = [
+          transportInfo ? str(transportInfo.advance_booking) : "",
+          transportInfo ? str(transportInfo.notes) : "",
+        ].filter(Boolean).join(" · ").slice(0, 3000) || null
+        const boardingCutoff = num(transportInfo?.boarding_cutoff_min)
         activity.transport = {
           mode: activityMode !== "unknown" ? activityMode : mode(transportInfo?.mode),
           fromPlaceId: limit(item.from_place, 160), toPlaceId: limit(item.to_place, 160),
           geometryQuality: sourcedLine ? (geometryStatus === "verified" ? "verified" : "reference") : "unknown",
-          boardAt: transportInfo ? limit(transportInfo.board, 1000) || null : null, exitAt: null,
-          operatorPolicy: transportInfo ? [str(transportInfo.advance_booking), str(transportInfo.notes)].filter(Boolean).join(" · ").slice(0, 3000) || null : null,
+          boardAt: transportInfo ? limit(transportInfo.board, 1000) || null : null, exitAt: transportInfo ? limit(transportInfo.exit, 1000) || null : null,
+          operatorPolicy,
           sourceUrl, sourceName: limit(route?.id, 240) || limit(transportInfo?.id, 240) || null,
           navigationUrl: https(route?.external_directions),
+          ...(transportInfo?.departures !== undefined ? { departureOptions: sourceOptions(transportInfo.departures) } : {}),
+          ...(transportInfo?.arrivals !== undefined ? { arrivalOptions: sourceOptions(transportInfo.arrivals) } : {}),
+          boardingCutoffMinutes: boardingCutoff !== null && Number.isInteger(boardingCutoff) && boardingCutoff >= 0 && boardingCutoff <= 1440 ? boardingCutoff : null,
+          serviceStatus: transportInfo ? evidenceStatus(transportInfo.status) : "unknown",
         }
       }
       return activity
