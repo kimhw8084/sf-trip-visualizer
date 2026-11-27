@@ -210,8 +210,8 @@
       "sourcePaths": ["src/planner-core.mjs", "src/app_phase7.js", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Legacy has reorder, restore, skip, replacement and undo mechanics, with hard-anchor safeguards.",
       "decision": "improve",
-      "migration": "Immutable baseline and branches support skip/restore/reorder/replace, diff and in-memory undo. New route connections are marked unknown; undo history does not yet persist across reload.",
-      "acceptance": ["tests/domain.test.ts: all scenario operations", "tests/private-package.test.ts: actual V11 optional-skip regression", "tests/e2e/workflows.spec.ts: skip plus return to Maximum plan"],
+      "migration": "Immutable baseline and branches support skip/restore/reorder/replace, diff and in-memory undo. Imported conditional alternatives can create linked branches and optionally skip non-fixed, non-core stops; listed preserve items remain visible. New route connections are marked unknown; undo history does not yet persist across reload.",
+      "acceptance": ["tests/domain.test.ts: alternative branch, protected events, diff, baseline and unknown reconnection", "tests/private-package.test.ts: actual V11 conditional-plan branch regression", "tests/e2e/workflows.spec.ts: alternative branch workflow across browser matrix", "evidence/screenshots/conditional-alternative-flow.png: synthetic trip only"],
       "status": "partial"
     },
     {
