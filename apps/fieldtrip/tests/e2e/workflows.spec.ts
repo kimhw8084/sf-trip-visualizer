@@ -11,8 +11,7 @@ async function activate(page: Page, locator: Locator) {
   if (browser === "webkit" && (page.viewportSize()?.width ?? 1440) >= 721) {
     await locator.focus()
     await locator.press("Enter")
-  } else if (browser === "webkit") await locator.tap()
-  else await locator.click()
+  } else await locator.click()
 }
 
 async function mappedPlaceCounts(page: Page) {
@@ -63,6 +62,48 @@ function varint(value: number) {
   while (value > 127) { bytes.push((value & 127) | 128); value >>>= 7 }
   bytes.push(value)
   return bytes
+}
+
+function encodeValhallaPolyline6(points: [number, number][]) {
+  let previousLatitude = 0
+  let previousLongitude = 0
+  let shape = ""
+  const appendDelta = (delta: number) => {
+    let value = delta < 0 ? -delta * 2 - 1 : delta * 2
+    while (value >= 0x20) {
+      shape += String.fromCharCode((0x20 | (value & 0x1f)) + 63)
+      value = Math.floor(value / 32)
+    }
+    shape += String.fromCharCode(value + 63)
+  }
+  for (const [longitude, latitude] of points) {
+    const scaledLatitude = Math.round(latitude * 1_000_000)
+    const scaledLongitude = Math.round(longitude * 1_000_000)
+    appendDelta(scaledLatitude - previousLatitude)
+    appendDelta(scaledLongitude - previousLongitude)
+    previousLatitude = scaledLatitude
+    previousLongitude = scaledLongitude
+  }
+  return shape
+}
+
+function valhallaFixtureZip() {
+  const packageRows: Record<string, unknown> = {
+    "trip.json": { schema_version: "hokkaido-interchange-1.1", title: "Routing adapter fixture", timezone: "Asia/Tokyo", constraints: {} },
+    "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [
+      { id: "synthetic-rail", mode: "jr", from_place: "station-a", to_place: "station-b", start: "09:10", duration_min: null, priority: "P1", timing_status: "unknown", title_ko: "Synthetic rail leg" },
+    ] } },
+    "places.json": [
+      { id: "station-a", name_ko: "Synthetic origin", name_ja: "Synthetic origin", coordinate_status: "sourced_representative_point", coordinate: [0.001, 0.001] },
+      { id: "station-b", name_ko: "Synthetic destination", name_ja: "Synthetic destination", coordinate_status: "sourced_representative_point", coordinate: [0.009, 0.008] },
+    ],
+    "routes.json": [],
+    "transport.json": [{ id: "synthetic-operator-source", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Unknown", exit: "Unknown", status: "unverified" }],
+    "evidence.json": [],
+    "activity_runbook.json": [],
+    "family.json": { party: { adults: 2, infant_months: null }, policy: [] },
+  }
+  return zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
 }
 
 function minimalRasterPack() {
@@ -372,6 +413,108 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   await expect(page.locator('.activity-card[data-activity-id="park-stop"]')).toHaveAttribute("data-status", "planned")
 })
 
+test.describe("Valhalla route reference provider flow", () => {
+test.use({ serviceWorkers: "block" })
+
+test("route references are explicit, sourced, and separate from schedule facts", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const routeEndpoint = "http://127.0.0.1:4173/routing-fixture"
+  let requestCount = 0
+  let routeResponded = false
+  let requestedLocations: { lon: number; lat: number }[] = []
+  await page.context().route("**/routing-fixture/route**", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type" } })
+      return
+    }
+    requestCount += 1
+    const body = route.request().postDataJSON() as { locations: { lon: number; lat: number }[]; costing: string }
+    requestedLocations = body.locations
+    expect(body.costing).toBe("multimodal")
+    const [from, to] = body.locations
+    const midpoint: [number, number] = [(from.lon + to.lon) / 2, (from.lat + to.lat) / 2]
+    const shape = encodeValhallaPolyline6([[from.lon, from.lat], midpoint, [to.lon, to.lat]])
+    await route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ trip: { legs: [{ shape, summary: { time: 1_800, length: 3.4 } }] } }) })
+    routeResponded = true
+  })
+
+  await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  await page.getByLabel("Valhalla endpoint URL").fill(routeEndpoint)
+  await activate(page, page.getByRole("button", { name: "Save endpoint" }))
+  expect(requestCount).toBe(0)
+  const syntheticZip = valhallaFixtureZip()
+  await page.locator('input[aria-label="Import data"]').setInputFiles({ name: "routing-fixture.zip", mimeType: "application/zip", buffer: Buffer.from(syntheticZip) })
+  await expect(page.getByRole("heading", { name: "Routing adapter fixture" })).toBeVisible()
+  const languageButton = page.locator(".language-button")
+  if ((await languageButton.innerText()).trim() === "EN") {
+    await activate(page, languageButton)
+    await expect(page.locator("html")).toHaveAttribute("lang", "en")
+    await expect(languageButton).toContainText("KO")
+  }
+  await activate(page, page.locator(".mobile-nav button:nth-child(2)"))
+  await activate(page, page.locator(".date-chip:not(.all-days)").first())
+  const activity = page.locator('.activity-card[data-activity-id="synthetic-rail"]')
+  await expect(activity).toBeVisible()
+  await activate(page, activity.locator(".activity-main"))
+  const inspector = page.getByRole("complementary", { name: "Selected" })
+  await expect(inspector.getByRole("region", { name: "Route reference request" })).toBeVisible()
+  await expect(inspector.getByLabel("Routing model")).toHaveValue("multimodal")
+  expect(requestCount).toBe(0)
+  await activate(page, inspector.getByRole("button", { name: "Request route reference" }))
+  await expect.poll(() => requestCount).toBe(1)
+  await expect.poll(() => routeResponded).toBe(true)
+  await expect(inspector).toContainText("Valhalla route engine")
+  expect(requestCount).toBe(1)
+  expect(requestedLocations).toEqual([{ lon: 0.001, lat: 0.001 }, { lon: 0.009, lat: 0.008 }])
+
+  const savedRoute = await page.evaluate(async (expectedEndpoint) => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectDb) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectDb(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const scenarios = trip.scenarios as Array<Record<string, unknown>>
+    const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
+    const active = scenarios.find((item) => item.id === trip.activeScenarioId)!
+    const original = (baseline.days as Array<{ activities: Array<Record<string, unknown>> }>).flatMap((day) => day.activities).find((item) => item.id === "synthetic-rail")!
+    const current = (active.days as Array<{ activities: Array<Record<string, unknown>> }>).flatMap((day) => day.activities).find((item) => item.id === "synthetic-rail")!
+    const route = (current.segments as Array<Record<string, unknown>>).find((item) => item.id === "valhalla-route:synthetic-rail")!
+    const before = original.transport as Record<string, unknown>
+    const after = current.transport as Record<string, unknown>
+    return {
+      baselineQuality: before.geometryQuality,
+      activeQuality: after.geometryQuality,
+      routeQuality: route.geometryQuality,
+      durationStatus: route.durationStatus,
+      durationMinutes: route.durationMinutes,
+      timeFieldsRemainUnknown: route.departure === null && route.arrival === null && route.boardAt === null && route.exitAt === null,
+      operatorFactsPreserved: after.boardAt === "Unknown" && after.exitAt === "Unknown" && after.serviceStatus === "unverified" && after.sourceName === before.sourceName,
+      activityScheduleUnchanged: current.targetStart === original.targetStart && current.targetEnd === original.targetEnd && current.durationMinutes === original.durationMinutes,
+      geometryPoints: (route.geometry as unknown[]).length,
+      sourcePresent: route.sourceName === "Valhalla route engine" && route.sourceUrl === expectedEndpoint,
+      workingBranch: active.id !== baseline.id,
+    }
+  }, `${routeEndpoint}/route`)
+  expect(savedRoute).toEqual({ baselineQuality: "unknown", activeQuality: "reference", routeQuality: "reference", durationStatus: "estimate", durationMinutes: 30, timeFieldsRemainUnknown: true, operatorFactsPreserved: true, activityScheduleUnchanged: true, geometryPoints: 3, sourcePresent: true, workingBranch: true })
+  await page.locator(".mobile-nav button").nth(0).click()
+  await expect(page.locator(".route-tray-row.active")).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
+  if (testInfo.project.name === "chromium") {
+    await expect(page.locator(".toast-message")).toHaveCount(0)
+    await page.screenshot({ path: "evidence/screenshots/valhalla-route-reference.png", fullPage: false })
+  }
+})
+})
+
 test.describe("private local acceptance (package path only)", () => {
   test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the private package path and runs only in Chromium.")
@@ -490,6 +633,91 @@ test.describe("private local acceptance (package path only)", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
     const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
     expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
+  })
+
+  test("Hokkaido route references require sourced endpoints and remain opt-in", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || testInfo.project.name !== "chromium", "Requires the local Hokkaido package; runs only in Chromium.")
+    test.setTimeout(120_000)
+    let requestCount = 0
+    await page.route("https://routing.example/route", async (route) => { requestCount += 1; await route.abort() })
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.getByRole("button", { name: "More", exact: true }))
+    const endpointField = page.getByLabel("Valhalla endpoint URL")
+    await endpointField.fill("https://routing.example")
+    await activate(page, page.getByRole("button", { name: "Save endpoint" }))
+    expect(requestCount).toBe(0)
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
+    await expect(page.getByRole("combobox").locator("option").nth(1)).toBeAttached()
+    const languageButton = page.locator(".language-button")
+    if ((await languageButton.innerText()).trim() === "EN") {
+      await activate(page, languageButton)
+      await expect(page.locator("html")).toHaveAttribute("lang", "en")
+      await expect(languageButton).toContainText("KO")
+    }
+
+    const target = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      const places = new Map((trip.places as Array<{ id: string; coordinate: [number, number] | null }>).map((place) => [place.id, place]))
+      const days = baseline.days as Array<{ activities: Array<Record<string, unknown>> }>
+      let eligiblePairs = 0
+      let firstRoutable: { dayIndex: number; activityId: string } | null = null
+      let firstBlocked: { dayIndex: number; activityId: string } | null = null
+      for (const [dayIndex, day] of days.entries()) {
+        for (const activity of day.activities) {
+          const transport = activity.transport as { fromPlaceId?: string; toPlaceId?: string } | undefined
+          const from = transport?.fromPlaceId ? places.get(transport.fromPlaceId) : undefined
+          const to = transport?.toPlaceId ? places.get(transport.toPlaceId) : undefined
+          if (activity.status !== "planned" || !transport) continue
+          const hasSourcedEndpointCoordinates = Boolean(from?.coordinate && to?.coordinate)
+          if (hasSourcedEndpointCoordinates) {
+            eligiblePairs += 1
+            if (!firstRoutable) firstRoutable = { dayIndex, activityId: activity.id }
+          } else if (!firstBlocked) firstBlocked = { dayIndex, activityId: activity.id }
+        }
+      }
+      return { eligiblePairs, firstRoutable, firstBlocked }
+    })
+    expect(target.eligiblePairs).toBe(5)
+    expect(target.firstRoutable).not.toBeNull()
+    expect(target.firstBlocked).not.toBeNull()
+
+    await activate(page, page.locator(".mobile-nav button:nth-child(2)"))
+    const dateChips = page.locator(".date-chip:not(.all-days)")
+    await expect(dateChips).toHaveCount(5)
+    if (target.firstBlocked) {
+      await activate(page, dateChips.nth(target.firstBlocked.dayIndex))
+      const blockedCard = page.locator(`.activity-card[data-activity-id="${target.firstBlocked.activityId}"]`)
+      await expect(blockedCard).toBeVisible()
+      await activate(page, blockedCard.locator(".activity-main"))
+      const blockedInspector = page.locator(".inspector")
+      await expect(blockedInspector.getByRole("region", { name: "Route reference request" })).toBeVisible()
+      await expect(blockedInspector).toContainText("Both stops need map coordinates.")
+      await expect(blockedInspector.getByRole("button", { name: "Request route reference" })).toBeDisabled()
+      await activate(page, blockedInspector.locator(".inspector-head button"))
+    }
+    const routableTarget = target.firstRoutable
+    if (!routableTarget) return
+    await activate(page, dateChips.nth(routableTarget.dayIndex))
+    const routableCard = page.locator(`.activity-card[data-activity-id="${routableTarget.activityId}"]`)
+    await expect(routableCard).toBeVisible()
+    await activate(page, routableCard.locator(".activity-main"))
+    const inspector = page.locator(".inspector")
+    await expect(inspector.getByRole("region", { name: "Route reference request" })).toBeVisible()
+    await expect(inspector.getByRole("button", { name: "Request route reference" })).toBeEnabled()
+    expect(requestCount).toBe(0)
   })
 
   test("keeps regional map tiles and imported place markers on this device without network", async ({ page, context }, testInfo) => {

@@ -64,8 +64,9 @@ function openingHoursIssue(activity: Activity, visitDate: string, arrival: strin
   return null
 }
 
-export function nextTravelCheck(day: DayPlan, activity: Activity): "geometry_unknown" | "connection_unknown" | null {
+export function nextTravelCheck(day: DayPlan, activity: Activity): "geometry_unknown" | "geometry_reference" | "connection_unknown" | null {
   if (activity.transport?.geometryQuality === "unknown") return "geometry_unknown"
+  if (activity.transport?.geometryQuality === "reference") return "geometry_reference"
   const routeIssues = calculateDay(day).issues.filter((issue) => issue.activityId === activity.id)
   if (routeIssues.some((issue) => ["transport_endpoint_mismatch", "route_unknown", "missing_leg", "reconnect_required"].includes(issue.code))) {
     return "connection_unknown"

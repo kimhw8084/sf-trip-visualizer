@@ -276,6 +276,8 @@ describe("scenario re-planning", () => {
   it("gives Today an explicit route-check state for unsourced transport and missing connections", () => {
     const ride = activity("ride", { placeId: null, kind: "transport", transport: { mode: "rail", fromPlaceId: "station-a", toPlaceId: "station-b", geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, navigationUrl: null } })
     expect(nextTravelCheck(day([ride]), ride)).toBe("geometry_unknown")
+    const reference = activity("reference", { placeId: null, kind: "transport", transport: { ...ride.transport!, geometryQuality: "reference" } })
+    expect(nextTravelCheck(day([reference]), reference)).toBe("geometry_reference")
     const first = activity("first")
     const next = activity("next")
     expect(nextTravelCheck(day([first, next]), next)).toBe("connection_unknown")

@@ -51,6 +51,7 @@ function statusText(value: unknown): string { return str(value, "unknown").repla
 function evidenceStatus(value: unknown): EvidenceStatus {
   const status = str(value).toLowerCase()
   if (["official_current", "official", "verified"].includes(status)) return "verified"
+  if (status === "unverified") return "unverified"
   if (/older|prior|stale|expired/.test(status)) return "stale"
   if (/blocked|conflict/.test(status)) return "conflict"
   if (/planned|target/.test(status)) return "planned"

@@ -41,8 +41,8 @@
       "sourcePaths": ["data/route_geometry_cache.json", "data/route_geometry_manifest.json", "data/phase7_app_data.json", "scripts/cache_route_geometry.py", "tests/test_route_truth.py"],
       "baselineBehavior": "Cached public network-following geometry is attached to some walk/car connections; ferry and omitted legs carry explicit limits. Geometry is not live navigation.",
       "decision": "keep and improve",
-      "migration": "The exact geometry cache is retained in the SF trip export payload and validated OSM reference lines are rendered in MapLibre. Unsupported connections stay line-free.",
-      "acceptance": ["tests/domain.test.ts: source bytes and SHA-256", "tests/e2e/workflows.spec.ts: map selection and day/trip map controls"],
+      "migration": "The exact geometry cache is retained in the SF trip export payload and validated OSM reference lines are rendered in MapLibre. Unsupported connections stay line-free. An optional user-configured Valhalla endpoint can add explicitly requested provider geometry to a scenario branch only when both endpoints have sourced coordinates; schedule, operator and live-state facts remain unknown.",
+      "acceptance": ["tests/domain.test.ts: source bytes and SHA-256 plus geometry-reference Today warning", "tests/valhalla.test.ts: HTTPS/local endpoint validation, polyline6 decoding and response handling", "tests/e2e/workflows.spec.ts: synthetic reference flow across Chromium, Firefox, desktop/tablet WebKit and mobile WebKit; private V11 scan finds five coordinate-qualified endpoint pairs, keeps an unsourced pair disabled and a sourced pair opt-in, and sends no coordinates"],
       "status": "partial"
     },
     {
@@ -172,8 +172,9 @@
       "sourcePaths": ["src/planner-google.mjs", "src/planner.mjs", "manifests/basemap_provider_manifest.json", "tests/planner-google.test.mjs"],
       "baselineBehavior": "Optional Google Routes integration uses a configured key and route privacy guards; external map navigation is available. It is not required to run the legacy local map.",
       "decision": "keep optional provider pattern",
-      "migration": "Candidate external-navigation links work without a paid API key. Provider adapters and user-managed key vault are not connected yet.",
-      "acceptance": ["tests/planner-google.test.mjs: 5 route-provider tests", "candidate external-navigation/browser test pending"],
+      "implementationPaths": ["apps/fieldtrip/src/domain/valhalla.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/components/MapCanvas.tsx", "apps/fieldtrip/src/domain/schedule.ts"],
+      "migration": "Candidate external-navigation links work without a paid API key. A locally configured HTTPS or localhost Valhalla endpoint is stored on-device without credentials; both stop coordinates are sent only after explicit request. The response is marked reference geometry and any duration an estimate; it does not fill departure/arrival, boarding/exit, operator rules or live status. External CORS requirements are stated. The actual Hokkaido package remains unroutable until both endpoint coordinates have sourced values.",
+      "acceptance": ["tests/valhalla.test.ts: endpoint/response validation and polyline6 decoding", "tests/interchange.test.ts: explicit unverified operator status remains unverified", "tests/e2e/workflows.spec.ts: synthetic route request, scenario branch, unchanged schedule/operator facts and accessibility across five browser projects; local V11 test confirms Hokkaido route action remains disabled with no network request"],
       "status": "partial"
     },
     {

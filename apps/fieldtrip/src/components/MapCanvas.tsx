@@ -34,7 +34,7 @@ function installProtocol(pack: OfflineMapPack) {
 
 const routePalette = ["#51708b", "#9c624f", "#707a55", "#826d99", "#a08045", "#4b8584", "#a45d76", "#6e77a5", "#86704a", "#4d7780", "#9a6557"]
 
-function routeGeoJson(days: DayPlan[], selectedLegId: string | null) {
+function routeGeoJson(days: DayPlan[], selectedLegId: string | null, selectedActivityId: string | null) {
   const features: Feature<LineString>[] = []
   for (const [dayIndex, day] of days.entries()) {
     for (const [index, leg] of day.legs.entries()) {
@@ -45,6 +45,7 @@ function routeGeoJson(days: DayPlan[], selectedLegId: string | null) {
         id: leg.id,
         properties: {
           legId: leg.id,
+          routeId: leg.id,
           dayId: day.id,
           color: routePalette[dayIndex % routePalette.length],
           weight: leg.id === selectedLegId ? 6 : 3.5,
@@ -54,11 +55,28 @@ function routeGeoJson(days: DayPlan[], selectedLegId: string | null) {
       }
       features.push(line)
     }
+    for (const [index, activity] of day.activities.entries()) {
+      const segment = activity.segments?.find((item) => item.geometry && item.geometry.length > 1)
+      if (!segment?.geometry) continue
+      features.push({
+        type: "Feature",
+        id: `activity-route:${activity.id}`,
+        properties: {
+          activityId: activity.id,
+          routeId: activity.id,
+          dayId: day.id,
+          color: routePalette[dayIndex % routePalette.length],
+          weight: activity.id === selectedActivityId ? 6 : 3.5,
+          offset: (dayIndex - (days.length - 1) / 2) * 2.5 + (index - (day.activities.length - 1) / 2) * 1.1,
+        },
+        geometry: { type: "LineString", coordinates: segment.geometry },
+      })
+    }
   }
   return { type: "FeatureCollection", features } as FeatureCollection<LineString>
 }
 
-function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, selectedLegId: string | null) {
+function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, selectedLegId: string | null, selectedActivityId: string | null) {
   const features: Feature<GeoJSONPoint>[] = []
   for (const day of days) {
     for (const leg of day.legs) {
@@ -81,7 +99,30 @@ function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, select
       features.push({
         type: "Feature",
         id: `label:${leg.id}`,
-        properties: { legId: leg.id, label: `${leg.label}\n${timingLabel}`, color: routePalette[days.indexOf(day) % routePalette.length] },
+        properties: { routeId: leg.id, label: `${leg.label}\n${timingLabel}`, color: routePalette[days.indexOf(day) % routePalette.length] },
+        geometry: { type: "Point", coordinates: anchor },
+      })
+    }
+    const activity = day.activities.find((item) => item.id === selectedActivityId)
+    const segment = activity?.segments?.find((item) => item.geometry && item.geometry.length > 1)
+    if (activity && segment?.geometry) {
+      const coordinateIndex = Math.floor((segment.geometry.length - 1) / 2)
+      let anchor = segment.geometry[coordinateIndex]
+      if (map && segment.geometry.length > 1) {
+        const before = map.project(segment.geometry[Math.max(0, coordinateIndex - 1)])
+        const after = map.project(segment.geometry[Math.min(segment.geometry.length - 1, coordinateIndex + 1)])
+        const length = Math.hypot(after.x - before.x, after.y - before.y) || 1
+        const offsetPoint = map.project(anchor)
+        anchor = map.unproject(new MapPoint(offsetPoint.x - ((after.y - before.y) / length) * 2.5, offsetPoint.y + ((after.x - before.x) / length) * 2.5)).toArray()
+      }
+      const departure = segment.departure ?? activity.targetStart
+      const arrival = segment.arrival ?? activity.targetEnd
+      const duration = segment.durationMinutes === null ? "duration unknown" : `${Math.round(segment.durationMinutes)} min${segment.durationStatus === "estimate" ? " estimate" : ""}`
+      const planned = !segment.departure && activity.targetStart ? "Plan " : ""
+      features.push({
+        type: "Feature",
+        id: `label:activity:${activity.id}`,
+        properties: { routeId: activity.id, label: `${activity.title}\ndepart ${planned}${departure ?? "—"} · arrive ${arrival ?? "—"} · ${duration}`, color: routePalette[days.indexOf(day) % routePalette.length] },
         geometry: { type: "Point", coordinates: anchor },
       })
     }
@@ -125,18 +166,25 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
   const selectedLegIdRef = useRef(selectedLegId)
+  const selectedActivityIdRef = useRef(selectedActivityId)
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
   const shownDaysRef = useRef(shownDays)
   const activePlaces = useMemo(() => {
-    const ids = new Set(shownDays.flatMap((shownDay) => shownDay.activities.flatMap((activity) => activity.status !== "skipped" && activity.placeId ? [activity.placeId] : [])))
+    const ids = new Set(shownDays.flatMap((shownDay) => shownDay.activities.flatMap((activity) => activity.status !== "skipped" ? [activity.placeId, activity.transport?.fromPlaceId, activity.transport?.toPlaceId].filter((placeId): placeId is string => Boolean(placeId)) : [])))
     return places.filter((place) => ids.has(place.id) && place.coordinate)
   }, [places, shownDays])
-  const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId), [shownDays, selectedLegId])
-  const renderableLegCount = day.legs.filter((leg) => leg.segments.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
+  const selectedRouteId = selectedLegId ?? selectedActivityId
+  const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
+  const transportActivities = day.activities.filter((activity) => activity.status !== "skipped" && activity.transport)
+    .sort((left, right) => Number(right.id === selectedActivityId) - Number(left.id === selectedActivityId))
+  const routeCount = day.legs.length + transportActivities.length
+  const renderableRouteCount = day.legs.filter((leg) => leg.segments.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
+    + transportActivities.filter((activity) => activity.segments?.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
 
   useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
+  useEffect(() => { selectedActivityIdRef.current = selectedActivityId }, [selectedActivityId])
 
   useEffect(() => {
     if (!container.current || mapRef.current) return
@@ -159,7 +207,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
           { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
         ]
       : [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": dark ? -0.3 : -0.05, "raster-brightness-max": dark ? 0.55 : 1 } }]
-    const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId) }
+    const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId) }
     const map = new MapLibreMap({
       container: container.current,
       center: initialCenter(day, places, offlineMapPack),
@@ -177,8 +225,8 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
           { id: "background", type: "background", paint: { "background-color": dark ? "#17191b" : "#e9e8e3" } },
           ...baseLayers,
           { id: "route-labels", type: "symbol", source: "route-labels", layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-line-height": 1.2, "text-max-width": 19, "text-padding": 8, "text-variable-anchor": ["top", "bottom", "left", "right"], "text-radial-offset": 1.35, "text-allow-overlap": false, "text-ignore-placement": false, "symbol-avoid-edges": true }, paint: { "text-color": ["get", "color"], "text-halo-color": dark ? "#f5f4ef" : "#ffffff", "text-halo-width": 2.4 } },
-          { id: "route-casing", type: "line", source: "routes", paint: { "line-color": dark ? "#f0f1ef" : "#ffffff", "line-width": ["case", ["==", ["get", "legId"], selectedLegId ?? ""], 9, 7], "line-offset": ["get", "offset"], "line-opacity": 0.86, "line-blur": 0.5 } },
-          { id: "route-lines", type: "line", source: "routes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "weight"], "line-offset": ["get", "offset"], "line-opacity": ["case", ["==", ["get", "legId"], selectedLegId ?? ""], 1, 0.8] } },
+          { id: "route-casing", type: "line", source: "routes", paint: { "line-color": dark ? "#f0f1ef" : "#ffffff", "line-width": ["case", ["==", ["get", "routeId"], selectedRouteId ?? ""], 9, 7], "line-offset": ["get", "offset"], "line-opacity": 0.86, "line-blur": 0.5 } },
+          { id: "route-lines", type: "line", source: "routes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "weight"], "line-offset": ["get", "offset"], "line-opacity": ["case", ["==", ["get", "routeId"], selectedRouteId ?? ""], 1, 0.8] } },
           { id: "route-arrows", type: "symbol", source: "routes", layout: { "symbol-placement": "line", "symbol-spacing": 160, "icon-image": "fieldtrip-arrow", "icon-size": 0.72, "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } },
         ],
       },
@@ -188,7 +236,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     map.addControl(new AttributionControl({ compact: true }), "bottom-right")
     const updateOffsetLabels = () => {
       const labels = map.getSource("route-labels") as GeoJSONSource | undefined
-      labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current))
+      labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current, selectedActivityIdRef.current))
     }
     map.on("load", () => {
       map.addImage("fieldtrip-arrow", makeArrowImage(), { pixelRatio: 2 })
@@ -201,8 +249,9 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       else setStatus((current) => current === "ready" ? current : "error")
     })
     map.on("click", "route-lines", (event) => {
-      const id = event.features?.[0]?.properties?.legId
-      if (typeof id === "string") onSelectLeg(id)
+      const properties = event.features?.[0]?.properties
+      if (typeof properties?.legId === "string") onSelectLeg(properties.legId)
+      else if (typeof properties?.activityId === "string") onSelectActivity(properties.activityId)
     })
 
     return () => {
@@ -226,8 +275,8 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const map = mapRef.current
     if (!map || !map.isStyleLoaded()) return
     const source = map.getSource("route-labels") as GeoJSONSource | undefined
-    source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId))
-  }, [selectedLegId, shownDays])
+    source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId, selectedActivityId))
+  }, [selectedLegId, selectedActivityId, shownDays])
 
   useEffect(() => {
     const map = mapRef.current
@@ -309,21 +358,36 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
         {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : "OpenStreetMap · route references"}
       </div>
       <div className="map-route-tray" aria-label="Route references for this day">
-        <div className="map-tray-title"><span>{day.label}</span><small>{renderableLegCount} sourced line{renderableLegCount === 1 ? "" : "s"} · map view</small></div>
-        {day.legs.length ? day.legs.slice(0, 3).map((leg) => {
+        <div className="map-tray-title"><span>{day.label}</span><small>{renderableRouteCount} sourced line{renderableRouteCount === 1 ? "" : "s"} · map view</small></div>
+        {routeCount ? <>
+          {day.legs.slice(0, 3).map((leg) => {
           const segment = leg.segments[0]
           const timing = connectionTiming(day, leg)
           const time = timing.departure && timing.arrival ? `${timing.timingSource === "planned" ? "Plan " : ""}depart ${timing.departure} · arrive ${timing.arrival}` : "Depart — · arrive —"
           const duration = timing.durationMinutes == null ? "duration unknown" : `${Math.round(timing.durationMinutes)} min${leg.segments.some((item) => item.durationStatus === "estimate") ? " reference" : ""}`
-          const geometry = segment?.geometryQuality === "reference" ? "OSM reference" : segment?.geometryQuality === "schematic" ? "Schematic relation" : "Geometry unknown"
+          const geometry = segment?.geometryQuality === "reference" ? "Route reference" : segment?.geometryQuality === "schematic" ? "Schematic relation" : "Geometry unknown"
           return <button type="button" className={`route-tray-row${leg.id === selectedLegId ? " active" : ""}`} key={leg.id} onClick={() => onSelectLeg(leg.id)}>
             <span className="route-tray-mark" aria-hidden="true">↗</span>
             <span className="route-tray-copy"><strong>{leg.label}</strong><small>{time} · {duration} · {geometry}</small></span>
           </button>
-        }) : <div className="map-tray-empty">No route geometry is available for this date.</div>}
-        {day.legs.length > 3 && <span className="map-tray-more">+{day.legs.length - 3} more connections in the day plan</span>}
+          })}
+          {day.legs.length < 3 && transportActivities.slice(0, 3 - day.legs.length).map((activity) => {
+            const segment = activity.segments?.find((item) => item.geometry && item.geometry.length > 1)
+            const departure = segment?.departure ?? activity.targetStart
+            const arrival = segment?.arrival ?? activity.targetEnd
+            const time = departure && arrival ? `${!segment?.departure && activity.targetStart ? "Plan " : ""}depart ${departure} · arrive ${arrival}` : "Depart — · arrive —"
+            const duration = segment?.durationMinutes === null || segment?.durationMinutes === undefined ? "duration unknown" : `${Math.round(segment.durationMinutes)} min${segment.durationStatus === "estimate" ? " estimate" : ""}`
+            const quality = segment?.geometryQuality ?? activity.transport?.geometryQuality
+            const geometry = quality === "reference" ? "Route reference" : quality === "verified" ? "Verified geometry" : quality === "schematic" ? "Schematic relation" : "Geometry unknown"
+            return <button type="button" className={`route-tray-row${activity.id === selectedActivityId ? " active" : ""}`} key={activity.id} onClick={() => onSelectActivity(activity.id)}>
+              <span className="route-tray-mark" aria-hidden="true">↗</span>
+              <span className="route-tray-copy"><strong>{activity.title}</strong><small>{time} · {duration} · {geometry}</small></span>
+            </button>
+          })}
+        </> : <div className="map-tray-empty">No route references are attached to this date.</div>}
+        {routeCount > 3 && <span className="map-tray-more">+{routeCount - 3} more connections in the day plan</span>}
       </div>
-      {renderableLegCount < day.legs.length && <div className="map-unknown-note">Some connections are intentionally left without a line.</div>}
+      {renderableRouteCount < routeCount && <div className="map-unknown-note">Some connections are intentionally left without a line.</div>}
     </section>
   )
 }

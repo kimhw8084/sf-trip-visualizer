@@ -61,6 +61,16 @@ describe("interchange trip package import", () => {
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
   })
 
+  it("retains an explicit unverified operator status", () => {
+    const trip = importV11TripZip(packageBytes({
+      "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", status: "unverified" }],
+    }))
+    expect(trip.scenarios[0].days[0].activities[0].transport).toMatchObject({
+      sourceName: "route-1",
+      serviceStatus: "unverified",
+    })
+  })
+
   it("imports only explicitly sourced object coordinates and excludes candidate or legacy centroids", () => {
     const trip = importV11TripZip(packageBytes({
       "places.json": [

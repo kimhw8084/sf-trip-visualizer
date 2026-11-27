@@ -13,9 +13,10 @@ import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, Scenario, SegmentKind, TransportMode, Trip } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
+import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
@@ -23,6 +24,10 @@ type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" |
 type OpeningHoursInput = { opens: string; closes: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 type FamilyAccessField = keyof Place["familyAccess"]
 type FamilyAccessInput = { value: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
+type RouteLookupState = { targetId: string; status: "loading" | "error"; message: string } | null
+type RouteReferenceTarget = { kind: "leg"; leg: RouteLeg } | { kind: "activity"; activity: Activity }
+
+const routeProviderStorageKey = "fieldtrip.valhalla-endpoint"
 
 const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
 
@@ -146,9 +151,16 @@ export default function App() {
   const [isInstallingMapPack, setIsInstallingMapPack] = useState(false)
   const [search, setSearch] = useState("")
   const [toast, setToast] = useState("")
+  const [routeProviderEndpoint, setRouteProviderEndpoint] = useState(() => {
+    try { return window.localStorage.getItem(routeProviderStorageKey) ?? "" }
+    catch { return "" }
+  })
+  const [routeLookup, setRouteLookup] = useState<RouteLookupState>(null)
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"))
   const undoStack = useRef<AppStore[]>([])
   const undoPersistence = useRef(Promise.resolve())
+  const storeRef = useRef<AppStore | null>(null)
+  const routeSelectionRef = useRef({ tripId: "", dayId: "", targetId: "" })
   const dragStart = useRef<number | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -200,6 +212,11 @@ export default function App() {
       return totals
     }, {})).map(([currency, amount]) => ({ currency, amount })) : []
   const unknownCostCount = activeTrip?.costs.filter((line) => line.amountMinor === null || (line.status !== "paid" && line.status !== "booked")).length ?? 0
+
+  useEffect(() => {
+    storeRef.current = store
+    routeSelectionRef.current = { tripId: activeTrip?.id ?? "", dayId: selectedDay?.id ?? "", targetId: selectedLeg?.id ?? (selectedActivity?.transport ? selectedActivity.id : "") }
+  }, [store, activeTrip?.id, selectedDay?.id, selectedLeg?.id, selectedActivity?.id, selectedActivity?.transport])
 
   useEffect(() => {
     if (activeTrip?.locale) document.documentElement.lang = activeTrip.locale
@@ -334,6 +351,119 @@ export default function App() {
     })
     if (saved) announce("Family access fact and evidence saved on this device.")
     return saved
+  }
+
+  const saveRouteProviderEndpoint = (value: string) => {
+    const input = value.trim()
+    if (!input) {
+      try { window.localStorage.removeItem(routeProviderStorageKey) }
+      catch { return "This browser could not update its local settings." }
+      setRouteProviderEndpoint("")
+      return null
+    }
+    let endpoint: string
+    try { endpoint = valhallaRouteUrl(input) }
+    catch (error) { return error instanceof Error ? error.message : "Enter a valid route endpoint." }
+    try { window.localStorage.setItem(routeProviderStorageKey, endpoint) }
+    catch { return "This browser could not save the endpoint locally." }
+    setRouteProviderEndpoint(endpoint)
+    announce("Valhalla endpoint saved on this device. No route has been requested.")
+    return null
+  }
+
+  const requestSelectedRouteReference = async (target: RouteReferenceTarget, model: ValhallaTravelModel) => {
+    if (!activeTrip || !selectedDay || !store) return
+    const targetId = target.kind === "leg" ? target.leg.id : target.activity.id
+    if (!routeProviderEndpoint) {
+      setRouteLookup({ targetId, status: "error", message: "Configure a Valhalla endpoint in More before requesting a route." })
+      return
+    }
+    const fromActivity = target.kind === "leg" ? selectedDay.activities.find((activity) => activity.id === target.leg.fromActivityId) : null
+    const toActivity = target.kind === "leg" ? selectedDay.activities.find((activity) => activity.id === target.leg.toActivityId) : null
+    const fromPlaceId = target.kind === "leg" ? fromActivity?.placeId ?? null : target.activity.transport?.fromPlaceId ?? null
+    const toPlaceId = target.kind === "leg" ? toActivity?.placeId ?? null : target.activity.transport?.toPlaceId ?? null
+    const fromPlace = activeTrip.places.find((place) => place.id === fromPlaceId)
+    const toPlace = activeTrip.places.find((place) => place.id === toPlaceId)
+    if (!fromPlace?.coordinate || !toPlace?.coordinate) {
+      setRouteLookup({ targetId, status: "error", message: "Both stops need sourced coordinates before a route can be requested." })
+      return
+    }
+
+    const tripId = activeTrip.id
+    const dayId = selectedDay.id
+    const storeAtRequest = store
+    const selectedAtRequest = { tripId, dayId, targetId }
+    setRouteLookup({ targetId, status: "loading", message: "Requesting route reference…" })
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 20_000)
+    try {
+      const result = await requestValhallaRouteReference(routeProviderEndpoint, fromPlace.coordinate, toPlace.coordinate, model, (input, init) => fetch(input, { ...init, signal: controller.signal }))
+      const currentSelection = routeSelectionRef.current
+      if (storeRef.current !== storeAtRequest || currentSelection.tripId !== selectedAtRequest.tripId || currentSelection.dayId !== selectedAtRequest.dayId || currentSelection.targetId !== selectedAtRequest.targetId) {
+        setRouteLookup(null)
+        announce("Route result discarded because the selected trip or route changed.")
+        return
+      }
+
+      const segmentMode: TransportMode = model === "pedestrian" ? "walk" : model === "auto" ? "drive" : model === "bicycle" ? "bike" : "unknown"
+      const segmentKind: Segment["kind"] = model === "pedestrian" ? "walk" : model === "multimodal" ? "unknown" : "ride"
+      const referenceId = `valhalla-route:${targetId}`
+      const reference: Segment = {
+        id: referenceId,
+        kind: segmentKind,
+        mode: segmentMode,
+        fromPlaceId: fromPlace.id,
+        toPlaceId: toPlace.id,
+        departure: null,
+        arrival: null,
+        durationMinutes: result.durationMinutes,
+        durationStatus: result.durationMinutes === null ? "unknown" : "estimate",
+        distanceKm: result.distanceKm,
+        geometry: result.geometry,
+        geometryQuality: "reference",
+        boardAt: null,
+        exitAt: null,
+        operatorPolicy: null,
+        sourceUrl: result.endpointUrl,
+        sourceName: "Valhalla route engine",
+        note: "Route shape and any duration are provider estimates. This does not confirm a departure, transit service, fare, operator rule, or live condition.",
+      }
+      changeScenario((working) => {
+        const day = working.days.find((item) => item.id === dayId)
+        if (!day) return working
+        if (target.kind === "leg") {
+          const leg = day.legs.find((item) => item.id === target.leg.id)
+          if (!leg) return working
+          leg.segments = [...leg.segments.filter((item) => item.id !== referenceId), reference]
+          leg.geometryQuality = "reference"
+          leg.reconnectRequired = false
+          leg.mode = segmentMode
+        } else {
+          const activity = day.activities.find((item) => item.id === target.activity.id)
+          if (!activity?.transport) return working
+          activity.segments = [...(activity.segments ?? []).filter((item) => item.id !== referenceId), reference]
+          activity.transport.geometryQuality = "reference"
+        }
+        working.edits.push({
+          id: id(),
+          action: "evidence",
+          activityId: target.kind === "leg" ? target.leg.toActivityId : target.activity.id,
+          before: null,
+          after: { provider: "Valhalla", geometryQuality: "reference", sourceUrl: result.endpointUrl },
+          at: new Date().toISOString(),
+          reason: "Added an explicitly requested route geometry reference.",
+        })
+        return working
+      }, "Route geometry saved as a provider reference. Departure and operator details remain unconfirmed.")
+      setRouteLookup(null)
+    } catch (error) {
+      const message = error instanceof DOMException && error.name === "AbortError"
+        ? "The route request timed out. No route data was changed."
+        : error instanceof Error ? error.message : "The route reference could not be loaded."
+      setRouteLookup({ targetId, status: "error", message })
+    } finally {
+      window.clearTimeout(timeout)
+    }
   }
 
   const undo = async () => {
@@ -852,10 +982,10 @@ export default function App() {
                 const routeTiming = leg ? connectionTiming(selectedDay, leg) : null
                 const selected = activity.id === selectedActivityId
                 return <div className="timeline-group" key={activity.id}>
-                  {previous && previous.kind !== "transport" && activity.kind !== "transport" && <button className={`route-row${leg?.id === selectedLegId ? " is-selected" : ""}${leg?.reconnectRequired ? " is-unknown" : ""}`} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id) }}>
+                  {previous && previous.kind !== "transport" && activity.kind !== "transport" && <button className={`route-row${leg?.id === selectedLegId ? " is-selected" : ""}${leg?.reconnectRequired ? " is-unknown" : ""}`} data-leg-id={leg?.id} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id) }}>
                     <span className="route-glyph" aria-hidden="true">{segment?.kind === "walk" ? "⌁" : "↗"}</span>
                     <span><strong>{leg?.segments.map((item) => `${item.mode} · ${item.kind}`).join(" + ") || "unknown · transfer"}</strong><small>{routeTiming?.departure && routeTiming.arrival ? `${routeTiming.timingSource === "planned" ? "Plan " : ""}${routeTiming.departure} → ${routeTiming.arrival}` : `${segment?.departure ?? "—"} → ${segment?.arrival ?? "—"}`} · {routeTiming?.durationMinutes === null || !routeTiming ? t("unknown") : `${Math.round(routeTiming.durationMinutes)} min ${leg?.segments.some((item) => item.durationStatus === "estimate") ? "ref" : ""}`}</small></span>
-                    <span className="route-evidence">{leg?.reconnectRequired ? t("routeUnknown") : segment?.geometryQuality === "reference" ? "OSM ref" : t("unsourced")}</span>
+                    <span className="route-evidence">{leg?.reconnectRequired ? t("routeUnknown") : segment?.geometryQuality === "reference" ? "Route ref" : t("unsourced")}</span>
                   </button>}
                   <article className={`activity-card${selected ? " is-selected" : ""}${activity.status === "skipped" ? " is-skipped" : ""}`} data-activity-id={activity.id} data-priority={activity.priority} data-status={activity.status}>
                     <button className="activity-main" type="button" onClick={() => openSelectedActivity(activity)} aria-expanded={selected}>
@@ -882,7 +1012,7 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
@@ -900,7 +1030,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -984,6 +1114,8 @@ function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }
   const boardingPlan = activity ? boardingCutoffPlan(activity) : null
   const travelCheckMessage = travelCheck === "geometry_unknown"
     ? locale === "ko" ? "운영사에 역·승강장·하차 지점을 확인하세요. 경로 형태는 미확인입니다." : "Route geometry is unverified. Confirm the station, platform and exit with the operator."
+    : travelCheck === "geometry_reference"
+      ? locale === "ko" ? "계산된 경로 선은 참고용입니다. 실제 역·승강장·하차 지점과 현재 운행을 운영사에 확인하세요." : "This routed line is a reference. Confirm the actual station, platform, exit and current service with the operator."
     : travelCheck === "connection_unknown"
       ? locale === "ko" ? "연결 경로가 미확인입니다. 출발 전에 다음 장소까지 이동 방법을 확인하세요." : "The connection is unknown. Confirm how to reach the next stop before leaving."
       : null
@@ -1029,8 +1161,16 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
   </div>
 }
 
-function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onImport, onPrint, onTheme, theme, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; onExploreAlternative: (plan: ConditionalPlan) => void }) {
+function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
+  const [routeEndpointInput, setRouteEndpointInput] = useState(routeProviderEndpoint)
+  const [routeEndpointError, setRouteEndpointError] = useState("")
+  const saveRouteEndpoint = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const error = onSaveRouteProviderEndpoint(routeEndpointInput)
+    setRouteEndpointError(error ?? "")
+    if (!error) setRouteEndpointInput(routeEndpointInput.trim())
+  }
   return <div className="special-panel more-panel"><div className="eyebrow">{t("more").toUpperCase()}</div><h2>{locale === "ko" ? "여행 설정 및 데이터" : "Trip tools & data"}</h2><p>{t("future")}</p>
     <section className="tool-section"><h3>{t("library")}</h3><div className="tool-row"><span>{store.trips.filter((item) => !item.archived).length} trips</span><Button size="sm" onClick={onNew}><Plus size={14} /> {t("newTrip")}</Button></div><div className="tool-actions"><Button variant="outline" onClick={onDuplicate}>{t("duplicate")}</Button><Button variant="outline" onClick={onArchive}><Trash2 size={14} /> {t("archive")}</Button></div></section>
     <section className="tool-section"><h3>{t("theme")}</h3><div className="theme-options">{(["system", "light", "dark"] as const).map((value) => <button key={value} type="button" className={theme === value ? "selected" : ""} onClick={() => onTheme(value)}>{value === "system" ? <Settings2 size={14} /> : value === "light" ? <Sun size={14} /> : <Moon size={14} />}{value}</button>)}</div></section>
@@ -1068,11 +1208,20 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
     {trip.conditionalPlans && trip.conditionalPlans.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "조건별 대안" : "Conditional alternatives"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.conditionalPlans.length}개 대안 보기` : `Review ${trip.conditionalPlans.length} alternatives`}</summary>{trip.conditionalPlans.map((item) => <article className="package-entry" key={item.id}><strong>{item.day ? `${locale === "ko" ? "일차" : "Day"} ${item.day} · ` : ""}{item.trigger}</strong><p>{item.action}</p>{item.preserve.length > 0 && <small>{locale === "ko" ? "유지" : "Preserve"}: {item.preserve.join(" · ")}</small>}<span className="evidence-pill">{locale === "ko" ? "검토 전 조건부 대안" : "Conditional · review before use"}</span><Button type="button" size="sm" variant="outline" className="alternative-action" onClick={() => onExploreAlternative(item)}><Flag size={13} /> {locale === "ko" ? "시나리오로 탐색" : "Explore as scenario"}</Button></article>)}</details></section>}
     {trip.preflightTasks && trip.preflightTasks.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "출발 전 확인" : "Preflight checks"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.preflightTasks.length}개 확인 항목` : `${trip.preflightTasks.length} checks`}</summary><ul>{trip.preflightTasks.map((item, index) => <li key={index}><strong>{item.when} · {item.task}</strong><small>{item.status} · {item.detail}</small></li>)}</ul></details></section>}
     {trip.openItems && trip.openItems.length > 0 && <section className="tool-section package-section"><h3>{locale === "ko" ? "미해결 항목" : "Open items"}</h3><details className="package-details"><summary>{locale === "ko" ? `${trip.openItems.length}개 미해결` : `${trip.openItems.length} unresolved`}</summary><ul>{trip.openItems.map((item) => <li key={item.id}><strong>{item.id} · {item.status}</strong><small>{item.detail}</small></li>)}</ul></details></section>}
+    <section className="tool-section"><h3>{locale === "ko" ? "경로 참조 제공자" : "Route reference provider"}</h3>
+      <p>{locale === "ko" ? "선택 사항입니다. 직접 운영하는 Valhalla 서버를 설정하면 도로·보행·GTFS 대중교통 경로 참조를 요청할 수 있습니다." : "Optional. Configure a Valhalla server you trust to request road, walking, or GTFS-backed public transport route references."}</p>
+      <form className="route-provider-form" onSubmit={saveRouteEndpoint}>
+        <label>{locale === "ko" ? "Valhalla endpoint URL" : "Valhalla endpoint URL"}<input aria-label="Valhalla endpoint URL" type="url" inputMode="url" autoComplete="off" placeholder="https://your-server.example" value={routeEndpointInput} onChange={(event) => { setRouteEndpointInput(event.target.value); setRouteEndpointError("") }} /></label>
+        <p className="form-note">{locale === "ko" ? "HTTPS 또는 이 기기의 로컬 서버만 허용합니다. URL은 이 기기에만 저장됩니다. URL에 API 키나 비밀 정보를 넣지 마세요. 저장만으로는 요청이 전송되지 않습니다. 경로 요청을 누를 때 출발·도착 좌표가 이 서버로 전송됩니다. 서버가 브라우저 CORS 요청을 허용해야 합니다. GTFS 데이터 제공 여부와 최신성은 서버 설정에 따르며 시간표·운행 여부가 확인되는 것은 아닙니다." : "Use HTTPS or this device’s localhost. The endpoint stays in this browser. Do not put API keys or secrets in the URL. Saving it sends no request. Coordinates are sent to this server only when you explicitly request a route. The server must allow browser CORS. Transit coverage and freshness depend on its GTFS data; a route result does not confirm an operator timetable or service."}</p>
+        {routeEndpointError && <p className="form-error" role="alert">{routeEndpointError}</p>}
+        <div className="tool-actions"><Button type="submit" size="sm">{locale === "ko" ? "endpoint 저장" : "Save endpoint"}</Button><Button type="button" size="sm" variant="outline" onClick={() => { const error = onSaveRouteProviderEndpoint(""); setRouteEndpointError(error ?? ""); if (!error) setRouteEndpointInput("") }}>{locale === "ko" ? "지우기" : "Clear"}</Button></div>
+      </form>
+    </section>
     <section className="tool-section"><h3>{locale === "ko" ? "지도 글꼴 라이선스" : "Map label license"}</h3><p>Noto Sans glyph data · SIL Open Font License 1.1</p><a href={`${import.meta.env.BASE_URL}glyphs/OFL.txt`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "라이선스 보기 ↗" : "View license ↗"}</a></section>
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpeningHours, onSaveFamilyAccess, onDirections }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onDirections: () => void }) {
+function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpeningHours, onSaveFamilyAccess, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -1083,6 +1232,7 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
     ? { ride: "승차", walk: "도보", wait: "대기", transfer: "환승", buffer: "여유", unknown: "미확인" }
     : { ride: "Ride", walk: "Walk", wait: "Wait", transfer: "Transfer", buffer: "Buffer", unknown: "Unknown" }
   const origin = activity.transport ? trip.places.find((item) => item.id === activity.transport?.fromPlaceId) : undefined
+  const transportDestination = activity.transport ? trip.places.find((item) => item.id === activity.transport?.toPlaceId) : undefined
   const activityEvidence = (activity.evidenceIds ?? []).map((id) => trip.evidence.find((item) => item.id === id)).filter((item): item is Evidence => item !== undefined)
   const openingEvidence = activityEvidence.find((item) => item.field === "opening_hours")
   const openingStatus = activity.openingWindow?.validUntil && visitDate > activity.openingWindow.validUntil ? "stale" : openingEvidence?.status ?? activity.openingWindow?.status ?? "unknown"
@@ -1163,7 +1313,7 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
     <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
     <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {t("noWeather")}</dd></div>}</dl>
     {activity.segments && activity.segments.length > 0 && <details className="transport-reference" open={activity.segments.length <= 2}>
-      <summary>{locale === "ko" ? `가져온 이동 단계 · ${activity.segments.length}` : `Imported travel breakdown · ${activity.segments.length}`}</summary>
+      <summary>{locale === "ko" ? `이동 단계 · ${activity.segments.length}` : `Travel breakdown · ${activity.segments.length}`}</summary>
       <ol className="transport-subsegments">{activity.segments.map((segment) => {
         const fromName = segment.fromPlaceId ? trip.places.find((item) => item.id === segment.fromPlaceId)?.name : null
         const toName = segment.toPlaceId ? trip.places.find((item) => item.id === segment.toPlaceId)?.name : null
@@ -1171,6 +1321,8 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
         return <li key={segment.id}>
           <div><strong>{modeNames[segment.mode]} · {segmentKinds[segment.kind]}</strong>{endpoints && <span>{endpoints}</span>}</div>
           <small>{segment.durationMinutes === null ? (locale === "ko" ? "소요 시간 미확인" : "Duration unknown") : `${segment.durationMinutes} min`} · {segment.geometryQuality === "unknown" ? (locale === "ko" ? "경로 형태 미확인" : "Geometry unknown") : segment.geometryQuality}</small>
+          {segment.sourceUrl && <a href={segment.sourceUrl} target="_blank" rel="noopener noreferrer">{segment.sourceName ?? (locale === "ko" ? "경로 출처" : "Route source")} ↗</a>}
+          {segment.note && <p>{segment.note}</p>}
         </li>
       })}</ol>
     </details>}
@@ -1192,6 +1344,7 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
     </details>}
     {activity.transport.operatorPolicy && <p>{activity.transport.operatorPolicy}</p>}
     {activity.transport.sourceUrl && <a href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
+    <RouteReferenceControls key={`${activity.id}:${activity.transport.mode}`} target={{ kind: "activity", activity }} locale={locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup} fromCoordinate={origin?.coordinate ?? null} toCoordinate={transportDestination?.coordinate ?? null} onRequestRouteReference={onRequestRouteReference} onOpenRouteSettings={onOpenRouteSettings} />
     </div> : <>
       <section className="inspector-section opening-hours-section">
         <div className="opening-hours-heading"><h3>{locale === "ko" ? "운영 시간" : "Opening hours"}</h3><span className={`evidence-pill ${openingStatus}`}>{openingStatus}</span></div>
@@ -1261,15 +1414,44 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
   </div>
 }
 
-function LegInspector({ trip, leg, locale }: { trip: Trip; leg: Trip["scenarios"][number]["days"][number]["legs"][number]; locale: Locale }) {
+function RouteReferenceControls({ target, locale, routeProviderEndpoint, routeLookup, fromCoordinate, toCoordinate, onRequestRouteReference, onOpenRouteSettings }: { target: RouteReferenceTarget; locale: Locale; routeProviderEndpoint: string; routeLookup: RouteLookupState; fromCoordinate: Place["coordinate"]; toCoordinate: Place["coordinate"]; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
+  const mode = target.kind === "leg" ? target.leg.mode : target.activity.transport?.mode ?? "unknown"
+  const defaultModel: ValhallaTravelModel = mode === "walk" ? "pedestrian" : mode === "drive" || mode === "taxi" ? "auto" : mode === "bike" ? "bicycle" : "multimodal"
+  const [model, setModel] = useState<ValhallaTravelModel>(defaultModel)
+  const routeLookupBusy = routeLookup?.status === "loading"
+  let endpointHost = ""
+  try { endpointHost = new URL(routeProviderEndpoint).host } catch { /* Invalid values are rejected before they are saved. */ }
+  return <section className="route-provider-controls" aria-label={locale === "ko" ? "경로 참조 요청" : "Route reference request"}>
+    <h3>{locale === "ko" ? "경로 형태 참조" : "Route geometry reference"}</h3>
+    <label>{locale === "ko" ? "경로 계산 방식" : "Routing model"}<select aria-label="Routing model" value={model} onChange={(event) => setModel(event.target.value as ValhallaTravelModel)}>
+      <option value="pedestrian">{locale === "ko" ? "보행 네트워크" : "Walking network"}</option>
+      <option value="auto">{locale === "ko" ? "도로망" : "Road network"}</option>
+      <option value="bicycle">{locale === "ko" ? "자전거 네트워크" : "Bicycle network"}</option>
+      <option value="multimodal">{locale === "ko" ? "대중교통 + 보행" : "Transit + walking"}</option>
+    </select></label>
+    <p>{routeProviderEndpoint
+      ? (locale === "ko" ? `${endpointHost}에 출발·도착 좌표를 전송합니다. 요청 시에만 전송되며 결과는 일정·운행 확인이 아닌 경로 참조입니다.` : `Sends both stop coordinates to ${endpointHost} only when you request it. The result is a geometry reference, not a confirmed schedule or service.`)
+      : (locale === "ko" ? "요청 전에 More에서 신뢰하는 Valhalla endpoint를 설정하세요." : "Configure a Valhalla endpoint you trust in More before requesting a route.")}</p>
+    <small>{locale === "ko" ? "외부 endpoint는 이 앱 출처의 CORS 요청을 허용해야 합니다." : "External endpoints must allow this app origin through CORS."}</small>
+    {!routeProviderEndpoint && <Button type="button" size="sm" variant="outline" onClick={onOpenRouteSettings}>{locale === "ko" ? "More에서 설정" : "Configure in More"}</Button>}
+    <Button type="button" size="sm" disabled={!routeProviderEndpoint || !fromCoordinate || !toCoordinate || routeLookupBusy} onClick={() => onRequestRouteReference(target, model)}>{routeLookupBusy ? (locale === "ko" ? "요청 중…" : "Requesting…") : (locale === "ko" ? "경로 참조 요청" : "Request route reference")}</Button>
+    {(!fromCoordinate || !toCoordinate) && <small>{locale === "ko" ? "출발지와 도착지 모두 지도 좌표가 필요합니다." : "Both stops need map coordinates."}</small>}
+    {routeLookup && <p className={routeLookup.status === "error" ? "form-error" : "route-request-status"} role={routeLookup.status === "error" ? "alert" : "status"}>{routeLookup.message}</p>}
+  </section>
+}
+
+function LegInspector({ trip, leg, locale, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; leg: RouteLeg; locale: Locale; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const from = trip.scenarios.flatMap((scenario) => scenario.days).flatMap((day) => day.activities).find((activity) => activity.id === leg.fromActivityId)
   const to = trip.scenarios.flatMap((scenario) => scenario.days).flatMap((day) => day.activities).find((activity) => activity.id === leg.toActivityId)
+  const fromPlace = trip.places.find((place) => place.id === (from?.placeId ?? from?.transport?.fromPlaceId))
+  const toPlace = trip.places.find((place) => place.id === (to?.placeId ?? to?.transport?.toPlaceId))
   return <div className="inspector-body"><p className="inspector-reason">{from?.title ?? t("unknown")} → {to?.title ?? t("unknown")}</p>
     {leg.segments.map((segment) => <section className="segment-detail" key={segment.id}><div className="segment-title"><span>{segment.mode} · {segment.kind}</span><span className={`evidence-pill ${segment.geometryQuality}`}>{segment.geometryQuality}</span></div>
       <dl className="inspector-facts"><div><dt>{t("depart")}</dt><dd>{segment.departure ?? "—"}</dd></div><div><dt>{t("arrive")}</dt><dd>{segment.arrival ?? "—"}</dd></div><div><dt>{t("duration")}</dt><dd>{segment.durationMinutes === null ? t("unknown") : `~${Math.round(segment.durationMinutes)} min · ${segment.durationStatus}`}</dd></div><div><dt>{t("boarding")}</dt><dd>{segment.boardAt ?? t("unknown")}</dd></div><div><dt>{t("exit")}</dt><dd>{segment.exitAt ?? t("unknown")}</dd></div></dl>
       <p>{segment.note || t("noEvidence")}</p>{segment.sourceUrl && <a href={segment.sourceUrl} target="_blank" rel="noopener noreferrer">{segment.sourceName ?? "Route source"} ↗</a>}
     </section>)}
+    <RouteReferenceControls key={`${leg.id}:${leg.mode}`} target={{ kind: "leg", leg }} locale={locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup} fromCoordinate={fromPlace?.coordinate ?? null} toCoordinate={toPlace?.coordinate ?? null} onRequestRouteReference={onRequestRouteReference} onOpenRouteSettings={onOpenRouteSettings} />
     {leg.reconnectRequired && <div className="route-warning"><CircleHelp size={15} /> {t("unknownRoute")}</div>}
     <p className="inspector-private">{trip.timezone} · {t("plannedOnly")}</p>
   </div>
