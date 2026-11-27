@@ -457,11 +457,12 @@ test.describe("private local acceptance (package path only)", () => {
           status: string
           transport?: { boardingCutoffMinutes?: number | null }
         }>
+        lastDeparture?: { source?: string } | null
       }>
       for (const [dayIndex, day] of days.entries()) {
         const targetIndex = day.activities.findIndex((activity) => activity.status === "planned" && (activity.transport?.boardingCutoffMinutes ?? 0) > 0)
         if (targetIndex < 0) continue
-        return { dayIndex, precedingPlannedIds: day.activities.slice(0, targetIndex).filter((activity) => activity.status === "planned").map((activity) => activity.id) }
+        return { dayIndex, precedingPlannedIds: day.activities.slice(0, targetIndex).filter((activity) => activity.status === "planned").map((activity) => activity.id), lastDepartureVerified: day.lastDeparture?.source === "verified" }
       }
       return null
     })
@@ -476,6 +477,11 @@ test.describe("private local acceptance (package path only)", () => {
       await expect.poll(() => localActivityStatus(page, activityId)).toBe("done")
     }
     const cutoff = page.locator(".today-cutoff")
+    if (!cutoffPlan.lastDepartureVerified) {
+      const returnCheck = page.locator(".today-safety").first().locator(".today-route-check")
+      await expect(returnCheck).toContainText(/Confirm return cutoff|귀가 출발 확인/)
+      await expect(returnCheck).toContainText(/operator|운영사/)
+    }
     await expect(cutoff).toBeVisible()
     await expect(cutoff).toContainText(/not live|실시간 아님/)
     await expect(cutoff.locator(".evidence-pill")).toBeVisible()

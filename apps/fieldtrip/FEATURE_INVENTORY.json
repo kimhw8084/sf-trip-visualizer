@@ -202,9 +202,9 @@
       "sourcePaths": ["src/planner-core.mjs", "src/planner.mjs", "tests/planner-core.test.mjs"],
       "baselineBehavior": "Legacy core handles actual/progress status, delay and remaining-route calculations; time handling has broad unit coverage.",
       "decision": "improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
-      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It warns before departure when transport geometry or the next connection is unknown. When the selected next transport has an imported cutoff, Today shows a planned board-by reference, source status and not-live warning; live transit and emergency-safe recommendations remain unconnected.",
-      "acceptance": ["tests/planner-core.test.mjs: actual progress and delay tests", "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules", "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today route warning across browser projects and local V11 cutoff in Chromium", "evidence/screenshots/today-unknown-route.png: synthetic fixture only"],
+      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/domain/issue-copy.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It warns before departure when transport geometry or the next connection is unknown. When the selected next transport has an imported cutoff, Today shows a planned board-by reference, source status and not-live warning. An absent or unverified latest safe return departure now adds a localized operator-confirmation message to the Today view; live transit and emergency-safe recommendations remain unconnected.",
+      "acceptance": ["tests/planner-core.test.mjs: actual progress and delay tests", "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules", "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today route warning across browser projects; private V11 cutoff and return-departure check in Chromium", "evidence/screenshots/today-unknown-route.png: synthetic fixture only"],
       "status": "partial"
     },
     {

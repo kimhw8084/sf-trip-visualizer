@@ -980,6 +980,7 @@ function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }
   const t = (key: LabelKey) => label(locale, key)
   const name = activity ? activityName(activity, locale) : locale === "ko" ? "남은 활동이 없습니다." : "No planned activity remains."
   const travelCheck = activity ? nextTravelCheck(day, activity) : null
+  const departureIssue = calculateDay(day).issues.find((issue) => issue.code.startsWith("last_departure_")) ?? null
   const boardingPlan = activity ? boardingCutoffPlan(activity) : null
   const travelCheckMessage = travelCheck === "geometry_unknown"
     ? locale === "ko" ? "운영사에 역·승강장·하차 지점을 확인하세요. 경로 형태는 미확인입니다." : "Route geometry is unverified. Confirm the station, platform and exit with the operator."
@@ -990,7 +991,7 @@ function TodayPanel({ day, activity, locale, onSelect, onDone, onDelay, onSkip }
     <div className="eyebrow">{t("today").toUpperCase()} · {shortDate(day.date, locale)}</div><h2>{locale === "ko" ? "지금부터 다음 일정까지" : "From here to what’s next"}</h2>
     <p className="muted-copy">{t("plannedOnly")}</p>
     <section className="next-action-card"><div className="eyebrow">{locale === "ko" ? "다음 활동" : "NEXT UP"}</div><h3>{name}</h3>{activity && <><p>{itineraryTime(activity, locale)}</p><p>{durationSummary(activity, locale)}</p>{travelCheck && <div className="today-route-check" role="status"><CircleHelp size={15} /><span><strong>{locale === "ko" ? "출발 전 경로 확인" : "Check before departure"}</strong>{travelCheckMessage}</span></div>}<div className="today-actions"><Button onClick={() => onDone(activity)}><Check size={15} /> {t("done")}</Button><Button variant="outline" onClick={() => onDelay(activity)}>+15 min</Button><Button variant="outline" onClick={() => onSkip(activity)}>{t("skip")}</Button></div><button className="text-button" onClick={() => onSelect(activity)}>{locale === "ko" ? "상세 정보" : "Open details"} ↗</button></>}</section>
-    <section className="today-safety"><h3>{t("latestSafe")}</h3><p>{day.lastDeparture?.at ? `${day.lastDeparture.at} · ${day.lastDeparture.label}` : t("notSet")}</p><span className="evidence-pill">{day.lastDeparture?.source === "verified" ? t("verified") : t("unknown")}</span></section>
+    <section className="today-safety"><h3>{t("latestSafe")}</h3><p>{day.lastDeparture?.at ? `${day.lastDeparture.at} · ${day.lastDeparture.label}` : t("notSet")}</p><span className="evidence-pill">{day.lastDeparture?.source === "verified" ? t("verified") : t("unknown")}</span>{departureIssue && <div className="today-route-check" role="status"><CircleHelp size={15} /><span><strong>{locale === "ko" ? "귀가 출발 확인" : "Confirm return cutoff"}</strong>{scheduleIssueMessage(departureIssue, day, locale)} {locale === "ko" ? "운영사에서 현재 귀가편을 확인한 뒤 이 시각에 의존하세요." : "Confirm the current return service with the operator before relying on this time."}</span></div>}</section>
     {boardingPlan && activity?.transport && <section className="today-safety today-cutoff"><h3>{locale === "ko" ? "승차 마감 참고" : "Boarding cutoff reference"}</h3><p>{boardingPlan.boardBy
       ? locale === "ko"
         ? `${activity.transport.boardAt ?? "승차 위치 미확인"}에 ${boardingPlan.boardBy}${boardingPlan.dayOffset === -1 ? " 전날" : ""}까지 도착하세요. ${boardingPlan.departureTarget} 예정 시간 기준입니다.`
