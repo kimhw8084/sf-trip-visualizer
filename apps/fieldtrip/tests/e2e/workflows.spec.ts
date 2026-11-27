@@ -356,11 +356,12 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(2))
   else await activate(page, page.locator(".desktop-today"))
   await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "today")
-  await expect(page.locator(".today-route-check")).toBeVisible()
-  await expect(page.locator(".today-route-check")).toContainText("미확인")
+  const routeCheck = page.locator(".today-route-check").filter({ hasText: /출발 전 경로 확인|Check before departure/ })
+  await expect(routeCheck).toBeVisible()
+  await expect(routeCheck).toContainText("미확인")
   if (testInfo.project.name === "chromium") {
     await expect(page.locator(".toast-message")).toHaveCount(0)
-    await page.screenshot({ path: "evidence/screenshots/today-unknown-route.png", fullPage: false })
+    await page.screenshot({ path: "evidence/screenshots/today-return-check.png", fullPage: false })
   }
   await activate(page, page.locator(".brand"))
   if (testInfo.project.name === "chromium") {
