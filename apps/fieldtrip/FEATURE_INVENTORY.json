@@ -20,8 +20,8 @@
       "sourcePaths": ["src/app_phase7.js", "data/phase7_app_data.json", "src/atlas_state.js"],
       "baselineBehavior": "Canonical trip presents 11 dated day plans, 93 timeline cards and a single SF trip identity; historical app state is browser-local.",
       "decision": "replace",
-      "migration": "Canonical records are mapped into a private IndexedDB trip with a lossless source payload and immutable Maximum plan for explicit migration/regression only. A fresh install creates a neutral empty local trip with no legacy itinerary data; the local V11 ZIP adapter replaces that untouched draft on first import. Hokkaido V11 is the primary private family-plan acceptance case; a separate synthetic Portland family fixture drives general cross-browser flows; SF is retained only for migration and matching map-pack regression.",
-      "acceptance": ["tests/domain.test.ts: legacy source hashes and dynamic migration counts; first-run date is local, empty, schema-valid and contains no legacy payload", "tests/e2e/workflows.spec.ts with portland-family-fixture.ts: fresh install has no legacy itinerary, Portland synthetic UI flows, private Hokkaido V11 daily acceptance, map/timeline/inspector linkage", "tests/e2e/legacy-regression-fixture.ts: explicit SF migration and local SF PMTiles regression"],
+      "migration": "Canonical records are mapped into a private IndexedDB trip with a lossless source payload and immutable Maximum plan for explicit migration/regression only. A fresh install creates a neutral empty local trip with no legacy itinerary data. The supplied Hokkaido V4 Markdown is the primary current planning input and imports as a reviewed, date-confirmed plan; the V11 ZIP is a companion structured-data and map acceptance case. A separate synthetic Portland family fixture drives generic cross-browser workflows; SF is retained only for migration and matching map-pack regression.",
+      "acceptance": ["tests/domain.test.ts: legacy source hashes and dynamic migration counts; first-run date is local, empty, schema-valid and contains no legacy payload", "tests/e2e/workflows.spec.ts: supplied private Hokkaido V4 Markdown imports in all five browser projects; companion V11 daily acceptance, synthetic Portland generic UI flows, and map/timeline/inspector linkage", "tests/e2e/legacy-regression-fixture.ts: explicit SF migration and local SF PMTiles regression"],
       "status": "partial"
     },
     {
@@ -92,8 +92,8 @@
       "sourcePaths": ["data/phase7_app_data.json", "src/planner-map.mjs", "tests/test_place_list_membership.py"],
       "baselineBehavior": "Markers have stable place keys, coordinates, map links and occurrences; old map exposes location-focused views.",
       "decision": "keep and improve",
-      "migration": "Stable marker keys are retained. V11 object coordinates map only for explicitly sourced representative/facility points; candidate-only, legacy centroid, and unresolved coordinates stay unmapped. New activities can carry an unsourced address note as unknown information; map pins require paired user-entered coordinates and an HTTPS source, and remain explicitly unverified until independently reviewed. Selecting a place drives the map and inspector. Dedicated venue zoom/inset and coordinate correction UI are pending.",
-      "acceptance": ["tests/interchange.test.ts: sourced object coordinates and excluded candidates", "tests/private-package.test.ts: V11 imported map IDs equal sourced point IDs", "tests/e2e/workflows.spec.ts: private Hokkaido V11 daily marker reconciliation, source-backed scenario pin, immutable baseline and unknown reconnection", "tests/e2e/workflows.spec.ts: synthetic five-browser coordinate/source validation and IndexedDB persistence"],
+      "migration": "Stable marker keys are retained. V11 object coordinates map only for explicitly sourced representative/facility points; candidate-only, legacy centroid, and unresolved coordinates stay unmapped. V4 Markdown place names do not become pins without sourced coordinates. When an itinerary has entries but no sourced geometry, the map displays a bilingual explanation instead of implying its points are geolocated. New activities can carry an unsourced address note as unknown information; map pins require paired user-entered coordinates and an HTTPS source, and remain explicitly unverified until independently reviewed. Selecting a place drives the map and inspector. Dedicated venue zoom/inset and coordinate correction UI are pending.",
+      "acceptance": ["tests/interchange.test.ts: sourced object coordinates and excluded candidates", "tests/private-package.test.ts: V11 imported map IDs equal sourced point IDs", "tests/e2e/workflows.spec.ts: private Hokkaido V4 Markdown displays the unknown-geometry explanation in all five browser projects; V11 daily marker reconciliation, source-backed scenario pin, immutable baseline and unknown reconnection", "tests/e2e/workflows.spec.ts: synthetic five-browser coordinate/source validation and IndexedDB persistence"],
       "status": "partial"
     },
     {
@@ -274,12 +274,12 @@
   "qualification": {
     "upstreamFast": "PASS at b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
     "legacyPlannerJavaScript": "19 passed",
-    "candidateTestedCommit": "830e7759390cdcac15bda6a7839b3ed38a31ff1d",
-    "candidateTestedTree": "5345bc4deab5165507488d076dc3358f1c3f82f9",
-    "privateScenarioTestedCommit": "830e7759390cdcac15bda6a7839b3ed38a31ff1d",
-    "privateScenarioTestedTree": "5345bc4deab5165507488d076dc3358f1c3f82f9",
-    "candidateUnit": "49 passed; local private V4 Markdown and V11 package fixture paths were enabled. npm run typecheck, npm run lint and npm run build pass at 830e7759390cdcac15bda6a7839b3ed38a31ff1d.",
-    "candidateBrowser": "107 passed and 23 intentional project/path skips in the five-project suite with private V4 Markdown, private V11 ZIP, and verified Hokkaido maxzoom-14 map pack paths enabled; five V4 imports across the browser matrix, 25 V11 acceptance flows, and one Chromium offline regional-pack flow pass at 830e7759390cdcac15bda6a7839b3ed38a31ff1d.",
+    "candidateTestedCommit": "9e46b027e5ab1dad22fc48fcea0752ea93b838e3",
+    "candidateTestedTree": "a2893849a8f35357def7d1f4801cf0fd175908c4",
+    "privateScenarioTestedCommit": "9e46b027e5ab1dad22fc48fcea0752ea93b838e3",
+    "privateScenarioTestedTree": "a2893849a8f35357def7d1f4801cf0fd175908c4",
+    "candidateUnit": "49 passed; local private V4 Markdown and V11 package fixture paths were enabled. npm run typecheck, npm run lint and npm run build pass at 9e46b027e5ab1dad22fc48fcea0752ea93b838e3.",
+    "candidateBrowser": "107 passed and 23 intentional project/path skips in the five-project suite with private V4 Markdown, private V11 ZIP, and verified Hokkaido maxzoom-14 map pack paths enabled; five V4 imports across the browser matrix, 25 V11 acceptance flows, and one Chromium offline regional-pack flow pass at 9e46b027e5ab1dad22fc48fcea0752ea93b838e3.",
     "legacyFullQualification": "FAIL/UNVERIFIED because qualification requires a clean checkout; current codex branch contains the new candidate. Do not interpret as a clean legacy-main regression result.",
     "candidateQ1toQ8": "Not all gates are met; details are enumerated in the migration report."
   }
