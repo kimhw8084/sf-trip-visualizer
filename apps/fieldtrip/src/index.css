@@ -422,6 +422,7 @@ a { color: inherit; }
 .special-panel { min-height: 0; flex: 1; overflow: auto; padding: 20px 18px 30px; }
 .special-panel h2 { margin: 5px 0 5px; font-size: 20px; font-weight: 630; letter-spacing: -0.045em; line-height: 1.2; }
 .special-panel > p { color: var(--soft-text); font-size: var(--ft-type-control); }
+.reference-attach-button { min-height: 40px; height: auto; margin: 2px 0 4px; }
 .muted-copy { margin: 7px 0 17px; }
 .next-action-card { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-muted); }
 .next-action-card h3 { margin: 5px 0; font-size: 15px; letter-spacing: -0.025em; }
@@ -662,6 +663,7 @@ a { color: inherit; }
   .inspector .icon-button { min-width: 40px; height: 40px; }
   .inspector form button, .modal-actions button, .tool-section form button { min-height: 44px; height: auto; }
   .tool-row button, .tool-actions button, .theme-options button { min-height: 40px; height: auto; }
+  .reference-attach-button { min-height: 44px; }
   .toast-message { max-width: calc(100% - 28px); margin: 6px auto 8px; padding: 7px 10px; font-size: var(--ft-type-caption); }
   .modal-backdrop { align-items: end; padding: 0; }
   .dialog { width: 100%; max-height: calc(94dvh - env(safe-area-inset-top)); border-radius: 12px 12px 0 0; padding-bottom: env(safe-area-inset-bottom); }

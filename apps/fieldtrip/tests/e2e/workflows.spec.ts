@@ -307,6 +307,71 @@ test("Markdown drafts import locally with route unknowns and editable fixed even
   expect(basemapRequestCount(page)).toBe(0)
 })
 
+test("a V11 reference package attaches to the current trip without changing its itinerary", async ({ page }, testInfo) => {
+  const readTripState = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    return {
+      id: trip.id,
+      scenarios: JSON.stringify(trip.scenarios),
+      places: JSON.stringify(trip.places),
+      bookings: JSON.stringify(trip.bookings),
+      sourceBundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0,
+      tripCount: (store.trips as unknown[]).length,
+    }
+  })
+
+  const before = await readTripState()
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await activate(page, page.getByRole("button", { name: "Attach reference ZIP" }))
+  await page.locator('input[aria-label="Attach reference package"]').setInputFiles({
+    name: "routing-fixture.zip", mimeType: "application/zip", buffer: Buffer.from(valhallaFixtureZip()),
+  })
+  await expect(page.locator(".toast-message")).toContainText("Attached 8 source files")
+  const attached = await readTripState()
+  expect(attached.sourceBundleCount).toBe(1)
+  await page.reload()
+  await expect(page.locator(".trip-select-wrap select option:checked")).toHaveText("Portland family weekend · test fixture")
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await expect(page.locator(".source-library-heading")).toContainText("8 files")
+  await page.locator(".source-search input").fill("Synthetic rail leg")
+  const sourceFile = page.locator(".source-file-toggle").filter({ hasText: "routing-fixture.zip / itinerary.json" })
+  await expect(sourceFile).toBeVisible()
+  await activate(page, sourceFile)
+  await expect(page.locator(".source-file-content pre")).toContainText("Synthetic rail leg")
+  const sourceAccessibility = await new AxeBuilder({ page }).include(".source-library").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(sourceAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/attached-reference-library-desktop.png", fullPage: false })
+  if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/attached-reference-library-mobile.png", fullPage: false })
+  const after = await readTripState()
+  expect(after).toMatchObject({
+    id: before.id,
+    scenarios: before.scenarios,
+    places: before.places,
+    bookings: before.bookings,
+    sourceBundleCount: 1,
+    tripCount: before.tripCount,
+  })
+  expect(basemapRequestCount(page)).toBe(0)
+  if (testInfo.project.name === "chromium") {
+    await page.getByRole("button", { name: "Undo last change" }).click()
+    await expect(page.locator(".toast-message")).toContainText("Last change undone")
+    expect(await readTripState()).toMatchObject({ sourceBundleCount: 0, scenarios: before.scenarios, places: before.places, bookings: before.bookings })
+  }
+})
+
 test("the supplied Hokkaido V4 itinerary stays private and unverified on import", async ({ page }) => {
   test.skip(!privateHokkaidoV4Path || !privateHokkaidoStartDate, "Requires the private Hokkaido V4 path and selected start date.")
   const source = readFileSync(privateHokkaidoV4Path!, "utf8")
@@ -1248,6 +1313,60 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 })
 
 test.describe("private local acceptance (package path only)", () => {
+  test("attaches the private V11 sources to the V4 planning draft without merging trip records", async ({ page }) => {
+    test.skip(!privatePackagePath || !privateHokkaidoV4Path || !privateHokkaidoStartDate, "Requires the local private Hokkaido source paths and selected date.")
+    await page.locator(".language-button").click()
+    const source = readFileSync(privateHokkaidoV4Path!, "utf8")
+    const preview = inspectMarkdownItinerary(source)
+    await page.locator('input[aria-label="Import data"]').setInputFiles(privateHokkaidoV4Path!)
+    await expect(page.getByRole("heading", { name: "Review itinerary draft" })).toBeVisible()
+    await page.getByLabel("Trip start date").fill(privateHokkaidoStartDate!)
+    await page.getByLabel("Time zone").fill(preview.suggestedTimezone ?? "Asia/Tokyo")
+    await page.getByRole("button", { name: "Import draft" }).click()
+    await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
+
+    const readActive = () => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      return {
+        id: trip.id,
+        scenarios: JSON.stringify(trip.scenarios),
+        places: JSON.stringify(trip.places),
+        bookings: JSON.stringify(trip.bookings),
+        sourceBundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0,
+        tripCount: (store.trips as unknown[]).length,
+      }
+    })
+    const before = await readActive()
+    await page.locator(".mobile-nav button").nth(4).click()
+    await page.getByRole("button", { name: "Attach reference ZIP" }).click()
+    await page.locator('input[aria-label="Attach reference package"]').setInputFiles(resolve(privatePackagePath!))
+    await expect(page.locator(".toast-message")).toContainText("Attached")
+    await page.locator(".source-search input").fill("routes.json")
+    const routeSource = page.locator(".source-file-toggle").filter({ hasText: /\/ routes\.json/ })
+    await expect(routeSource).toBeVisible()
+    const after = await readActive()
+    expect(after).toMatchObject({
+      id: before.id,
+      scenarios: before.scenarios,
+      places: before.places,
+      bookings: before.bookings,
+      sourceBundleCount: 1,
+      tripCount: before.tripCount,
+    })
+    expect(basemapRequestCount(page)).toBe(0)
+  })
+
   test("keeps Hokkaido weather unknown until a permitted local-date forecast is requested", async ({ page }) => {
     test.skip(!privatePackagePath, "Requires the private Hokkaido package path.")
     const target = await page.evaluate(async () => {

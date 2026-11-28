@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate"
 import { describe, expect, it } from "vitest"
-import { importV11TripZip } from "../src/domain/fieldtrip-interchange"
+import { attachV11ReferencePackage, importV11TripZip } from "../src/domain/fieldtrip-interchange"
 import { appStoreSchema } from "../src/domain/schema"
 
 function packageBytes(overrides: Record<string, unknown> = {}) {
@@ -116,6 +116,30 @@ describe("interchange trip package import", () => {
     expect(trip.bookings[0].privateNotes).toContain("Target sales open: 2026-12-01.")
     expect(trip.bookings[0].privateNotes).toContain("Quote references: hotel-q1.")
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
+  })
+
+  it("attaches a validated package as source-only material and deduplicates repeat attaches", () => {
+    const trip = importV11TripZip(packageBytes())
+    const baseScenario = trip.scenarios[0]
+    const booking = trip.bookings[0]
+    const candidateGeojson = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [139, 36] }, properties: {} }] }
+    const referencePackage = packageBytes({ "places.geojson": candidateGeojson })
+
+    const first = attachV11ReferencePackage(trip, referencePackage, "research.zip", "2026-11-28T12:00:00.000Z")
+    expect(first).toMatchObject({ addedFiles: 1, skippedFiles: 9, alreadyAttached: false })
+    expect(first.trip.id).toBe(trip.id)
+    expect(first.trip.scenarios).toBe(trip.scenarios)
+    expect(first.trip.places).toBe(trip.places)
+    expect(first.trip.bookings).toBe(trip.bookings)
+    expect(first.trip.scenarios[0]).toBe(baseScenario)
+    expect(first.trip.bookings[0]).toBe(booking)
+    expect(first.trip.sourceBundles?.[0]).toMatchObject({ label: "research.zip", importedAt: "2026-11-28T12:00:00.000Z" })
+    expect(first.trip.sourceBundles?.[0].files[0].payload).toEqual(candidateGeojson)
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [first.trip] }).success).toBe(true)
+
+    const repeated = attachV11ReferencePackage(first.trip, referencePackage, "research.zip")
+    expect(repeated).toMatchObject({ addedFiles: 0, alreadyAttached: true })
+    expect(repeated.trip.sourceBundles).toHaveLength(1)
   })
 
   it("rejects packages with an unsupported interchange version", () => {

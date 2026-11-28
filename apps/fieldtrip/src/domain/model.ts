@@ -271,6 +271,7 @@ export interface Trip {
   preflightTasks?: PreflightTask[]
   openItems?: OpenItem[]
   legacySource?: { files: { file: string; sha256: string; payload: unknown }[] }
+  sourceBundles?: { id: string; label: string; sha256: string; importedAt: string; files: { file: string; sha256: string; payload: unknown }[] }[]
 }
 
 export interface AppStore {

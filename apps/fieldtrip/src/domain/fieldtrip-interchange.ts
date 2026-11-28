@@ -334,3 +334,41 @@ export function importV11TripZip(data: Uint8Array): Trip {
     legacySource: { files: sourceFiles },
   }
 }
+
+/** Adds a validated V11 package as searchable source files without merging its trip data. */
+export function attachV11ReferencePackage(trip: Trip, data: Uint8Array, fileName: string, importedAt = new Date().toISOString()) {
+  const packageHash = hash(data)
+  const bundles = trip.sourceBundles ?? []
+  if (bundles.some((bundle) => bundle.sha256 === packageHash)) return { trip, addedFiles: 0, skippedFiles: 0, alreadyAttached: true }
+  if (bundles.length >= 5) throw new Error("This trip already has five attached reference packages. Remove one in a backup before adding another.")
+
+  const packageTrip = importV11TripZip(data)
+  const sourceFiles = packageTrip.legacySource?.files ?? []
+  const existingFiles = [
+    ...(trip.legacySource?.files ?? []),
+    ...bundles.flatMap((bundle) => bundle.files),
+  ]
+  const existingHashes = new Set(existingFiles.map((file) => file.sha256))
+  const newFiles = sourceFiles.filter((file) => !existingHashes.has(file.sha256))
+  if (!newFiles.length) return { trip, addedFiles: 0, skippedFiles: sourceFiles.length, alreadyAttached: true }
+  if (existingFiles.length + newFiles.length > 100) throw new Error("This trip's searchable source library is full. Export a backup before attaching another package.")
+
+  const safeName = fileName.replace(/[\\/]+/g, "-").trim().slice(0, 240) || "Trip reference package.zip"
+  const usedLabels = new Set(bundles.map((bundle) => bundle.label))
+  let label = safeName
+  let suffix = 2
+  while (usedLabels.has(label)) { label = `${safeName.slice(0, 230)} (${suffix})`; suffix += 1 }
+  const bundle = {
+    id: "source-bundle:" + packageHash.slice(0, 24),
+    label,
+    sha256: packageHash,
+    importedAt,
+    files: newFiles,
+  }
+  return {
+    trip: { ...trip, sourceBundles: [...bundles, bundle] },
+    addedFiles: newFiles.length,
+    skippedFiles: sourceFiles.length - newFiles.length,
+    alreadyAttached: false,
+  }
+}

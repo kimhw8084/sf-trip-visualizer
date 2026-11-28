@@ -214,6 +214,10 @@ const trip = z.object({
   preflightTasks: z.array(z.object({ when: z.string().max(160), task: z.string().max(1000), detail: z.string().max(5000), sourceId: z.string().max(160).nullable(), status: z.string().max(160) })).max(1000).optional(),
   openItems: z.array(z.object({ id: z.string().max(160), detail: z.string().max(5000), status: z.string().max(160) })).max(1000).optional(),
   legacySource: z.object({ files: z.array(z.object({ file: z.string().max(500), sha256: z.string().regex(/^[a-f0-9]{64}$/), payload: z.unknown() })).max(100) }).optional(),
+  sourceBundles: z.array(z.object({
+    id: z.string().min(1).max(160), label: z.string().min(1).max(240), sha256: z.string().regex(/^[a-f0-9]{64}$/), importedAt: z.string().datetime(),
+    files: z.array(z.object({ file: z.string().max(500), sha256: z.string().regex(/^[a-f0-9]{64}$/), payload: z.unknown() })).min(1).max(100),
+  })).max(5).optional(),
 })
 
 export const appStoreSchema = z.object({

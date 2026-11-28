@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
 import {
-  ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun, Footprints,
+  ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun, Footprints, FolderPlus,
   Compass, Download, Flag, Heart, MapPin, Moon, MoreHorizontal, Plus, RotateCcw,
   Search, Settings2, Sun, Trash2, Undo2, Upload, WalletCards, X,
 } from "lucide-react"
@@ -10,7 +10,7 @@ import { useTheme } from "@/components/theme-provider"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
-import { importV11TripZip } from "@/domain/fieldtrip-interchange"
+import { attachV11ReferencePackage, importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { findGtfsRouteCandidates, parseGtfsScheduleZip, type GtfsFeed, type GtfsRouteCandidate, type GtfsFeedSummary } from "@/domain/gtfs"
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
 import { preparePrivatePhoto } from "@/domain/private-photo"
@@ -206,6 +206,7 @@ export default function App() {
   const routeSelectionRef = useRef({ tripId: "", dayId: "", targetId: "" })
   const dragStart = useRef<number | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
+  const referencePackageRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -1122,6 +1123,35 @@ export default function App() {
     if (importRef.current) importRef.current.value = ""
   }
 
+  const attachReferencePackage = async (file?: File) => {
+    if (!file || !store || !activeTrip) return
+    if (!file.name.toLowerCase().endsWith(".zip")) { announce(activeTrip.locale === "ko" ? "지원되는 여행 자료 ZIP 파일을 선택해 주세요." : "Choose a supported trip package ZIP."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
+    if (file.size > 10_000_000) { announce(activeTrip.locale === "ko" ? "참고 자료 ZIP은 10MB를 초과할 수 없습니다." : "Reference package exceeds the 10 MB import limit."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
+    try {
+      const attached = attachV11ReferencePackage(activeTrip, new Uint8Array(await file.arrayBuffer()), file.name)
+      if (attached.alreadyAttached) {
+        announce(activeTrip.locale === "ko"
+          ? attached.skippedFiles ? "이 원본 자료는 이미 여행 자료실에 있습니다." : "이 참고 자료 ZIP은 이미 첨부되었습니다."
+          : attached.skippedFiles ? "These source files are already in this trip's library." : "This reference package is already attached.")
+        return
+      }
+      const next = cloneStore(store)
+      next.trips = next.trips.map((item) => item.id === activeTrip.id ? attached.trip : item)
+      const valid = appStoreSchema.safeParse(next)
+      if (!valid.success) throw new Error(`Reference package could not be saved: ${valid.error.issues[0]?.message ?? "trip validation failed"}.`)
+      await replaceStore(valid.data)
+      pushUndoState(store)
+      setStore(valid.data)
+      announce(activeTrip.locale === "ko" ? `원본 파일 ${attached.addedFiles}개를 첨부했습니다. 일정과 예약은 변경되지 않았습니다.` : `Attached ${attached.addedFiles} source files. The itinerary and bookings were unchanged.`)
+    } catch (error) {
+      announce(activeTrip.locale === "ko"
+        ? "참고 자료를 추가하지 못했습니다. 여행 데이터는 변경되지 않았습니다."
+        : error instanceof Error ? `Reference package rejected: ${error.message}` : "Reference package rejected. The trip was unchanged.")
+    } finally {
+      if (referencePackageRef.current) referencePackageRef.current.value = ""
+    }
+  }
+
   const handleEncryptedBackupImport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!pendingEncryptedBackup) return
@@ -1477,7 +1507,7 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onAttachReferences={() => referencePackageRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
         {!hasSelection && toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>
 
@@ -1523,6 +1553,7 @@ export default function App() {
     </div>
 
     <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip,text/markdown,.md,.markdown,.fieldtrip.enc.json,.ftbackup" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
+    <input ref={referencePackageRef} className="visually-hidden" type="file" aria-label={activeTrip.locale === "ko" ? "참고 자료 패키지 첨부" : "Attach reference package"} accept="application/zip,.zip" onChange={(event) => void attachReferencePackage(event.currentTarget.files?.[0])} />
     {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : modal === "markdown" ? (activeTrip.locale === "ko" ? "일정 초안 검토" : "Review itinerary draft") : modal === "encrypted-backup" ? (activeTrip.locale === "ko" ? "암호화 백업 열기" : "Open encrypted backup") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setPendingMarkdownImport(null); setPendingEncryptedBackup(null); setModalError("") }}>
       {modal === "encrypted-backup" && <form className="modal-form" onSubmit={(event) => void handleEncryptedBackupImport(event)} data-testid="encrypted-backup-import-form">
         <p>{activeTrip.locale === "ko" ? `${pendingEncryptedBackup?.name ?? "암호화 백업"} · 암호문은 이 기기에서만 열립니다.` : `${pendingEncryptedBackup?.name ?? "Encrypted backup"} · Decryption happens on this device.`}</p>
@@ -1718,7 +1749,7 @@ function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[];
   </section>
 }
 
-function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; damagedOfflineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
+function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onAttachReferences, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; damagedOfflineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onAttachReferences: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const [routeEndpointInput, setRouteEndpointInput] = useState(routeProviderEndpoint)
   const [routeEndpointError, setRouteEndpointError] = useState("")
@@ -1774,8 +1805,14 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
         <span className="evidence-pill">{locale === "ko" ? "오프라인 일정 · 지역 지도 팩 없음" : "Offline itinerary · no regional map pack"}</span>
       </>}
     </section>
-    <section className="tool-section"><h3>{locale === "ko" ? "현재 여행" : "Current trip"}</h3><p>{trip.name} · {trip.timezone}</p><p>{trip.legacySource ? `Imported source files · ${trip.legacySource.files.length}` : "Personal trip"}</p></section>
-    <ImportedSourceLibrary files={trip.legacySource?.files ?? []} locale={locale} />
+    <section className="tool-section"><h3>{locale === "ko" ? "현재 여행" : "Current trip"}</h3><p>{trip.name} · {trip.timezone}</p><p>{trip.legacySource || trip.sourceBundles?.length ? locale === "ko" ? `가져온 원본 파일 · ${(trip.legacySource?.files.length ?? 0) + (trip.sourceBundles ?? []).reduce((total, bundle) => total + bundle.files.length, 0)}` : `Imported source files · ${(trip.legacySource?.files.length ?? 0) + (trip.sourceBundles ?? []).reduce((total, bundle) => total + bundle.files.length, 0)}` : locale === "ko" ? "개인 여행" : "Personal trip"}</p>
+      <Button className="reference-attach-button" variant="outline" onClick={onAttachReferences}><FolderPlus size={14} /> {locale === "ko" ? "참고 ZIP 첨부" : "Attach reference ZIP"}</Button>
+      <p className="form-note">{locale === "ko" ? "지원되는 V11 ZIP의 원본 파일만 검색 자료에 추가합니다. 일정, 장소, 지도 점, 예약은 병합하지 않습니다." : "Adds original files from a supported V11 ZIP to this trip’s searchable library. It does not merge activities, places, map points, or bookings."}</p>
+    </section>
+    <ImportedSourceLibrary files={[
+      ...(trip.legacySource?.files ?? []),
+      ...(trip.sourceBundles ?? []).flatMap((bundle) => bundle.files.map((file) => ({ ...file, file: `${bundle.label} / ${file.file}` }))),
+    ]} locale={locale} />
     {trip.familyProfile && <section className="tool-section package-section"><h3>{locale === "ko" ? "여행 인원 및 돌봄" : "Travel party & care"}</h3>
       <p>{trip.familyProfile.adults ?? (locale === "ko" ? "미확인" : "Unknown")} {locale === "ko" ? "명 성인" : "adults"} · {trip.familyProfile.infantAgeMonths === null ? (locale === "ko" ? "영아 나이 미확인" : "infant age unknown") : `${trip.familyProfile.infantAgeMonths} ${locale === "ko" ? "개월 영아" : "month infant"}`}</p>
       {trip.familyProfile.policies.length > 0 && <details className="package-details"><summary>{locale === "ko" ? `가족 정책 · ${trip.familyProfile.policies.length}` : `Family policies · ${trip.familyProfile.policies.length}`}</summary><ul>{trip.familyProfile.policies.map((item, index) => <li key={index}>{item}</li>)}</ul></details>}
