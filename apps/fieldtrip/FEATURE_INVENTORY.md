@@ -2,6 +2,10 @@
 
 This inventory is based on the actual latest upstream `main` snapshot inspected for this rebuild: `b6be80c93c47a8d3341be9b15ed0d24e69508e4a` (tree `8d7e632b3e502b5a6bcb40603730ff8807bf2b59`). The machine-readable [`FEATURE_INVENTORY.json`](./FEATURE_INVENTORY.json) records every feature's source paths, baseline behavior, keep/improve/replace decision, migration status, and acceptance evidence. This is intentionally broader than the old README and handoff package. A separate [competitor capability and task benchmark](./COMPETITOR_MATRIX.md) records official public feature references, one exploratory Google Maps task observation, and the remaining unverified cross-product comparison.
 
+**Trip-data roles:** Hokkaido V4 is the primary current planning input, with the private V11 package as its structured-data and map acceptance companion. San Francisco is retained only to prove lossless migration and map-pack regression. Generic browser workflows use a synthetic Portland trip. The app starts with an empty local draft so private future travel never ships in the repository or demo; Japan acceptance imports are run from local-only files.
+
+## Legacy San Francisco source retained for migration
+
 The canonical SF inputs at that SHA are `data/phase7_app_data.json` (SHA-256 `e3573ad0890f7b0019d471984c8321cdd234c90ce69d70f011f0df27ac30bc16`) and `data/route_geometry_cache.json` (SHA-256 `340879a7c59fce5fec3fcdac5c8e35ec2a6a791100b0001be8d7e8c6c964f878`). They contain 39 places, 117 photos, 93 timeline cards, 24 route legs, 11 dates, 17 freshness records, and 24 geometry entries. The values are bound by tests; they supersede older documentation counts.
 
 ## Decision and implementation summary

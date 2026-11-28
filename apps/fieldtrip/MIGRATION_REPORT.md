@@ -12,6 +12,10 @@
 
 The implementation is an independent React + TypeScript + Vite application. It uses the actual shadcn CLI Nova preset (`components.json`: Radix base, neutral palette, Lucide). The legacy app's UI, DOM wiring, CSS/layout, iframe shell, planner runtime and production workflow are not reused as the new architecture. The source inspection and per-feature decisions are in [`FEATURE_INVENTORY.json`](./FEATURE_INVENTORY.json) and [`FEATURE_INVENTORY.md`](./FEATURE_INVENTORY.md).
 
+## Which trip drives the candidate
+
+Hokkaido is the primary product and acceptance workflow: the supplied V4 Markdown drives current planning behavior, and the private V11 ZIP supplies structured trip/map acceptance. Both are imported and tested from local-only paths. San Francisco is used only as the required legacy migration and offline-map regression fixture; it is not the default trip or the product-design target. General browser workflows use a synthetic Portland trip. A new local profile starts empty to keep the family's future itinerary out of the public source, demo, and screenshots.
+
 ## Clean-install and official preset verification
 
 At source SHA `56b67c773011bde2f2d08fbdb4165c726482d861` (tree `bd178252026dfa905ef48d9891cb78b8e1be87a1`), `npm ci` succeeded from the checked-in lockfile, installing 470 packages and auditing 477 with zero vulnerabilities. The lockfile SHA-256 is `b1272eb9b3521ac1f7bde2df2c84f80623506447af332b26fa3092c612a314cd`. Production build, lint, typecheck, and unit tests then passed (36 passed, one environment-gated skip). The official CLI reported version 4.23.1; `npx --yes shadcn@latest preset resolve --cwd apps/fieldtrip --json` resolves the config to Nova, neutral base/theme, Lucide, and Geist. The exact command output is retained in [`evidence/shadcn-preset-resolve.json`](./evidence/shadcn-preset-resolve.json).
