@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { LocateFixed } from "lucide-react"
 import { addProtocol, AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Point as MapPoint, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from "maplibre-gl"
 import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { PMTiles, Protocol } from "pmtiles"
@@ -171,12 +172,18 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   const selectedLegIdRef = useRef(selectedLegId)
   const selectedActivityIdRef = useRef(selectedActivityId)
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
+  const [mapViewport, setMapViewport] = useState<{ center: string; zoom: string }>({ center: "", zoom: "" })
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
   const shownDaysRef = useRef(shownDays)
   const activePlaces = useMemo(() => {
     const ids = new Set(shownDays.flatMap((shownDay) => shownDay.activities.flatMap((activity) => activity.status !== "skipped" ? [activity.placeId, activity.transport?.fromPlaceId, activity.transport?.toPlaceId].filter((placeId): placeId is string => Boolean(placeId)) : [])))
     return places.filter((place) => ids.has(place.id) && place.coordinate)
   }, [places, shownDays])
+  const selectedActivity = shownDays.flatMap((shownDay) => shownDay.activities).find((activity) => activity.id === selectedActivityId) ?? null
+  const selectedPlace = selectedActivity?.placeId ? activePlaces.find((place) => place.id === selectedActivity.placeId) ?? null : null
+  const selectedCoordinateEvidence = selectedPlace?.evidence.find((item) => item.field === "coordinate")
+  const selectedCoordinateIsVerified = selectedCoordinateEvidence?.status === "verified"
+  const selectedPlaceZoom = selectedPlace?.coordinate ? Math.min(selectedCoordinateIsVerified ? 16 : 13.5, offlineMapPack?.maxZoom ?? 19) : null
   const selectedRouteId = selectedLegId ?? selectedActivityId
   const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
   const geojsonRef = useRef(geojson)
@@ -245,14 +252,19 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       const labels = map.getSource("route-labels") as GeoJSONSource | undefined
       labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current, selectedActivityIdRef.current))
     }
+    const updateViewport = () => {
+      const center = map.getCenter()
+      setMapViewport({ center: `${center.lng.toFixed(5)},${center.lat.toFixed(5)}`, zoom: map.getZoom().toFixed(2) })
+    }
     map.on("load", () => {
       map.addImage("fieldtrip-arrow", makeArrowImage(), { pixelRatio: 2 })
       const routes = map.getSource("routes") as GeoJSONSource | undefined
       routes?.setData(geojsonRef.current)
       setStatus("ready")
       updateOffsetLabels()
+      updateViewport()
     })
-    map.on("moveend", updateOffsetLabels)
+    map.on("moveend", () => { updateOffsetLabels(); updateViewport() })
     map.on("error", (event) => {
       if (event.error?.message?.toLowerCase().includes("tile") || event.error?.message?.toLowerCase().includes("fetch")) setStatus("offline")
       else setStatus((current) => current === "ready" ? current : "error")
@@ -290,8 +302,6 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    const existing = map.getSource("routes") as GeoJSONSource | undefined
-    if (existing) existing.setData(geojson)
     const points = activePlaces.flatMap((place) => place.coordinate ? [place.coordinate] : [])
     if (points.length === 1) {
       map.flyTo({ center: points[0], zoom: 14, duration: 500 })
@@ -301,7 +311,13 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       const bounds = points.reduce((value, point) => value.extend(point as [number, number]), new LngLatBounds(points[0], points[0]))
       map.fitBounds(bounds, { padding: { top: 100, right: 100, bottom: 180, left: 100 }, maxZoom: 14, duration: 500 })
     }
-  }, [activePlaces, day.id, geojson])
+  }, [activePlaces, day.id])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !selectedPlace?.coordinate || selectedPlaceZoom === null) return
+    map.flyTo({ center: selectedPlace.coordinate, zoom: selectedPlaceZoom, duration: 450 })
+  }, [selectedActivityId, selectedPlace?.id, selectedPlace?.coordinate, selectedPlaceZoom])
 
   useEffect(() => {
     const map = mapRef.current
@@ -360,8 +376,20 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   }, [dark])
 
   return (
-    <section className="map-frame" aria-label="Trip map">
+    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom}>
       <div ref={container} className="map-canvas" />
+      {selectedPlace?.coordinate && selectedPlaceZoom !== null && <button
+        type="button"
+        className="map-focus-button"
+        aria-label={locale === "ko" ? "대표 지점 보기" : "Focus point"}
+        title={selectedCoordinateIsVerified ? (locale === "ko" ? "확인된 좌표로 확대 · 입구 위치와 다를 수 있음" : "Focus verified coordinate · venue entrance may differ") : (locale === "ko" ? "대표 위치로 확대 · 입구 위치 아님" : "Focus representative point · not a confirmed venue entrance")}
+        data-focus-coordinate={`${selectedPlace.coordinate[0].toFixed(5)},${selectedPlace.coordinate[1].toFixed(5)}`}
+        data-focus-zoom={selectedPlaceZoom}
+        onClick={() => mapRef.current?.flyTo({ center: selectedPlace.coordinate!, zoom: selectedPlaceZoom, duration: 450 })}
+      >
+        <LocateFixed size={14} />
+        <span>{locale === "ko" ? "대표 지점 보기" : "Focus point"}</span>
+      </button>}
       {status === "ready" && hasPlanEntries && !hasSourcedMapFeatures && <div className="map-empty-geometry" role="note" data-testid="map-no-sourced-geometry">
         <strong>{locale === "ko" ? "아직 지도에 표시할 근거가 없습니다" : "Nothing is mapped yet"}</strong>
         <span>{locale === "ko" ? "출처가 있는 좌표나 경로 형태를 추가하면 표시됩니다. 이름만으로 핀을 만들지 않습니다." : "Add sourced coordinates or route geometry to place this itinerary on the map. Names alone do not create pins."}</span>

@@ -163,6 +163,7 @@ export default function App() {
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null)
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null)
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null)
+  const [inspectorOpen, setInspectorOpen] = useState(true)
   const [mapAllDates, setMapAllDates] = useState(false)
   const [onlineBasemap, setOnlineBasemap] = useState(false)
   const [scrubTime, setScrubTime] = useState(9 * 60)
@@ -722,6 +723,7 @@ export default function App() {
         : "Activity added. Its route and place remain unknown until you add evidence.",
     place ? (trip) => { trip.places.push(place) } : undefined)
     setSelectedActivityId(activity.id)
+    setInspectorOpen(true)
     setModalError("")
     setModal(null)
   }
@@ -766,6 +768,7 @@ export default function App() {
       return next
     }, "Activity replaced. Its location, schedule and new route are unknown until sourced.")
     setSelectedActivityId(pendingReplace)
+    setInspectorOpen(true)
     setPendingReplace(null)
     setModal(null)
   }
@@ -1070,6 +1073,7 @@ export default function App() {
   const openSelectedActivity = (activity: Activity) => {
     setSelectedActivityId(activity.id)
     setSelectedLegId(null)
+    setInspectorOpen(true)
     if (window.matchMedia("(max-width: 720px)").matches) setSheet("full")
   }
 
@@ -1078,7 +1082,10 @@ export default function App() {
     if (!selectedDay) return
     const timed = selectedDay.activities.flatMap((activity) => activity.targetStart ? [{ activity, value: Number(activity.targetStart.slice(0, 2)) * 60 + Number(activity.targetStart.slice(3)) }] : [])
     const nearest = timed.sort((a, b) => Math.abs(a.value - value) - Math.abs(b.value - value))[0]
-    if (nearest) setSelectedActivityId(nearest.activity.id)
+    if (nearest) {
+      setSelectedActivityId(nearest.activity.id)
+      setInspectorOpen(true)
+    }
   }
 
   const onSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1111,7 +1118,7 @@ export default function App() {
 
   const t = (key: LabelKey) => label(activeTrip.locale, key)
   const mapDays = mapAllDates ? shownDays : []
-  const hasSelection = Boolean(selectedActivity || selectedLeg)
+  const hasSelection = Boolean((selectedActivity || selectedLeg) && inspectorOpen)
   const tripOptions = store.trips.filter((trip) => !trip.archived)
 
   return <div className={`app-shell ${isDark ? "is-dark" : ""}`} data-section={section} data-sheet={sheet}>
@@ -1219,7 +1226,7 @@ export default function App() {
                     "route-row",
                     leg?.id === selectedLegId && "is-selected",
                     leg?.reconnectRequired && "is-unknown",
-                  ].filter(Boolean).join(" ")} data-leg-id={leg?.id} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id) }}>
+                  ].filter(Boolean).join(" ")} data-leg-id={leg?.id} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id); setInspectorOpen(true) }}>
                     <span className="route-glyph" aria-hidden="true">{segment?.kind === "walk" ? "⌁" : "↗"}</span>
                     <span><strong>{leg?.segments.map((item) => `${item.mode} · ${item.kind}`).join(" + ") || "unknown · transfer"}</strong><small>{routeTiming?.departure && routeTiming.arrival ? `${routeTiming.timingSource === "planned" ? "Plan " : ""}${routeTiming.departure} → ${routeTiming.arrival}` : `${segment?.departure ?? "—"} → ${segment?.arrival ?? "—"}`} · {routeTiming?.durationMinutes === null || !routeTiming ? t("unknown") : `${Math.round(routeTiming.durationMinutes)} min ${leg?.segments.some((item) => item.durationStatus === "estimate") ? "ref" : ""}`}</small></span>
                     <span className="route-evidence">{leg?.reconnectRequired ? t("routeUnknown") : segment?.geometryQuality === "reference" ? "Route ref" : t("unsourced")}</span>
@@ -1260,7 +1267,7 @@ export default function App() {
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
-        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId) }} /></Suspense>
+        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null); setInspectorOpen(true) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId); setInspectorOpen(true) }} /></Suspense>
         {activeTrip.places.every((place) => place.coordinate === null) && selectedDay.activities.length === 0 && <div className="map-empty-note" role="note">{activeTrip.locale === "ko" ? "장소를 추가하면 지도에 표시됩니다." : "Places will appear here when you add them."}</div>}
         <div className="map-top-controls">
           <div className="map-scope-switch"><button type="button" className={!mapAllDates ? "active" : ""} onClick={() => setMapAllDates(false)}>{t("dayMap")}</button><button type="button" className={mapAllDates ? "active" : ""} onClick={() => setMapAllDates(true)}>{t("tripMap")}</button></div>
@@ -1277,7 +1284,7 @@ export default function App() {
         </div>}
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
-        <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
+        <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
         {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
       </aside>}
 

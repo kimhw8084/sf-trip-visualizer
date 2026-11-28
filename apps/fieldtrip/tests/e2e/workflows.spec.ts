@@ -355,8 +355,14 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await expect(page.getByRole("complementary", { name: "Selected" })).toContainText("Unknown")
   if ((page.viewportSize()?.width ?? 1440) < 600) {
     await activate(page, page.getByRole("button", { name: "Close" }))
+    await expect(page.getByRole("complementary", { name: "Selected" })).toHaveCount(0)
     await activate(page, page.getByRole("button", { name: "Map", exact: true }))
   }
+  const mapFocus = page.getByRole("button", { name: "Focus point" })
+  await expect(mapFocus).toBeVisible()
+  const expectedCenter = await mapFocus.getAttribute("data-focus-coordinate")
+  await activate(page, mapFocus)
+  await expect.poll(() => page.locator(".map-frame").getAttribute("data-map-center")).toBe(expectedCenter)
   await expect(page.locator(".map-status")).toBeVisible()
   await expect(page.locator(".map-route-tray")).toBeVisible()
   await activate(page, page.getByRole("button", { name: "All dates" }))
@@ -871,7 +877,7 @@ test("route references are explicit, sourced, and separate from schedule facts",
   await expect(activeRouteRow).toContainText("Route reference")
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
   const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
-  expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
+  expect(accessibility.violations.map((violation) => violation.id), JSON.stringify(accessibility.violations, null, 2)).toEqual([])
   if (testInfo.project.name === "chromium") {
     await expect(page.locator(".toast-message")).toHaveCount(0)
     await page.screenshot({ path: "evidence/screenshots/valhalla-route-reference.png", fullPage: false })

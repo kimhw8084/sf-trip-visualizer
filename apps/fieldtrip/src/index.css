@@ -129,6 +129,9 @@ a { color: inherit; }
 .map-frame, .map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-loading { position: absolute; left: 15px; top: 60px; z-index: 2; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--soft-text); font-size: 10px; }
 .map-status { position: absolute; left: 14px; bottom: 14px; z-index: 3; display: flex; align-items: center; gap: 7px; max-width: 290px; padding: 6px 9px; border: 1px solid rgb(0 0 0 / 8%); border-radius: 6px; background: var(--panel); color: var(--soft-text); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); font-size: 10px; }
+.map-focus-button { position: absolute; top: 100px; left: 14px; z-index: 4; display: inline-flex; min-height: 32px; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--foreground); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); font-size: 10px; cursor: pointer; }
+.map-focus-button:hover { background: var(--panel-muted); }
+.map-focus-button:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
 .status-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #8c8f91; }
 .status-dot.is-ready { background: #607c68; }
 .map-route-tray { position: absolute; bottom: 54px; left: 14px; z-index: 3; width: min(335px, calc(100% - 28px)); max-height: 42%; overflow: auto; padding: 9px; border: 1px solid rgb(0 0 0 / 9%); border-radius: 9px; background: var(--panel); box-shadow: 0 4px 18px rgb(0 0 0 / 10%); }
