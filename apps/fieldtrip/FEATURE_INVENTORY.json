@@ -132,9 +132,10 @@
       "sourcePaths": ["data/phase7_app_data.json", "manifests/public_asset_rights.json", "assets/photos", "scripts/check_public_asset_rights.py"],
       "baselineBehavior": "Legacy release validates 117 local photo assets with an asset-rights manifest and photo roles; it avoids remote runtime photo URLs.",
       "decision": "keep rights checks; replace photo delivery",
-      "migration": "Legacy photo bytes are not copied into the new public app. The inspector clearly says no approved photo is attached; user-owned private photo attachment is pending.",
-      "acceptance": ["legacy pipeline fast: public-asset-rights PASS", "private-photo storage and rights flow pending"],
-      "status": "not implemented"
+      "implementationPaths": ["apps/fieldtrip/src/domain/private-photo.ts", "apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/private-photo.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "migration": "No legacy/public photo bytes are copied. Place attachments must declare creator ownership or permission; selected JPEG/PNG/WebP files are resized and re-encoded locally as JPEG to remove EXIF/GPS metadata, have per-trip and total-store caps, save in IndexedDB, and are included in JSON backups. User can remove an attachment. Images are never fetched from a remote URL or uploaded by Fieldtrip.",
+      "acceptance": ["legacy pipeline fast: public-asset-rights PASS", "tests/private-photo.test.ts: SVG and oversized-source rejection before image decoding", "tests/e2e/workflows.spec.ts: local place attachment, rights declaration, JPEG conversion, IndexedDB relation, JSON backup round-trip and deletion", "evidence/screenshots/private-photo-attachment.png: synthetic image only"],
+      "status": "partial"
     },
     {
       "id": "TRIP-013",

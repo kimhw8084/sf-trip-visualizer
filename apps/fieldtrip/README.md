@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-A new install starts with an empty local “New trip” draft dated in the device timezone. It contains no migrated itinerary or personal travel data. To use the Japan plan, open **More → Backup & print → Import** and choose its V11 ZIP; the trip becomes active locally, and an untouched starter draft is removed. Edits stay in that browser until you export a validated JSON backup. Imported booking details and confirmation codes are stored as ordinary browser data; they are not encrypted and must not be placed in public source or a public demo. The past San Francisco trip is retained as an explicit lossless migration and regression source.
+A new install starts with an empty local “New trip” draft dated in the device timezone. It contains no migrated itinerary or personal travel data. For the proposed Japan trip, import the Hokkaido V4 Markdown through **More → Backup & print → Import** to create the date-confirmed planning draft; import the V11 ZIP separately to review its structured trip data and source-backed place markers. These versions are not automatically merged because matching place names alone is not reliable identity evidence. Edits stay in that browser until you export a validated JSON backup. Imported booking details and confirmation codes are stored as ordinary browser data; they are not encrypted and must not be placed in public source or a public demo. The past San Francisco trip is retained as a lossless migration/regression source only.
 
 ```sh
 npm run build       # TypeScript project build and Vite production bundle
@@ -29,7 +29,7 @@ npm run preview     # serve the last production build locally
 - A trip export contains trip data and its preserved source payload. It intentionally does not include the regional map pack.
 - No account, analytics, family sync, booking provider, routing API, or paid API is required. Sync and key management are not implemented.
 - The San Francisco reference source is copied byte-for-byte to `src/data/legacy-sf-source.json` and `src/data/legacy-sf-geometry.json`; tests bind their original SHA-256 values. Its photos and map pack are not bundled into this candidate.
-- No private trip itinerary, booking record, confirmation code, or credential is committed here. A user-supplied V11 package is tested from an environment-provided local path; it is never used for screenshots or public builds, and only aggregate validation results are reported.
+- No private trip itinerary, booking record, confirmation code, or credential is committed here. User-supplied Hokkaido V4/V11 files and the regional map pack are tested from local paths; they are never used for committed screenshots or public builds, and only aggregate validation results are reported. Browser screenshots use a clearly synthetic Portland fixture.
 
 ## Maps and offline use
 
@@ -41,6 +41,6 @@ The PWA shell caches same-origin app files after first online load. In a cold of
 
 ## Current scope limits
 
-This is a functional migration candidate, not yet a complete travel operating system. It preserves the original SF source losslessly and imports the private V11 trip package locally. Its imported Japan routes do not include verified geometry, so connections remain unknown until sourced. An optional user-configured Valhalla endpoint can return reference geometry, not schedule or live-service facts; optional forecasts are user-requested and date-limited. Dedicated venue insets, editable legacy cost-cockpit conversion, private photo storage, family sync, conflict-safe cross-device editing, live transit, and complete airport/opening-hours validation remain incomplete.
+This is a functional migration candidate, not yet a complete travel operating system. It preserves the original SF source losslessly and imports the private Japan V4/V11 inputs locally. V4 names do not create pins, and V11 routes do not include verified geometry, so those connections remain unknown until sourced. An optional user-configured Valhalla endpoint can return reference geometry, not schedule or live-service facts; optional forecasts are user-requested and date-limited. Place photos can be attached locally after a rights declaration and are included in backups. Dedicated venue insets, editable legacy cost-cockpit conversion, family sync, conflict-safe cross-device editing, live transit, and complete airport/opening-hours validation remain incomplete.
 
 See [`FEATURE_INVENTORY.md`](./FEATURE_INVENTORY.md), [`FEATURE_INVENTORY.json`](./FEATURE_INVENTORY.json), and [`MIGRATION_REPORT.md`](./MIGRATION_REPORT.md) for baseline evidence, feature decisions, test results, known gaps, preview status, and rollback notes.

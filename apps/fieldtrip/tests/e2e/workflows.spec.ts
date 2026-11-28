@@ -590,9 +590,10 @@ test("undo snapshots survive a reload in the same local browser", async ({ page 
   await activate(page, page.getByRole("button", { name: "Create scenario" }))
   const optionalStop = optionalStops.first()
   await expect(optionalStop).toBeVisible()
-  const activityId = await optionalStop.getAttribute("data-activity-id")
+  const activityId = (await optionalStop.getAttribute("data-activity-id"))!
   await activate(page, optionalStop.getByRole("button", { name: "Skip" }))
   await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "skipped")
+  await expect.poll(() => localActivityStatus(page, activityId)).toBe("skipped")
 
   await page.reload()
   await activate(page, dateChips.nth(dateIndex))
@@ -602,6 +603,7 @@ test("undo snapshots survive a reload in the same local browser", async ({ page 
   await activate(page, page.getByRole("button", { name: "Undo last change" }))
   await expect(page.locator(`.activity-card[data-activity-id="${activityId}"]`)).toHaveAttribute("data-status", "planned")
   await expect(page.getByText("Last change undone.")).toBeVisible()
+  await expect.poll(() => localActivityStatus(page, activityId)).toBe("planned")
 
   await page.reload()
   await activate(page, dateChips.nth(dateIndex))
