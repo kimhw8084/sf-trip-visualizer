@@ -23,6 +23,7 @@ export type EvidenceStatus =
   | "stale"
   | "conflict"
   | "unknown"
+export type PlaceCoordinateKind = "venue_entrance" | "representative_point" | "facility_proxy"
 export type Priority = "core" | "strong" | "optional" | "recovery"
 export type ActivityStatus = "planned" | "done" | "skipped"
 export type ActivityKind =
@@ -50,6 +51,7 @@ export interface Place {
   name: string
   localName: string | null
   coordinate: [number, number] | null
+  coordinateKind?: PlaceCoordinateKind | null
   address: string | null
   sourceUrl: string | null
   evidence: Evidence[]

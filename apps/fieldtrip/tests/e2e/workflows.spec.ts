@@ -408,7 +408,7 @@ test("opening hours require evidence and save into a branch without changing the
   }
   expect(venueIndex).toBeGreaterThanOrEqual(0)
   await activate(page, inspector.getByText("Edit hours and source", { exact: true }))
-  const editor = inspector.locator(".opening-hours-form")
+  const editor = inspector.locator(".opening-hours-section .opening-hours-form")
   await editor.getByLabel("Opens").fill("09:00")
   await editor.getByLabel("Closes").fill("17:00")
   await editor.locator("select").first().selectOption("verified")
@@ -507,12 +507,71 @@ test("new map locations require sourced paired coordinates and stay unverified",
     const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
     const added = (scenario.days as Array<{ activities: Array<{ id: string; title: string; placeId: string | null }> }>).flatMap((day) => day.activities).find((activity) => activity.title === "Synthetic source pin")!
     const place = (trip.places as Array<Record<string, unknown>>).find((item) => item.id === added.placeId)!
-    return { coordinate: place.coordinate, evidence: place.evidence }
+    return { coordinate: place.coordinate, coordinateKind: place.coordinateKind, evidence: place.evidence }
   })
   expect(savedPlace).toMatchObject({
     coordinate: [-122.68, 45.52],
+    coordinateKind: "representative_point",
     evidence: [expect.objectContaining({ field: "coordinate", status: "unverified", sourceUrl: "https://example.org/coordinate-test" })],
   })
+})
+
+test("verified entrance points need dated HTTPS evidence and keep the map focus precise", async ({ page }, testInfo) => {
+  const card = page.locator(".activity-card").first()
+  await activate(page, card.locator(".activity-main"))
+  const inspector = page.getByRole("complementary", { name: "Selected" })
+  const editor = inspector.locator(".place-coordinate-editor")
+  await activate(page, editor.locator("summary"))
+  await editor.locator('[name="coordinateLongitude"]').fill("-122.6805")
+  await editor.locator('[name="coordinateLatitude"]').fill("45.5205")
+  await editor.locator('[name="coordinateKind"]').selectOption("venue_entrance")
+  await editor.locator('[name="coordinateStatus"]').selectOption("verified")
+  await activate(page, editor.getByRole("button", { name: "Save map point" }))
+  await expect(editor.getByRole("alert")).toContainText("Verified coordinates need a point type, HTTPS source and checked date")
+  await editor.locator('[name="coordinateSourceUrl"]').fill("https://example.org/synthetic-entrance")
+  await editor.locator('[name="coordinateCheckedOn"]').fill("2026-11-28")
+  await activate(page, editor.getByRole("button", { name: "Save map point" }))
+  await expect(inspector.locator(".place-coordinate-section .evidence-pill")).toHaveText("verified")
+  await activate(page, editor.locator("summary"))
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/coordinate-evidence-editor.png", fullPage: false })
+  const mapFocus = page.getByRole("button", { name: "Focus point" })
+  if ((page.viewportSize()?.width ?? 1440) < 600) {
+    await activate(page, inspector.getByRole("button", { name: "Close" }))
+    await activate(page, page.getByRole("button", { name: "Map", exact: true }))
+  }
+  await expect(mapFocus).toHaveAttribute("data-focus-zoom", "17")
+  await activate(page, mapFocus)
+  await expect.poll(async () => Number(await page.locator(".map-frame").getAttribute("data-map-zoom"))).toBeGreaterThan(16.9)
+  await expect(mapFocus).toHaveAttribute("title", "Focus the source-verified venue entrance")
+  const savedPoint = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const place = (trip.places as Array<Record<string, unknown>>).find((item) => (item.evidence as Array<Record<string, unknown>>).some((evidence) => evidence.sourceUrl === "https://example.org/synthetic-entrance"))!
+    const evidence = (place.evidence as Array<Record<string, unknown>>).find((item) => item.field === "coordinate")!
+    return { coordinate: place.coordinate, kind: place.coordinateKind, evidenceStatus: evidence.status, sourceUrl: evidence.sourceUrl, observedAt: evidence.observedAt, validUntil: evidence.validUntil }
+  })
+  expect(savedPoint).toMatchObject({ coordinate: [-122.6805, 45.5205], kind: "venue_entrance", evidenceStatus: "verified", sourceUrl: "https://example.org/synthetic-entrance", observedAt: "2026-11-28T12:00:00.000Z", validUntil: null })
+
+  if ((page.viewportSize()?.width ?? 1440) < 600) {
+    await activate(page, page.locator(".mobile-nav button:nth-child(2)"))
+    await activate(page, card.locator(".activity-main"))
+  }
+  if (await editor.getAttribute("open") === null) await activate(page, editor.locator("summary"))
+  await editor.locator('[name="coordinateValidUntil"]').fill("2027-02-28")
+  await activate(page, editor.getByRole("button", { name: "Save map point" }))
+  await expect(inspector.locator(".place-coordinate-section .evidence-pill")).toHaveText("stale")
+  await expect(mapFocus).toHaveAttribute("data-focus-zoom", "13.5")
+  await expect(mapFocus).toHaveAttribute("title", "Focus point with stale source evidence")
 })
 
 test("private place photos require a rights declaration and stay inside the local backup", async ({ page }, testInfo) => {
@@ -977,6 +1036,7 @@ test.describe("private local acceptance (package path only)", () => {
       const routes = Array.isArray(routePayload) ? routePayload : routePayload && typeof routePayload === "object" ? (routePayload as { routes?: unknown[] }).routes ?? [] : []
       const bookings = trip.bookings as Array<{ confirmationCode: string | null; status: string }>
       const segments = activities.flatMap((activity) => Array.isArray(activity.segments) ? activity.segments as Array<{ geometry?: unknown; geometryQuality?: string; durationMinutes?: number | null }> : [])
+      const mappedPlaces = (trip.places as Array<{ coordinate: [number, number] | null; coordinateKind?: string | null; evidence: Array<{ field: string; note: string }> }>).filter((place) => place.coordinate)
       return {
         tripCount: trips.length,
         hasFirstRunDraft: trips.some((item) => item.id === "first-run-trip"),
@@ -989,13 +1049,53 @@ test.describe("private local acceptance (package path only)", () => {
         importedSublegs: segments.length,
         sublegsWithoutGeometry: segments.filter((segment) => segment.geometry === null && segment.geometryQuality === "unknown").length,
         sublegsWithoutDuration: segments.filter((segment) => segment.durationMinutes === null).length,
+        mappedPlacesHaveExplicitPointType: mappedPlaces.every((place) => place.coordinateKind === "representative_point" || place.coordinateKind === "facility_proxy"),
+        mappedPlacesDoNotClaimEntrance: mappedPlaces.every((place) => place.evidence.find((item) => item.field === "coordinate")?.note.includes("not a confirmed venue entrance")),
         timetableReferences: activities.filter((activity) => ((activity.transport as { departureOptions?: string[] } | undefined)?.departureOptions?.length ?? 0) > 0).length,
         bookings: bookings.length,
         bookedRecords: bookings.filter((booking) => booking.status === "confirmed" || booking.status === "reserved").length,
         confirmationCodes: bookings.filter((booking) => Boolean(booking.confirmationCode)).length,
       }
     })
-    expect(imported).toEqual({ tripCount: 1, hasFirstRunDraft: false, days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+    expect(imported).toEqual({ tripCount: 1, hasFirstRunDraft: false, days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, mappedPlacesHaveExplicitPointType: true, mappedPlacesDoNotClaimEntrance: true, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+  })
+
+  test("Hokkaido map point editor keeps imported source points distinct from venue entrances", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath, "Requires the private Hokkaido package path.")
+    const target = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const places = trip.places as Array<{ id: string; coordinate: [number, number] | null; coordinateKind?: string | null }>
+      const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      const days = scenario.days as Array<{ activities: Array<{ id: string; placeId?: string | null }> }>
+      for (const [dayIndex, day] of days.entries()) {
+        const activity = day.activities.find((item) => places.some((place) => place.id === item.placeId && place.coordinate))
+        const place = activity && places.find((item) => item.id === activity.placeId)
+        if (activity && place) return { dayIndex, activityId: activity.id, pointType: place.coordinateKind ?? null }
+      }
+      return null
+    })
+    expect(target).not.toBeNull()
+    expect(["representative_point", "facility_proxy"]).toContain(target?.pointType)
+    await activate(page, page.locator(".date-chip:not(.all-days)").nth(target!.dayIndex))
+    await activate(page, page.locator(`.activity-card[data-activity-id="${target!.activityId}"] .activity-main`))
+    const editor = page.locator(".place-coordinate-editor")
+    await activate(page, editor.locator("summary"))
+    await expect(editor.locator('[name="coordinateKind"]')).toHaveValue(target!.pointType!)
+    await expect(editor.locator('[name="coordinateStatus"]')).toHaveValue("estimate")
+    await expect(editor).toContainText(/Representative and facility points are not venue entrances|대표 지점과 시설 지점은 장소 입구가 아닙니다/)
+    if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-point-editor-private.png", fullPage: false })
+    expect(basemapRequestCount(page)).toBe(0)
   })
 
   test("Hokkaido V11 supports a sourced place edit with unknown reconnection", async ({ page }) => {

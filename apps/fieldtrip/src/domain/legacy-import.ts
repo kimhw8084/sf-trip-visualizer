@@ -126,6 +126,7 @@ function makePlace(marker: LegacyMarker): Place {
     name: marker.name,
     localName: null,
     coordinate: [marker.lon, marker.lat],
+    coordinateKind: null,
     address: null,
     sourceUrl: marker.maps_url ?? null,
     evidence: [sourceEvidence("identity", marker.maps_url ?? null, "Migrated place identity; operating details need current verification.", "planned")],

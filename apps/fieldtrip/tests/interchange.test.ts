@@ -82,6 +82,8 @@ describe("interchange trip package import", () => {
       ],
     }))
     expect(trip.places.filter((place) => place.coordinate).map((place) => place.id)).toEqual(["representative", "facility"])
+    expect(trip.places.filter((place) => place.coordinate).map((place) => place.coordinateKind)).toEqual(["representative_point", "facility_proxy"])
+    expect(trip.places.filter((place) => place.coordinate).every((place) => place.evidence.find((item) => item.field === "coordinate")?.note.includes("not a confirmed venue entrance"))).toBe(true)
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
   })
 

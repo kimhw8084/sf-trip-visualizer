@@ -29,6 +29,8 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
       .toEqual({ days: 5, activities: 133, places: 65, sourceRoutes: 85, bookings: 13 })
     expect(activities.filter((activity) => activity.fixed)).toHaveLength(sourceLockedCount)
     expect(imported.places.filter((place) => place.coordinate).map((place) => place.id).sort()).toEqual(sourceMappedPlaceIds)
+    expect(imported.places.filter((place) => place.coordinate).every((place) => place.coordinateKind === "representative_point" || place.coordinateKind === "facility_proxy")).toBe(true)
+    expect(imported.places.filter((place) => place.coordinate).every((place) => place.evidence.find((item) => item.field === "coordinate")?.status === "estimate" && place.evidence.find((item) => item.field === "coordinate")?.note.includes("not a confirmed venue entrance"))).toBe(true)
     expect(activities.filter((activity) => activity.transport).length).toBe(83)
     const importedSublegs = activities.flatMap((activity) => activity.segments ?? [])
     expect(importedSublegs).toHaveLength(2)

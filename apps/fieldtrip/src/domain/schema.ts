@@ -22,6 +22,7 @@ const place = z.object({
   name: z.string().min(1).max(500),
   localName: z.string().max(500).nullable(),
   coordinate: coordinate.nullable(),
+  coordinateKind: z.enum(["venue_entrance", "representative_point", "facility_proxy"]).nullable().optional(),
   address: z.string().max(1000).nullable(),
   sourceUrl: z.string().url().max(2048).nullable(),
   evidence: z.array(evidence).max(200),

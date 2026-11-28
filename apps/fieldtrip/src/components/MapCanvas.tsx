@@ -182,8 +182,9 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   const selectedActivity = shownDays.flatMap((shownDay) => shownDay.activities).find((activity) => activity.id === selectedActivityId) ?? null
   const selectedPlace = selectedActivity?.placeId ? activePlaces.find((place) => place.id === selectedActivity.placeId) ?? null : null
   const selectedCoordinateEvidence = selectedPlace?.evidence.find((item) => item.field === "coordinate")
-  const selectedCoordinateIsVerified = selectedCoordinateEvidence?.status === "verified"
-  const selectedPlaceZoom = selectedPlace?.coordinate ? Math.min(selectedCoordinateIsVerified ? 16 : 13.5, offlineMapPack?.maxZoom ?? 19) : null
+  const selectedCoordinateIsStale = selectedCoordinateEvidence?.status === "stale" || Boolean(selectedCoordinateEvidence?.validUntil && day.date > selectedCoordinateEvidence.validUntil.slice(0, 10))
+  const selectedCoordinateIsVerified = selectedCoordinateEvidence?.status === "verified" && !selectedCoordinateIsStale
+  const selectedPlaceZoom = selectedPlace?.coordinate ? Math.min(selectedCoordinateIsVerified ? selectedPlace.coordinateKind === "venue_entrance" ? 17 : 15.5 : 13.5, offlineMapPack?.maxZoom ?? 19) : null
   const selectedRouteId = selectedLegId ?? selectedActivityId
   const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
   const geojsonRef = useRef(geojson)
@@ -381,14 +382,14 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       {selectedPlace?.coordinate && selectedPlaceZoom !== null && <button
         type="button"
         className="map-focus-button"
-        aria-label={locale === "ko" ? "대표 지점 보기" : "Focus point"}
-        title={selectedCoordinateIsVerified ? (locale === "ko" ? "확인된 좌표로 확대 · 입구 위치와 다를 수 있음" : "Focus verified coordinate · venue entrance may differ") : (locale === "ko" ? "대표 위치로 확대 · 입구 위치 아님" : "Focus representative point · not a confirmed venue entrance")}
+        aria-label={locale === "ko" ? "지도 점 보기" : "Focus point"}
+        title={selectedCoordinateIsStale ? (locale === "ko" ? "지도 점 근거가 오래되었습니다 · 다시 확인하세요" : "Focus point with stale source evidence") : selectedCoordinateIsVerified && selectedPlace.coordinateKind === "venue_entrance" ? (locale === "ko" ? "출처로 확인한 장소 입구로 확대" : "Focus the source-verified venue entrance") : selectedCoordinateIsVerified ? (locale === "ko" ? "확인된 좌표로 확대 · 장소 입구와 다를 수 있음" : "Focus verified point · venue entrance may differ") : (locale === "ko" ? "확인되지 않은 지도 점으로 확대" : "Focus point · source not verified")}
         data-focus-coordinate={`${selectedPlace.coordinate[0].toFixed(5)},${selectedPlace.coordinate[1].toFixed(5)}`}
         data-focus-zoom={selectedPlaceZoom}
         onClick={() => mapRef.current?.flyTo({ center: selectedPlace.coordinate!, zoom: selectedPlaceZoom, duration: 450 })}
       >
         <LocateFixed size={14} />
-        <span>{locale === "ko" ? "대표 지점 보기" : "Focus point"}</span>
+        <span>{locale === "ko" ? "지도 점 보기" : "Focus point"}</span>
       </button>}
       {status === "ready" && hasPlanEntries && !hasSourcedMapFeatures && <div className="map-empty-geometry" role="note" data-testid="map-no-sourced-geometry">
         <strong>{locale === "ko" ? "아직 지도에 표시할 근거가 없습니다" : "Nothing is mapped yet"}</strong>

@@ -16,7 +16,7 @@ import { preparePrivatePhoto } from "@/domain/private-photo"
 import { decryptPrivateBackup, encryptPrivateBackup, isEncryptedBackup } from "@/domain/private-backup"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip, TripPhoto } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, PlaceCoordinateKind, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip, TripPhoto } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
@@ -28,6 +28,7 @@ type Sheet = "compact" | "expanded" | "full"
 type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | "markdown" | "encrypted-backup" | null
 type PendingMarkdownImport = { fileName: string; source: string; preview: MarkdownItineraryPreview }
 type OpeningHoursInput = { opens: string; closes: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
+type PlaceCoordinateInput = { longitude: string; latitude: string; kind: PlaceCoordinateKind | ""; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 type FamilyAccessField = keyof Place["familyAccess"]
 type FamilyAccessInput = { value: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 type RouteLookupState = { targetId: string; status: "loading" | "error"; message: string } | null
@@ -418,6 +419,57 @@ export default function App() {
     return saved
   }
 
+  const savePlaceCoordinate = (placeId: string, values: PlaceCoordinateInput) => {
+    if (!store || !activeTrip) return false
+    const longitudeText = values.longitude.trim()
+    const latitudeText = values.latitude.trim()
+    if (Boolean(longitudeText) !== Boolean(latitudeText)) return false
+    let coordinate: Place["coordinate"] = null
+    if (longitudeText && latitudeText) {
+      const longitude = Number(longitudeText)
+      const latitude = Number(latitudeText)
+      if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180 || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !values.kind) return false
+      coordinate = [longitude, latitude]
+    }
+    const sourceUrl = values.sourceUrl.trim()
+    if (sourceUrl) {
+      try {
+        const source = new URL(sourceUrl)
+        if (source.protocol !== "https:" || source.username || source.password) return false
+      } catch { return false }
+    }
+    if (values.status === "verified" && (!coordinate || !values.kind || !sourceUrl || !values.checkedOn)) return false
+    if (values.checkedOn && !/^\d{4}-\d{2}-\d{2}$/.test(values.checkedOn)) return false
+    if (values.validUntil && !/^\d{4}-\d{2}-\d{2}$/.test(values.validUntil)) return false
+    if (values.checkedOn && values.validUntil && values.validUntil < values.checkedOn) return false
+    let saved = false
+    updateTrip((trip) => {
+      const place = trip.places.find((item) => item.id === placeId)
+      if (!place) return
+      const changed = coordinate?.[0] !== place.coordinate?.[0] || coordinate?.[1] !== place.coordinate?.[1]
+      if (coordinate && changed && !sourceUrl) return
+      const kindLabel = values.kind === "venue_entrance" ? "venue entrance" : values.kind === "facility_proxy" ? "facility point" : values.kind === "representative_point" ? "representative point" : "unknown point"
+      const note = coordinate
+        ? `${kindLabel} coordinate saved with ${values.status} status.${values.kind === "venue_entrance" && values.status === "verified" ? " The cited source identifies this entrance; recheck before visiting." : " This point is not confirmed as a venue entrance."}`
+        : "Active map coordinate removed; the earlier evidence remains in the trip history."
+      const evidence: Evidence = {
+        id: `coordinate:${id()}`, field: "coordinate", sourceUrl: sourceUrl || null,
+        sourceName: sourceUrl ? new URL(sourceUrl).hostname : null,
+        observedAt: values.checkedOn ? `${values.checkedOn}T12:00:00.000Z` : null,
+        validUntil: values.validUntil ? `${values.validUntil}T12:00:00.000Z` : null,
+        status: coordinate ? values.status : "unknown",
+        note,
+      }
+      place.coordinate = coordinate
+      place.coordinateKind = coordinate ? values.kind || null : null
+      place.evidence = [...place.evidence.filter((item) => item.field !== "coordinate"), evidence]
+      trip.evidence.push(evidence)
+      saved = true
+    })
+    if (saved) announce(activeTrip.locale === "ko" ? "장소 좌표와 근거를 이 기기에 저장했습니다." : "Place coordinate and evidence saved on this device.")
+    return saved
+  }
+
   const saveRouteProviderEndpoint = (value: string) => {
     const input = value.trim()
     if (!input) {
@@ -652,6 +704,8 @@ export default function App() {
     const longitudeText = String(form.get("longitude") || "").trim()
     const latitudeText = String(form.get("latitude") || "").trim()
     const sourceText = String(form.get("coordinateSource") || "").trim()
+    const coordinateKindValue = String(form.get("coordinateKind") || "")
+    const coordinateKind = ["venue_entrance", "representative_point", "facility_proxy"].includes(coordinateKindValue) ? coordinateKindValue as PlaceCoordinateKind : null
     const hasCoordinates = Boolean(longitudeText || latitudeText)
     let sourceUrl: string | null = null
     if (sourceText) {
@@ -684,11 +738,15 @@ export default function App() {
         setModalError(activeTrip.locale === "ko" ? "지도 위치에는 출처 HTTPS 링크가 필요합니다." : "Add an HTTPS source link before placing a coordinate on the map.")
         return
       }
+      if (!coordinateKind) {
+        setModalError(activeTrip.locale === "ko" ? "지도 점의 유형을 선택하세요." : "Choose what kind of map point this is.")
+        return
+      }
       coordinate = [longitude, latitude]
     }
     const hasPlaceDetails = Boolean(address || coordinate || sourceUrl)
     const place: Place | null = hasPlaceDetails ? {
-      id: id(), name: activity.title, localName: null, coordinate, address: address || null, sourceUrl,
+      id: id(), name: activity.title, localName: null, coordinate, coordinateKind: coordinate ? coordinateKind : null, address: address || null, sourceUrl,
       evidence: [{ id: id(), field: coordinate ? "coordinate" : "address", sourceUrl, sourceName: sourceUrl ? "User supplied source" : null, observedAt: new Date().toISOString(), validUntil: null, status: sourceUrl ? "unverified" : "unknown", note: coordinate ? "Coordinates entered with a source link; not independently verified." : "Location details entered by the user; not independently verified." }],
       familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [],
     } : null
@@ -1285,7 +1343,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -1326,8 +1384,9 @@ export default function App() {
         <details className="place-evidence-fields"><summary>{activeTrip.locale === "ko" ? "장소 위치 근거 (선택)" : "Place location evidence (optional)"}</summary>
           <label>{activeTrip.locale === "ko" ? "주소 또는 위치 메모" : "Address or location note"}<input name="placeAddress" maxLength={1000} /></label>
           <div className="form-grid"><label>{activeTrip.locale === "ko" ? "경도" : "Longitude"}<input name="longitude" type="number" min="-180" max="180" step="any" inputMode="decimal" /></label><label>{activeTrip.locale === "ko" ? "위도" : "Latitude"}<input name="latitude" type="number" min="-90" max="90" step="any" inputMode="decimal" /></label></div>
+          <label>{activeTrip.locale === "ko" ? "지도 점 유형" : "Map point type"}<select name="coordinateKind" defaultValue="representative_point"><option value="representative_point">{activeTrip.locale === "ko" ? "대표 지점" : "Representative point"}</option><option value="facility_proxy">{activeTrip.locale === "ko" ? "시설 지점" : "Facility point"}</option><option value="venue_entrance">{activeTrip.locale === "ko" ? "장소 입구" : "Venue entrance"}</option></select></label>
           <label>{activeTrip.locale === "ko" ? "위치 출처 링크 (HTTPS)" : "Location source link (HTTPS)"}<input name="coordinateSource" type="url" inputMode="url" autoComplete="off" placeholder="https://…" /></label>
-          <p className="form-note">{activeTrip.locale === "ko" ? "지도에 점을 표시하려면 경도·위도와 출처를 입력하세요. 직접 입력한 위치는 확인되지 않음으로 표시됩니다." : "To place a map pin, enter both coordinates and a source link. User-entered coordinates stay marked unverified."}</p>
+          <p className="form-note">{activeTrip.locale === "ko" ? "지도 점을 표시하려면 경도·위도와 출처를 입력하세요. 새 점은 미확인으로 표시되며, 대표 지점이나 시설 점은 입구로 간주하지 않습니다." : "To place a map point, enter both coordinates and a source. New points remain unverified; representative and facility points are not treated as entrances."}</p>
         </details>
         <div className="form-grid"><label>Type<select name="kind" defaultValue="place"><option value="place">Place</option><option value="meal">Meal</option><option value="rest">Rest</option><option value="transport">Transport</option><option value="event">Event</option><option value="logistics">Logistics</option></select></label><label>{t("priority")}<select name="priority" defaultValue="optional"><option value="core">{t("core")}</option><option value="strong">{t("strong")}</option><option value="optional">{t("optional")}</option><option value="recovery">{t("recovery")}</option></select></label></div>
         <div className="form-grid"><label>{t("start")}<input name="targetStart" type="time" /></label><label>{t("end")}<input name="targetEnd" type="time" /></label></div>
@@ -1516,7 +1575,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixed, onSaveOpeningHours, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
+function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixed, onSaveOpeningHours, onSavePlaceCoordinate, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -1542,8 +1601,19 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
   const weatherError = currentWeatherState?.error ?? ""
   const weatherUnavailable = weatherUnavailableReason(visitDate, trip.timezone, place?.coordinate)
   const coordinateEvidence = place?.evidence.find((item) => item.field === "coordinate")
+  const coordinateStatus: EvidenceStatus = coordinateEvidence?.validUntil && visitDate > coordinateEvidence.validUntil.slice(0, 10) ? "stale" : coordinateEvidence?.status ?? (place?.coordinate ? "unverified" : "unknown")
+  const coordinateInputFor = (): PlaceCoordinateInput => ({
+    longitude: place?.coordinate ? String(place.coordinate[0]) : "",
+    latitude: place?.coordinate ? String(place.coordinate[1]) : "",
+    kind: place?.coordinateKind ?? (place?.coordinate ? "representative_point" : ""),
+    status: coordinateEvidence?.status ?? (place?.coordinate ? "unverified" : "unknown"),
+    sourceUrl: coordinateEvidence?.sourceUrl ?? "",
+    checkedOn: coordinateEvidence?.observedAt?.slice(0, 10) ?? "",
+    validUntil: coordinateEvidence?.validUntil?.slice(0, 10) ?? "",
+  })
   const evidenceFieldLabel = (field: string) => {
     if (field === "opening_hours") return locale === "ko" ? "운영 시간" : "Opening hours"
+    if (field === "coordinate") return locale === "ko" ? "지도 좌표" : "Map coordinate"
     if (field.startsWith("familyAccess.")) {
       const accessField = field.slice("familyAccess.".length) as FamilyAccessField
       if (unknownFields.includes(accessField)) return t(fieldLabel[accessField])
@@ -1567,11 +1637,17 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
   const [accessField, setAccessField] = useState<FamilyAccessField>("stroller")
   const [accessValues, setAccessValues] = useState<FamilyAccessInput>(() => accessInputFor("stroller"))
   const [accessError, setAccessError] = useState("")
+  const [coordinateValues, setCoordinateValues] = useState<PlaceCoordinateInput>(() => coordinateInputFor())
+  const [coordinateError, setCoordinateError] = useState("")
   const [photoError, setPhotoError] = useState("")
   const [photoBusy, setPhotoBusy] = useState(false)
   function updateAccessValue<K extends keyof FamilyAccessInput>(field: K, value: FamilyAccessInput[K]) {
     setAccessValues((current) => ({ ...current, [field]: value }))
     setAccessError("")
+  }
+  function updateCoordinateValue<K extends keyof PlaceCoordinateInput>(field: K, value: PlaceCoordinateInput[K]) {
+    setCoordinateValues((current) => ({ ...current, [field]: value }))
+    setCoordinateError("")
   }
   function updateOpeningValue<K extends keyof OpeningHoursInput>(field: K, value: OpeningHoursInput[K]) {
     setOpeningValues((current) => ({ ...current, [field]: value }))
@@ -1626,6 +1702,47 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
       return
     }
     setAccessError("")
+  }
+  const handlePlaceCoordinateSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const hasLongitude = Boolean(coordinateValues.longitude.trim())
+    const hasLatitude = Boolean(coordinateValues.latitude.trim())
+    if (hasLongitude !== hasLatitude) {
+      setCoordinateError(locale === "ko" ? "경도와 위도를 모두 입력하거나 모두 비워 두세요." : "Enter both longitude and latitude, or leave both blank.")
+      return
+    }
+    if (hasLongitude && !coordinateValues.kind) {
+      setCoordinateError(locale === "ko" ? "지도 점 유형을 선택하세요." : "Choose a map point type.")
+      return
+    }
+    const sourceUrl = coordinateValues.sourceUrl.trim()
+    if (sourceUrl) {
+      try {
+        const source = new URL(sourceUrl)
+        if (source.protocol !== "https:" || source.username || source.password) throw new Error()
+      } catch {
+        setCoordinateError(locale === "ko" ? "출처는 자격 정보가 없는 HTTPS 링크여야 합니다." : "Use an HTTPS source without embedded credentials.")
+        return
+      }
+    }
+    if (coordinateValues.status === "verified" && (!hasLongitude || !coordinateValues.kind || !sourceUrl || !coordinateValues.checkedOn)) {
+      setCoordinateError(locale === "ko" ? "확인된 좌표에는 점 유형, 출처, 확인 날짜가 필요합니다." : "Verified coordinates need a point type, HTTPS source and checked date.")
+      return
+    }
+    const changed = hasLongitude && hasLatitude && (Number(coordinateValues.longitude) !== place?.coordinate?.[0] || Number(coordinateValues.latitude) !== place?.coordinate?.[1])
+    if (changed && !sourceUrl) {
+      setCoordinateError(locale === "ko" ? "새 좌표를 저장하려면 출처 HTTPS 링크가 필요합니다." : "Add an HTTPS source before saving a new coordinate.")
+      return
+    }
+    if (coordinateValues.checkedOn && coordinateValues.validUntil && coordinateValues.validUntil < coordinateValues.checkedOn) {
+      setCoordinateError(locale === "ko" ? "유효 종료일은 확인 날짜보다 빠를 수 없습니다." : "Expiry date cannot be earlier than the checked date.")
+      return
+    }
+    if (!place || !onSavePlaceCoordinate(place.id, coordinateValues)) {
+      setCoordinateError(locale === "ko" ? "좌표와 근거를 저장할 수 없습니다." : "Coordinate and evidence could not be saved.")
+      return
+    }
+    setCoordinateError("")
   }
   const handlePhotoSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1693,6 +1810,23 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
         </li>
       })}</ol>
     </details>}
+    {place && <section className="inspector-section place-coordinate-section">
+      <div className="opening-hours-heading"><h3>{locale === "ko" ? "지도 점과 출처" : "Map point & source"}</h3><span className={`evidence-pill ${coordinateStatus}`}>{coordinateStatus}</span></div>
+      <p className="coordinate-summary">{place.coordinate ? `${place.coordinate[0].toFixed(5)}, ${place.coordinate[1].toFixed(5)} · ${place.coordinateKind === "venue_entrance" ? (locale === "ko" ? "장소 입구" : "venue entrance") : place.coordinateKind === "facility_proxy" ? (locale === "ko" ? "시설 지점" : "facility point") : place.coordinateKind === "representative_point" ? (locale === "ko" ? "대표 지점" : "representative point") : t("unknown")}` : t("unknown")}</p>
+      <details className="place-coordinate-editor">
+        <summary>{locale === "ko" ? "좌표 유형과 근거 편집" : "Edit coordinate type and evidence"}</summary>
+        <form className="opening-hours-form" onSubmit={handlePlaceCoordinateSubmit}>
+          <div className="form-grid"><label>{locale === "ko" ? "경도" : "Longitude"}<input name="coordinateLongitude" type="number" min="-180" max="180" step="any" inputMode="decimal" value={coordinateValues.longitude} onChange={(event) => updateCoordinateValue("longitude", event.target.value)} /></label><label>{locale === "ko" ? "위도" : "Latitude"}<input name="coordinateLatitude" type="number" min="-90" max="90" step="any" inputMode="decimal" value={coordinateValues.latitude} onChange={(event) => updateCoordinateValue("latitude", event.target.value)} /></label></div>
+          <label>{locale === "ko" ? "지도 점 유형" : "Map point type"}<select name="coordinateKind" value={coordinateValues.kind} onChange={(event) => updateCoordinateValue("kind", event.target.value as PlaceCoordinateKind | "")}><option value="">{locale === "ko" ? "유형 미확인" : "Unknown point type"}</option><option value="representative_point">{locale === "ko" ? "대표 지점" : "Representative point"}</option><option value="facility_proxy">{locale === "ko" ? "시설 지점" : "Facility point"}</option><option value="venue_entrance">{locale === "ko" ? "장소 입구" : "Venue entrance"}</option></select></label>
+          <label>{locale === "ko" ? "근거 상태" : "Evidence status"}<select name="coordinateStatus" value={coordinateValues.status} onChange={(event) => updateCoordinateValue("status", event.target.value as EvidenceStatus)}>{(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"] as const).map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+          <label>{locale === "ko" ? "공식 또는 참고 출처 (HTTPS)" : "Official or reference source (HTTPS)"}<input name="coordinateSourceUrl" type="url" inputMode="url" placeholder="https://" value={coordinateValues.sourceUrl} onChange={(event) => updateCoordinateValue("sourceUrl", event.target.value)} /></label>
+          <div className="opening-hours-grid"><label>{locale === "ko" ? "확인 날짜" : "Checked on"}<input name="coordinateCheckedOn" type="date" value={coordinateValues.checkedOn} onChange={(event) => updateCoordinateValue("checkedOn", event.target.value)} /></label><label>{locale === "ko" ? "유효 종료일" : "Valid until"}<input name="coordinateValidUntil" type="date" value={coordinateValues.validUntil} onChange={(event) => updateCoordinateValue("validUntil", event.target.value)} /></label></div>
+          <p className="opening-hours-note">{locale === "ko" ? "대표 지점과 시설 지점은 장소 입구가 아닙니다. 확인된 좌표에는 출처와 확인 날짜가 필요합니다. 비우고 저장하면 지도 점을 제거합니다." : "Representative and facility points are not venue entrances. Verified coordinates need a source and checked date. Leave both coordinates blank to remove the active map point."}</p>
+          {coordinateError && <p className="form-error" role="alert">{coordinateError}</p>}
+          <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "좌표 저장" : "Save map point"}</Button>
+        </form>
+      </details>
+    </section>}
     {activity.transport ? <div className="inspector-section"><h3>{locale === "ko" ? "이동 구간" : "Travel segment"}</h3><dl className="inspector-facts">
       <div><dt>{locale === "ko" ? "출발" : "From"}</dt><dd>{origin?.name ?? t("unknown")}</dd></div>
       <div><dt>{locale === "ko" ? "도착" : "To"}</dt><dd>{place?.name ?? t("unknown")}</dd></div>
