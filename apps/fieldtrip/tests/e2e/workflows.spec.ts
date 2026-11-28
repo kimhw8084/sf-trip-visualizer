@@ -888,6 +888,8 @@ test("supported trip ZIP imports privately and branches its conditional alternat
       { id: "museum", name_ko: "Museum", name_ja: "博物館", coordinate_status: "not_sourced" },
     ],
     "routes.json": [{ id: "route-1", from: "station-a", to: "station-b", mode: "jr", geometry_status: "not_verified", geometry: [[139, 36], [140, 37]] }],
+    "places.geojson": { type: "FeatureCollection", attribution: "Synthetic fixture only", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [139, 36] }, properties: { status: "reference" } }] },
+    "FIELD_BOOK.html": "<html><body><h1>Synthetic Field Book</h1><p>Family logistics notes</p><script>alert('must stay inert')</script></body></html>",
     "transport.json": [{ id: "transport-1", from_place: "station-a", to_place: "station-b", mode: "jr", board: "Platform unknown", exit: "Exit unknown", departures: ["08:15", "09:15"], arrivals: ["08:45"], boarding_cutoff_min: 12, status: "prior timetable" }],
     "evidence.json": [{ id: "source-1", scope: "fixture schedule", url: "https://example.com/", status: "reference" }],
     "activity_runbook.json": [
@@ -999,6 +1001,28 @@ test("supported trip ZIP imports privately and branches its conditional alternat
   }
   await page.locator(".scenario-select").selectOption({ index: 0 })
   await expect(page.locator('.activity-card[data-activity-id="park-stop"]')).toHaveAttribute("data-status", "planned")
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  const sourceLibrary = page.locator(".source-library")
+  await expect(sourceLibrary).toBeVisible()
+  const sourceSearch = sourceLibrary.getByRole("searchbox", { name: /search source material|원본 자료 검색/i })
+  await sourceSearch.fill("FeatureCollection")
+  await expect(sourceLibrary.locator(".source-file")).toHaveCount(1)
+  await activate(page, sourceLibrary.getByRole("button", { name: /places\.geojson/i }))
+  await expect(sourceLibrary.locator(".source-file-content pre")).toContainText("FeatureCollection")
+  await sourceSearch.fill("FIELD_BOOK.html")
+  await expect(sourceLibrary.locator(".source-file")).toHaveCount(1)
+  await activate(page, sourceLibrary.getByRole("button", { name: /FIELD_BOOK\.html/i }))
+  await expect(sourceLibrary.locator(".source-file-content pre")).toContainText("Synthetic Field Book")
+  await expect(sourceLibrary.locator(".source-file-content pre")).not.toContainText("must stay inert")
+  await expect(page.locator(".toast-message")).toHaveCount(0)
+  await sourceLibrary.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }))
+  if (testInfo.project.name === "chromium") {
+    const sourceLibraryA11y = await new AxeBuilder({ page }).include(".source-library").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(sourceLibraryA11y.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    await page.screenshot({ path: "evidence/screenshots/imported-source-library.png", fullPage: false })
+  }
+  if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/imported-source-library-mobile.png", fullPage: false })
 })
 
 test.describe("Valhalla route reference provider flow", () => {
@@ -1265,6 +1289,15 @@ test.describe("private local acceptance (package path only)", () => {
     await activate(page, dateChips.nth(0))
     await activate(page, page.locator(".mobile-nav button:nth-child(4)"))
     await expect(page.locator(".booking-item")).toHaveCount(13)
+    await activate(page, page.locator(".mobile-nav button:nth-child(5)"))
+    const sourceLibrary = page.locator(".source-library")
+    await expect(sourceLibrary).toBeVisible()
+    const sourceSearch = sourceLibrary.getByRole("searchbox", { name: /search source material|원본 자료 검색/i })
+    await activate(page, sourceSearch)
+    await sourceSearch.fill("FeatureCollection")
+    await expect(sourceLibrary.locator(".source-file")).toHaveCount(1)
+    await activate(page, sourceLibrary.getByRole("button", { name: /places\.geojson/i }))
+    await expect(sourceLibrary.locator(".source-file-content pre")).toContainText("FeatureCollection")
 
     const imported = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -1287,6 +1320,7 @@ test.describe("private local acceptance (package path only)", () => {
       const files = (trip.legacySource as { files: Array<{ file: string; payload: unknown }> }).files
       const routePayload = files.find((file) => file.file === "routes.json")?.payload
       const routes = Array.isArray(routePayload) ? routePayload : routePayload && typeof routePayload === "object" ? (routePayload as { routes?: unknown[] }).routes ?? [] : []
+      const sourceGeoJSON = files.find((file) => file.file === "places.geojson")?.payload as { type?: string; features?: unknown[] } | undefined
       const bookings = trip.bookings as Array<{ confirmationCode: string | null; status: string }>
       const segments = activities.flatMap((activity) => Array.isArray(activity.segments) ? activity.segments as Array<{ geometry?: unknown; geometryQuality?: string; durationMinutes?: number | null }> : [])
       const mappedPlaces = (trip.places as Array<{ coordinate: [number, number] | null; coordinateKind?: string | null; evidence: Array<{ field: string; note: string }> }>).filter((place) => place.coordinate)
@@ -1296,6 +1330,7 @@ test.describe("private local acceptance (package path only)", () => {
         days: days.length,
         activities: activities.length,
         places: (trip.places as unknown[]).length,
+        sourceGeoJSONFeatures: sourceGeoJSON?.features?.length ?? 0,
         sourceRoutes: routes.length,
         unverifiedGeometry: activities.filter((activity) => (activity.transport as { geometryQuality?: string } | undefined)?.geometryQuality === "unknown").length,
         confirmedRoutes: activities.filter((activity) => (activity.transport as { geometryQuality?: string } | undefined)?.geometryQuality === "verified").length,
@@ -1310,7 +1345,7 @@ test.describe("private local acceptance (package path only)", () => {
         confirmationCodes: bookings.filter((booking) => Boolean(booking.confirmationCode)).length,
       }
     })
-    expect(imported).toEqual({ tripCount: 1, hasFirstRunDraft: false, days: 5, activities: 133, places: 65, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, mappedPlacesHaveExplicitPointType: true, mappedPlacesDoNotClaimEntrance: true, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
+    expect(imported).toEqual({ tripCount: 1, hasFirstRunDraft: false, days: 5, activities: 133, places: 65, sourceGeoJSONFeatures: 13, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, mappedPlacesHaveExplicitPointType: true, mappedPlacesDoNotClaimEntrance: true, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
   })
 
   test("Hokkaido map point editor keeps imported source points distinct from venue entrances", async ({ page }, testInfo) => {

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
 import {
   ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun, Footprints,
   Compass, Download, Flag, Heart, MapPin, Moon, MoreHorizontal, Plus, RotateCcw,
@@ -296,6 +296,11 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(""), 2300)
   }
 
+  const navigateToSection = (nextSection: Section) => {
+    setToast("")
+    setSection(nextSection)
+  }
+
   const queueUndoPersistence = (operation: () => Promise<void>) => {
     const pending = undoPersistence.current.then(operation)
     undoPersistence.current = pending.catch(() => {
@@ -503,7 +508,7 @@ export default function App() {
   const beginCoordinatePick = (placeId: string) => {
     setCoordinatePickPlaceId(placeId)
     setPendingMapCoordinate(null)
-    setSection("map")
+    navigateToSection("map")
     setSheet("compact")
     setInspectorOpen(false)
     window.clearTimeout(toastTimer.current)
@@ -532,7 +537,7 @@ export default function App() {
     }
     setCoordinatePickPlaceId(null)
     setPendingMapCoordinate(null)
-    setSection("plan")
+    navigateToSection("plan")
     setSheet("expanded")
     setInspectorOpen(true)
   }
@@ -756,7 +761,7 @@ export default function App() {
     const active = trip?.scenarios.find((item) => item.id === trip?.activeScenarioId)
     setSelectedDayId(active?.days[0]?.id ?? null)
     setSelectedActivityId(null)
-    setSection("plan")
+    navigateToSection("plan")
     setMapAllDates(false)
   }
 
@@ -787,7 +792,7 @@ export default function App() {
       setPendingAlternative(null)
       setModalError("")
       setDiffOpen(true)
-      setSection("plan")
+      navigateToSection("plan")
       setSheet("expanded")
       announce("A separate alternative branch is ready. Unselected stops and the maximum plan remain intact.")
     } catch (error) {
@@ -1108,7 +1113,7 @@ export default function App() {
       setSelectedActivityId(null)
       setSelectedLegId(null)
       setMapAllDates(false)
-      setSection("plan")
+      navigateToSection("plan")
       setSheet("expanded")
       announce(packageTrip ? "Trip package imported privately on this device." : "Validated backup imported.")
     } catch (error) {
@@ -1160,7 +1165,7 @@ export default function App() {
       setSelectedActivityId(null)
       setSelectedLegId(null)
       setMapAllDates(false)
-      setSection("plan")
+      navigateToSection("plan")
       setSheet("expanded")
       setModal(null)
       setPendingMarkdownImport(null)
@@ -1334,7 +1339,7 @@ export default function App() {
 
   return <div className={`app-shell ${isDark ? "is-dark" : ""}`} data-section={section} data-sheet={sheet} data-coordinate-pick={coordinatePickPlaceId ? "true" : "false"}>
     <header className="topbar">
-      <button type="button" className="brand" onClick={() => { setSection("plan"); setSelectedActivityId(null) }}><span className="brand-mark" aria-hidden="true">f.</span><span className="brand-wordmark">fieldtrip</span></button>
+      <button type="button" className="brand" onClick={() => { navigateToSection("plan"); setSelectedActivityId(null) }}><span className="brand-mark" aria-hidden="true">f.</span><span className="brand-wordmark">fieldtrip</span></button>
       <div className="trip-select-wrap">
         <select aria-label={t("library")} value={activeTrip.id} onChange={(event) => selectTrip(event.target.value)}>
           {tripOptions.map((trip) => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
@@ -1356,7 +1361,7 @@ export default function App() {
         <div className="sheet-grip" onPointerDown={onSheetPointerDown} onPointerMove={onSheetPointerMove} onPointerUp={onSheetPointerUp} onPointerCancel={onSheetPointerCancel} role="separator" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={2} aria-valuenow={sheet === "compact" ? 0 : sheet === "expanded" ? 1 : 2} aria-controls="plan-pane" aria-label="Drag to resize itinerary sheet" tabIndex={0} onKeyDown={(event) => { if (event.key === "ArrowUp") setSheet("full"); if (event.key === "ArrowDown") setSheet("compact") }}><span /></div>
         {section === "plan" || section === "map" ? <>
           <div className="plan-heading">
-            <div className="plan-title-row"><h1>{activeTrip.name}</h1><button type="button" className="icon-button quiet" aria-label="Trip library actions" onClick={() => setSection("more")}><MoreHorizontal size={18} /></button></div>
+            <div className="plan-title-row"><h1>{activeTrip.name}</h1><button type="button" className="icon-button quiet" aria-label="Trip library actions" onClick={() => navigateToSection("more")}><MoreHorizontal size={18} /></button></div>
             <p>{activeTrip.locale === "ko" ? `${days.length}일` : `${days.length} ${days.length === 1 ? "day" : "days"}`} · {activeTrip.timezone} · <span className="local-pill">{t("private")}</span></p>
           </div>
           <nav className="date-strip" aria-label={t("days")}>
@@ -1395,7 +1400,7 @@ export default function App() {
               </ul>}
             </details>
             <div className="plan-actions">
-              <Button className="desktop-today" size="sm" variant="outline" onClick={() => setSection("today")}><Compass size={14} /> {t("today")}</Button>
+              <Button className="desktop-today" size="sm" variant="outline" onClick={() => navigateToSection("today")}><Compass size={14} /> {t("today")}</Button>
               <Button size="sm" variant="outline" onClick={() => { setModal("scenario"); setModalError("") }}><Flag size={14} /> {t("branch")}</Button>
               <Button className="undo-action" size="sm" variant="outline" onClick={undo}><Undo2 size={14} /> Undo</Button>
               <Button size="sm" variant="outline" aria-label={t("reviewChanges")} onClick={() => setDiffOpen((value) => !value)}><span className="diff-dot" /> {activeTrip.locale === "ko" ? "변경" : "Changes"}</Button>
@@ -1478,14 +1483,14 @@ export default function App() {
 
       <main className="map-region" aria-label={t("map")}>
         <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} coordinatePicking={Boolean(coordinatePickPlaceId && (offlineMapPack || onlineBasemap))} previewCoordinate={pendingMapCoordinate} onOfflinePackError={reportOfflineMapPackError} onPickCoordinate={(coordinate) => setPendingMapCoordinate(coordinate)} onMapCenterChange={setMapCenter} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null); setInspectorOpen(true) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId); setInspectorOpen(true) }} /></Suspense>
-        {damagedOfflineMapPack && (section === "map" || section === "plan") && <div className="map-pack-alert" role="alert" data-testid="offline-map-recovery"><span>{activeTrip.locale === "ko" ? "오프라인 지도를 복구해야 합니다. 여행 일정은 계속 사용할 수 있습니다." : "Offline map needs repair. Your itinerary remains available."}</span><Button size="sm" variant="outline" onClick={() => setSection("more")}>{activeTrip.locale === "ko" ? "복구" : "Repair"}</Button><Button size="sm" variant="outline" onClick={() => void uninstallOfflineMapPack()}>{activeTrip.locale === "ko" ? "지도 제거" : "Remove map"}</Button></div>}
+        {damagedOfflineMapPack && (section === "map" || section === "plan") && <div className="map-pack-alert" role="alert" data-testid="offline-map-recovery"><span>{activeTrip.locale === "ko" ? "오프라인 지도를 복구해야 합니다. 여행 일정은 계속 사용할 수 있습니다." : "Offline map needs repair. Your itinerary remains available."}</span><Button size="sm" variant="outline" onClick={() => navigateToSection("more")}>{activeTrip.locale === "ko" ? "복구" : "Repair"}</Button><Button size="sm" variant="outline" onClick={() => void uninstallOfflineMapPack()}>{activeTrip.locale === "ko" ? "지도 제거" : "Remove map"}</Button></div>}
         {coordinatePickPlaceId && <section className="map-pick-banner" role="region" aria-label={activeTrip.locale === "ko" ? "지도 점 선택" : "Pick a map point"}>
           <div className="map-pick-copy"><strong>{pendingMapCoordinate ? (activeTrip.locale === "ko" ? "이 점을 저장할까요?" : "Save this point?") : (activeTrip.locale === "ko" ? "지도에서 점 선택" : "Choose a point on the map")}</strong><span>{pendingMapCoordinate ? (activeTrip.locale === "ko" ? "추정 대표 지점 · 장소 입구 확인 안 됨" : "Estimated representative point · entrance not confirmed") : offlineMapPack || onlineBasemap ? (activeTrip.locale === "ko" ? "눌러 위치를 선택하거나 지도 중심 사용을 누르세요. 저장 시 추정치로 표시됩니다." : "Tap the map, or choose its center with the button. The point is saved as an estimate.") : (activeTrip.locale === "ko" ? "오프라인 팩을 설치하거나 온라인 지도를 불러오세요. 온라인 지도는 보이는 영역을 OSM에 요청하며 일정은 기기에 남습니다." : "Install an offline pack or load an online map. Online tiles share the visible map area with OSM; trip details stay on this device.")}</span>
             {pendingMapCoordinate && <output>{Math.abs(pendingMapCoordinate[1]).toFixed(5)}° {pendingMapCoordinate[1] >= 0 ? "N" : "S"} · {Math.abs(pendingMapCoordinate[0]).toFixed(5)}° {pendingMapCoordinate[0] >= 0 ? "E" : "W"}</output>}
           </div>
           <div className="map-pick-actions">
             {pendingMapCoordinate ? <><Button type="button" size="sm" onClick={savePickedCoordinate}><Check size={14} />{activeTrip.locale === "ko" ? "추정치로 저장" : "Save estimate"}</Button><Button type="button" size="sm" variant="outline" onClick={() => setPendingMapCoordinate(null)}>{activeTrip.locale === "ko" ? "다시 선택" : "Choose again"}</Button></> : offlineMapPack || onlineBasemap ? <Button type="button" size="sm" variant="outline" disabled={!mapCenter} onClick={() => { if (mapCenter) setPendingMapCoordinate(mapCenter) }}><MapPin size={14} />{activeTrip.locale === "ko" ? "지도 중심 사용" : "Choose map center"}</Button> : <Button type="button" size="sm" onClick={() => setOnlineBasemap(true)}>{activeTrip.locale === "ko" ? "온라인 지도 불러오기" : "Load online map"}</Button>}
-            <Button type="button" size="sm" variant="ghost" onClick={() => { setCoordinatePickPlaceId(null); setPendingMapCoordinate(null); setSection("plan"); setSheet("expanded"); setInspectorOpen(true) }}><X size={14} />{activeTrip.locale === "ko" ? "취소" : "Cancel"}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setCoordinatePickPlaceId(null); setPendingMapCoordinate(null); navigateToSection("plan"); setSheet("expanded"); setInspectorOpen(true) }}><X size={14} />{activeTrip.locale === "ko" ? "취소" : "Cancel"}</Button>
           </div>
         </section>}
         <div className="map-top-controls">
@@ -1504,16 +1509,16 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
         {toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
-        <button type="button" className={section === "map" ? "active" : ""} onClick={() => { setSection("map"); setSheet("compact") }}><MapPin size={17} /><span>{t("map")}</span></button>
-        <button type="button" className={section === "plan" ? "active" : ""} onClick={() => { setSection("plan"); setSheet("expanded") }}><CalendarDays size={17} /><span>{t("plan")}</span></button>
-        <button type="button" className={section === "today" ? "active" : ""} onClick={() => { setSection("today"); setSheet("full") } }><Compass size={17} /><span>{t("today")}</span></button>
-        <button type="button" className={section === "bookings" ? "active" : ""} onClick={() => { setSection("bookings"); setSheet("expanded") }}><WalletCards size={17} /><span>{t("bookings")}</span></button>
-        <button type="button" className={section === "more" ? "active" : ""} onClick={() => { setSection("more"); setSheet("full") }}><MoreHorizontal size={17} /><span>{t("more")}</span></button>
+        <button type="button" className={section === "map" ? "active" : ""} onClick={() => { navigateToSection("map"); setSheet("compact") }}><MapPin size={17} /><span>{t("map")}</span></button>
+        <button type="button" className={section === "plan" ? "active" : ""} onClick={() => { navigateToSection("plan"); setSheet("expanded") }}><CalendarDays size={17} /><span>{t("plan")}</span></button>
+        <button type="button" className={section === "today" ? "active" : ""} onClick={() => { navigateToSection("today"); setSheet("full") } }><Compass size={17} /><span>{t("today")}</span></button>
+        <button type="button" className={section === "bookings" ? "active" : ""} onClick={() => { navigateToSection("bookings"); setSheet("expanded") }}><WalletCards size={17} /><span>{t("bookings")}</span></button>
+        <button type="button" className={section === "more" ? "active" : ""} onClick={() => { navigateToSection("more"); setSheet("full") }}><MoreHorizontal size={17} /><span>{t("more")}</span></button>
       </nav>
     </div>
 
@@ -1657,6 +1662,53 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
   </div>
 }
 
+type ImportedSourceFile = NonNullable<Trip["legacySource"]>["files"][number]
+
+function readableSourceText(file: ImportedSourceFile): string {
+  if (typeof file.payload !== "string") return JSON.stringify(file.payload, null, 2)
+  if (!file.file.toLowerCase().endsWith(".html")) return file.payload
+  const entities: Record<string, string> = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }
+  return file.payload
+    .replace(/<(script|style|noscript|iframe)[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/(?:p|div|li|tr|h[1-6]|section|article|header|footer|table|ul|ol|blockquote|main|aside|nav)\s*>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&(nbsp|amp|lt|gt|quot);|&#39;/gi, (entity) => entities[entity.toLowerCase()] ?? entity)
+    .replace(/[ \t]+/g, " ")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[]; locale: Locale }) {
+  const [query, setQuery] = useState("")
+  const [openFile, setOpenFile] = useState<string | null>(null)
+  const documents = useMemo(() => files.map((file) => ({ file, text: readableSourceText(file) })), [files])
+  const visibleDocuments = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase()
+    return normalized ? documents.filter(({ file, text }) => file.file.toLocaleLowerCase().includes(normalized) || text.toLocaleLowerCase().includes(normalized)) : documents
+  }, [documents, query])
+  if (!files.length) return null
+  return <section className="tool-section package-section source-library" aria-label={locale === "ko" ? "가져온 원본 자료" : "Imported source material"}>
+    <div className="source-library-heading"><h3>{locale === "ko" ? "가져온 원본 자료" : "Imported source material"}</h3><span>{files.length} {locale === "ko" ? "개 파일" : "files"}</span></div>
+    <p>{locale === "ko" ? "이 자료는 이 기기에 보관되며 백업에 포함됩니다." : "Stored on this device and included in your trip backup."}</p>
+    <label className="source-search">{locale === "ko" ? "원본 자료 검색" : "Search source material"}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={locale === "ko" ? "장소, 운행, 메모 검색" : "Find a place, route, or note"} /></label>
+    <div className="source-file-list">
+      {visibleDocuments.map(({ file, text }) => {
+        const isOpen = openFile === file.file
+        const kind = file.file.split(".").at(-1)?.toUpperCase() ?? "FILE"
+        return <article className="source-file" key={file.file}>
+          <button type="button" className="source-file-toggle" aria-expanded={isOpen} onClick={() => setOpenFile(isOpen ? null : file.file)}>
+            <span><strong>{file.file}</strong><small>{kind} · {Math.ceil(new TextEncoder().encode(text).length / 1024)} KB</small></span><ChevronDown size={15} aria-hidden="true" />
+          </button>
+          {isOpen && <div className="source-file-content"><pre>{text}</pre><small>SHA-256 · {file.sha256}</small></div>}
+        </article>
+      })}
+      {!visibleDocuments.length && <p className="source-empty">{locale === "ko" ? "일치하는 원본 자료가 없습니다." : "No source files match this search."}</p>}
+    </div>
+  </section>
+}
+
 function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; damagedOfflineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const [routeEndpointInput, setRouteEndpointInput] = useState(routeProviderEndpoint)
@@ -1714,6 +1766,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
       </>}
     </section>
     <section className="tool-section"><h3>{locale === "ko" ? "현재 여행" : "Current trip"}</h3><p>{trip.name} · {trip.timezone}</p><p>{trip.legacySource ? `Imported source files · ${trip.legacySource.files.length}` : "Personal trip"}</p></section>
+    <ImportedSourceLibrary files={trip.legacySource?.files ?? []} locale={locale} />
     {trip.familyProfile && <section className="tool-section package-section"><h3>{locale === "ko" ? "여행 인원 및 돌봄" : "Travel party & care"}</h3>
       <p>{trip.familyProfile.adults ?? (locale === "ko" ? "미확인" : "Unknown")} {locale === "ko" ? "명 성인" : "adults"} · {trip.familyProfile.infantAgeMonths === null ? (locale === "ko" ? "영아 나이 미확인" : "infant age unknown") : `${trip.familyProfile.infantAgeMonths} ${locale === "ko" ? "개월 영아" : "month infant"}`}</p>
       {trip.familyProfile.policies.length > 0 && <details className="package-details"><summary>{locale === "ko" ? `가족 정책 · ${trip.familyProfile.policies.length}` : `Family policies · ${trip.familyProfile.policies.length}`}</summary><ul>{trip.familyProfile.policies.map((item, index) => <li key={index}>{item}</li>)}</ul></details>}

@@ -93,7 +93,7 @@ function archiveFiles(data: Uint8Array): Record<string, Uint8Array> {
   let count = 0
   const seen = new Set<string>()
   const filter = (info: UnzipFileInfo) => {
-    if (info.name.includes("/") || info.name.includes("\\") || !/\.(json|md|html)$/i.test(info.name)) return false
+    if (info.name.includes("/") || info.name.includes("\\") || !/\.(json|geojson|md|html)$/i.test(info.name)) return false
     if (seen.has(info.name)) throw new Error("Trip package contains duplicate file names.")
     seen.add(info.name)
     count += 1
@@ -109,7 +109,7 @@ function archiveFiles(data: Uint8Array): Record<string, Uint8Array> {
 function decode(files: Record<string, Uint8Array>): Map<string, unknown> {
   return new Map(Object.entries(files).map(([name, bytes]) => {
     const source = strFromU8(bytes)
-    return [name, name.endsWith(".json") ? JSON.parse(source) as unknown : source]
+    return [name, /\.(json|geojson)$/i.test(name) ? JSON.parse(source) as unknown : source]
   }))
 }
 function sourceUrlFor(ids: unknown, evidenceById: Map<string, Evidence>): string | null {
@@ -311,7 +311,7 @@ export function importV11TripZip(data: Uint8Array): Trip {
   const planningConstraints = Object.entries(constraints).map(([key, value]) => (key.replaceAll("_", " ") + ": " + (Array.isArray(value) ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value))).slice(0, 3000))
   const sourceFiles = Object.entries(files).map(([file, bytes]) => {
     const source = strFromU8(bytes)
-    return { file, sha256: hash(bytes), payload: file.endsWith(".json") ? JSON.parse(source) as unknown : source }
+    return { file, sha256: hash(bytes), payload: /\.(json|geojson)$/i.test(file) ? JSON.parse(source) as unknown : source }
   })
   const bookings: Booking[] = rows(payloads.get("reservations.json")).map((item, index) => {
     const signal = (str(item.id) + " " + str(item.pre_request_candidate)).toLowerCase()

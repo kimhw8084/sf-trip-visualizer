@@ -87,6 +87,23 @@ describe("interchange trip package import", () => {
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
   })
 
+  it("retains source GeoJSON for review without promoting candidate points to the active map", () => {
+    const geojson = {
+      type: "FeatureCollection",
+      attribution: "Fixture attribution",
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [139, 35] }, properties: { status: "sourced_candidate_only" } }],
+    }
+    const trip = importV11TripZip(packageBytes({
+      "places.json": [{ id: "candidate", name_ko: "Candidate", coordinate_status: "sourced_candidate_only", coordinate: [139, 35] }],
+      "places.geojson": geojson,
+    }))
+    const sourceMap = trip.legacySource?.files.find((file) => file.file === "places.geojson")
+    expect(sourceMap?.payload).toEqual(geojson)
+    expect(sourceMap?.sha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(trip.places[0].coordinate).toBeNull()
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
+  })
+
   it("rejects packages with an unsupported interchange version", () => {
     expect(() => importV11TripZip(packageBytes({ "trip.json": { schema_version: "future-version" } }))).toThrow(/unsupported trip package version/i)
   })
