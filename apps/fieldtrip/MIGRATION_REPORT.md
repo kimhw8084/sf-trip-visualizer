@@ -5,6 +5,7 @@
 **Verified source/test SHA:** `9e46b027e5ab1dad22fc48fcea0752ea93b838e3` (tree `a2893849a8f35357def7d1f4801cf0fd175908c4`)
 **Screenshot evidence:** `9e46b027e5ab1dad22fc48fcea0752ea93b838e3` (fresh-start desktop/mobile, Portland cross-browser flows, synthetic route and offline checks; no private Hokkaido screenshots)
 **Performance evidence:** [`evidence/performance-smoke-first-run-2026-11-27.json`](./evidence/performance-smoke-first-run-2026-11-27.json), measured with [`scripts/perf-smoke.mjs`](./scripts/perf-smoke.mjs)
+**Screenshot/performance evidence commit:** `fdef74a82e4d185f58db45e227a53ec27cf03f46` (tree `13d2ff1cf0a463b0d867125d8f4d34c5ea873c05`); contains documentation and refreshed synthetic evidence only. Tested application source remains at the exact SHA above.
 **Reference repository:** `https://github.com/kimhw8084/sf-trip-visualizer`
 **Inspected upstream `main` SHA:** `b6be80c93c47a8d3341be9b15ed0d24e69508e4a`
 **Date:** 2026-11-27 (America/Chicago)
