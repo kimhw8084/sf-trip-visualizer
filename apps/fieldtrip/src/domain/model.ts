@@ -214,6 +214,14 @@ export interface FamilyProfile {
   operatorQuestions: string[]
 }
 
+export interface TripPhoto {
+  id: string
+  dataUrl: string
+  caption: string
+  rights: "creator" | "permission"
+  addedAt: string
+}
+
 export interface ConditionalPlan {
   id: string
   day: string | null
@@ -249,6 +257,7 @@ export interface Trip {
   activeScenarioId: string
   scenarios: Scenario[]
   places: Place[]
+  photos?: TripPhoto[]
   bookings: Booking[]
   costs: CostLine[]
   evidence: Evidence[]

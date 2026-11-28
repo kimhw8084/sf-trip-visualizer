@@ -504,6 +504,77 @@ test("new map locations require sourced paired coordinates and stay unverified",
   })
 })
 
+test("private place photos require a rights declaration and stay inside the local backup", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "Photo processing and backup round-trip are exercised once in Chromium.")
+  await activate(page, page.locator(".add-activity-button"))
+  const activityDialog = page.getByRole("dialog")
+  await activityDialog.locator('[name="title"]').fill("Synthetic private photo stop")
+  await activityDialog.locator(".place-evidence-fields summary").click()
+  await activityDialog.locator('[name="placeAddress"]').fill("Synthetic local photo fixture")
+  await activate(page, activityDialog.getByRole("button", { name: "Save" }))
+
+  const photoEditor = page.locator(".private-photo-editor")
+  await expect(photoEditor).toBeVisible()
+  await photoEditor.locator("summary").click()
+  const pngBase64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 2
+    canvas.height = 2
+    const context = canvas.getContext("2d")!
+    context.fillStyle = "#52745e"
+    context.fillRect(0, 0, 2, 2)
+    return canvas.toDataURL("image/png").split(",")[1]
+  })
+  await photoEditor.locator('[name="photo"]').setInputFiles({
+    name: "fixture.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(pngBase64, "base64"),
+  })
+  await photoEditor.locator('[name="caption"]').fill("Synthetic test image")
+  await photoEditor.locator('[name="rights"]').selectOption("permission")
+  await photoEditor.locator('[name="rightsConfirmed"]').check()
+  await activate(page, photoEditor.getByRole("button", { name: "Save photo" }))
+  const photoCard = page.getByTestId("private-photo-item")
+  await expect(photoCard).toContainText("Synthetic test image")
+  await expect(photoCard.locator("img")).toHaveAttribute("src", /^data:image\/jpeg;base64,/)
+  await page.screenshot({ path: "evidence/screenshots/private-photo-attachment.png", fullPage: false })
+
+  const photoStore = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    return { photos: trip.photos as Array<Record<string, unknown>>, placePhotoIds: (trip.places as Array<Record<string, unknown>>).flatMap((place) => place.photoIds as string[]) }
+  })
+  expect(photoStore.photos).toHaveLength(1)
+  expect(photoStore.photos[0]).toMatchObject({ caption: "Synthetic test image", rights: "permission" })
+  expect(photoStore.photos[0].dataUrl).toEqual(expect.stringMatching(/^data:image\/jpeg;base64,/))
+  expect(photoStore.placePhotoIds).toContain(photoStore.photos[0].id)
+
+  await activate(page, page.locator(".plan-title-row button"))
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator(".more-panel").getByRole("button", { name: "Export backup" }).click(),
+  ])
+  const downloadPath = await download.path()
+  expect(downloadPath).not.toBeNull()
+  const exported = JSON.parse(readFileSync(downloadPath!, "utf8")) as { activeTripId: string; trips: Array<{ id: string; photos?: { id: string; dataUrl: string }[] }> }
+  const exportedTrip = exported.trips.find((trip) => trip.id === exported.activeTripId)!
+  expect(exportedTrip.photos).toHaveLength(1)
+  expect(exportedTrip.photos?.[0].dataUrl).toMatch(/^data:image\/jpeg;base64,/)
+
+  await activate(page, page.getByRole("button", { name: "Remove photo" }))
+  await expect(page.getByTestId("private-photo-item")).toHaveCount(0)
+})
+
 test("undo snapshots survive a reload in the same local browser", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Persistent history regression runs once against Chromium IndexedDB.")
   const dateChips = page.locator(".date-chip:not(.all-days)")

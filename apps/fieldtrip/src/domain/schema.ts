@@ -174,6 +174,14 @@ const booking = z.object({
   costLineId: z.string().max(160).nullable(),
 })
 
+const tripPhoto = z.object({
+  id: z.string().regex(/^user-photo:[a-zA-Z0-9-]{1,120}$/),
+  dataUrl: z.string().max(1_100_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/),
+  caption: z.string().max(300),
+  rights: z.enum(["creator", "permission"]),
+  addedAt: z.string().datetime(),
+})
+
 const trip = z.object({
   id: z.string().min(1).max(160),
   name: z.string().min(1).max(240),
@@ -185,6 +193,7 @@ const trip = z.object({
   activeScenarioId: z.string().min(1).max(160),
   scenarios: z.array(scenario).min(1).max(100),
   places: z.array(place).max(10000),
+  photos: z.array(tripPhoto).max(8).optional(),
   bookings: z.array(booking).max(10000),
   costs: z.array(cost).max(10000),
   evidence: z.array(evidence).max(10000),
@@ -209,6 +218,7 @@ export const appStoreSchema = z.object({
   activeTripId: z.string().min(1).max(160),
   trips: z.array(trip).min(1).max(50),
 }).superRefine((store, ctx) => {
+  let totalPrivatePhotoChars = 0
   if (!store.trips.some((item) => item.id === store.activeTripId)) {
     ctx.addIssue({ code: "custom", message: "Active trip does not exist.", path: ["activeTripId"] })
   }
@@ -218,6 +228,18 @@ export const appStoreSchema = z.object({
     }
     if (!item.scenarios.some((scenarioItem) => scenarioItem.id === item.activeScenarioId)) {
       ctx.addIssue({ code: "custom", message: "Active scenario does not exist.", path: ["trips", tripIndex, "activeScenarioId"] })
+    }
+    const tripPhotos = item.photos ?? []
+    totalPrivatePhotoChars += tripPhotos.reduce((total, photo) => total + photo.dataUrl.length, 0)
+    if (tripPhotos.reduce((total, photo) => total + photo.dataUrl.length, 0) > 6_000_000) {
+      ctx.addIssue({ code: "custom", message: "Private trip photos exceed the backup size limit.", path: ["trips", tripIndex, "photos"] })
+    }
+    const photoIds = new Set<string>()
+    const linkedPhotoIds = new Set(item.places.flatMap((placeItem) => placeItem.photoIds))
+    for (const [photoIndex, photoItem] of tripPhotos.entries()) {
+      if (photoIds.has(photoItem.id)) ctx.addIssue({ code: "custom", message: "Private photo IDs must be unique.", path: ["trips", tripIndex, "photos", photoIndex, "id"] })
+      if (!linkedPhotoIds.has(photoItem.id)) ctx.addIssue({ code: "custom", message: "Every private photo must be linked to a place.", path: ["trips", tripIndex, "photos", photoIndex, "id"] })
+      photoIds.add(photoItem.id)
     }
     for (const [placeIndex, placeItem] of item.places.entries()) {
       for (const [field, value] of Object.entries(placeItem.familyAccess)) {
@@ -248,6 +270,9 @@ export const appStoreSchema = z.object({
         }
       }
     }
+  }
+  if (totalPrivatePhotoChars > 6_000_000) {
+    ctx.addIssue({ code: "custom", message: "Private trip photos exceed the total backup size limit.", path: ["trips"] })
   }
 })
 

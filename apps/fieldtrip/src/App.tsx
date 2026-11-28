@@ -12,9 +12,10 @@ import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
+import { preparePrivatePhoto } from "@/domain/private-photo"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
-import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip } from "@/domain/model"
+import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip, TripPhoto } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
@@ -74,6 +75,26 @@ function newTrip(name: string, date: string, timezone: string): Trip {
 
 function cloneStore(value: AppStore): AppStore {
   return structuredClone(value)
+}
+
+function withoutPrivatePhotoAssets(value: AppStore): AppStore {
+  const snapshot = cloneStore(value)
+  for (const trip of snapshot.trips) delete trip.photos
+  return snapshot
+}
+
+function preserveCurrentPrivatePhotos(snapshot: AppStore, current: AppStore): AppStore {
+  const restored = cloneStore(snapshot)
+  for (const trip of restored.trips) {
+    const currentTrip = current.trips.find((item) => item.id === trip.id)
+    const photos = currentTrip?.photos ?? []
+    const existingPhotoIds = new Set(photos.map((photo) => photo.id))
+    trip.photos = photos.filter((photo) => trip.places.some((place) => place.photoIds.includes(photo.id)))
+    for (const place of trip.places) {
+      place.photoIds = place.photoIds.filter((photoId) => !photoId.startsWith("user-photo:") || existingPhotoIds.has(photoId))
+    }
+  }
+  return restored
 }
 
 function itineraryTime(activity: Activity, locale: Locale) {
@@ -244,7 +265,7 @@ export default function App() {
   }
 
   const pushUndoState = (previous: AppStore) => {
-    const snapshot = cloneStore(previous)
+    const snapshot = withoutPrivatePhotoAssets(previous)
     undoStack.current.push(snapshot)
     if (undoStack.current.length > 25) undoStack.current.shift()
     queueUndoPersistence(() => saveUndoSnapshot(snapshot))
@@ -267,6 +288,35 @@ export default function App() {
     if (!trip) return
     edit(trip)
     commit(next, recordUndo)
+  }
+
+  const addPrivatePhoto = (placeId: string, photo: TripPhoto) => {
+    if (!activeTrip || !activeTrip.places.some((place) => place.id === placeId)) return false
+    const photos = activeTrip.photos ?? []
+    const allPhotoChars = store?.trips.reduce((total, trip) => total + (trip.photos ?? []).reduce((tripTotal, item) => tripTotal + item.dataUrl.length, 0), 0) ?? 0
+    if (photos.length >= 8 || photos.reduce((total, item) => total + item.dataUrl.length, 0) + photo.dataUrl.length > 6_000_000 || allPhotoChars + photo.dataUrl.length > 6_000_000) return false
+    updateTrip((trip) => {
+      const place = trip.places.find((item) => item.id === placeId)
+      if (!place) return
+      place.photoIds = [...new Set([...place.photoIds, photo.id])]
+      trip.photos = [...(trip.photos ?? []), photo]
+    }, false)
+    announce(activeTrip.locale === "ko" ? "사진이 이 기기에 저장되었습니다." : "Photo saved on this device.")
+    return true
+  }
+
+  const removePrivatePhoto = (placeId: string, photoId: string) => {
+    if (!activeTrip) return false
+    const stored = activeTrip.photos?.some((photo) => photo.id === photoId)
+    if (!stored) return false
+    updateTrip((trip) => {
+      const place = trip.places.find((item) => item.id === placeId)
+      if (!place) return
+      place.photoIds = place.photoIds.filter((id) => id !== photoId)
+      trip.photos = (trip.photos ?? []).filter((photo) => photo.id !== photoId)
+    }, false)
+    announce(activeTrip.locale === "ko" ? "사진을 제거했습니다." : "Photo removed.")
+    return true
   }
 
   const changeScenario = (edit: (scenario: Scenario) => Scenario | void, reason: string, editTrip?: (trip: Trip) => void) => {
@@ -475,8 +525,9 @@ export default function App() {
   }
 
   const undo = async () => {
-    const previous = undoStack.current.pop()
-    if (!previous) { announce("No change to undo."); return }
+    const snapshot = undoStack.current.pop()
+    if (!snapshot) { announce("No change to undo."); return }
+    const previous = preserveCurrentPrivatePhotos(snapshot, store ?? snapshot)
     setStore(previous)
     setIsSaving(true)
     try {
@@ -767,7 +818,12 @@ export default function App() {
 
   const exportBackup = () => {
     if (!store) return
-    const blob = new Blob([JSON.stringify(store, null, 2)], { type: "application/json" })
+    const backup = JSON.stringify(store, null, 2)
+    if (new TextEncoder().encode(backup).byteLength > 10_000_000) {
+      announce("Backup exceeds the 10 MB import limit. Remove some local photos or trip data before exporting.")
+      return
+    }
+    const blob = new Blob([backup], { type: "application/json" })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement("a")
     anchor.href = url
@@ -1171,7 +1227,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -1377,7 +1433,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixed, onSaveOpeningHours, onSaveFamilyAccess, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
+function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixed, onSaveOpeningHours, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -1393,6 +1449,7 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
   const openingEvidence = activityEvidence.find((item) => item.field === "opening_hours")
   const openingStatus = activity.openingWindow?.validUntil && visitDate > activity.openingWindow.validUntil ? "stale" : openingEvidence?.status ?? activity.openingWindow?.status ?? "unknown"
   const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
+  const privatePhotos = (trip.photos ?? []).filter((photo) => place?.photoIds.includes(photo.id))
   const [weatherState, setWeatherState] = useState<{ key: string; requestId: number; lookup: WeatherLookup | null; loading: boolean; error: string } | null>(null)
   const weatherRequestSequence = useRef(0)
   const weatherKey = `${activity.id}\u001f${visitDate}\u001f${trip.timezone}\u001f${place?.coordinate?.join(",") ?? ""}`
@@ -1427,6 +1484,8 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
   const [accessField, setAccessField] = useState<FamilyAccessField>("stroller")
   const [accessValues, setAccessValues] = useState<FamilyAccessInput>(() => accessInputFor("stroller"))
   const [accessError, setAccessError] = useState("")
+  const [photoError, setPhotoError] = useState("")
+  const [photoBusy, setPhotoBusy] = useState(false)
   function updateAccessValue<K extends keyof FamilyAccessInput>(field: K, value: FamilyAccessInput[K]) {
     setAccessValues((current) => ({ ...current, [field]: value }))
     setAccessError("")
@@ -1484,6 +1543,39 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
       return
     }
     setAccessError("")
+  }
+  const handlePhotoSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const file = form.get("photo")
+    if (!place || !(file instanceof File) || !file.size) {
+      setPhotoError(locale === "ko" ? "사진 파일을 선택하세요." : "Choose a photo file.")
+      return
+    }
+    if (form.get("rightsConfirmed") !== "on") {
+      setPhotoError(locale === "ko" ? "사진 사용 권한을 확인하세요." : "Confirm that you own or have permission to use this photo.")
+      return
+    }
+    const rights = String(form.get("rights"))
+    if (rights !== "creator" && rights !== "permission") {
+      setPhotoError(locale === "ko" ? "사진 사용 권한을 선택하세요." : "Select the photo rights basis.")
+      return
+    }
+    setPhotoBusy(true)
+    setPhotoError("")
+    try {
+      const photo = await preparePrivatePhoto(file, String(form.get("caption") ?? ""), rights)
+      if (!onAddPhoto(place.id, photo)) {
+        setPhotoError(locale === "ko" ? "사진 한도에 도달했거나 저장 공간이 부족합니다." : "Photo limit reached or local storage is full.")
+        return
+      }
+      formElement.reset()
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message : locale === "ko" ? "사진을 준비하지 못했습니다." : "Photo could not be prepared.")
+    } finally {
+      setPhotoBusy(false)
+    }
   }
   const requestWeatherForecast = async () => {
     const requestId = ++weatherRequestSequence.current
@@ -1587,7 +1679,24 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
           </form>
         </details>}
       </div>
-      <div className="inspector-section"><h3>{t("photo")}</h3><div className="photo-empty"><span className="photo-placeholder"><MapPin size={17} /></span><span>{t("noPhoto")}</span></div></div>
+    <section className="inspector-section photo-section"><h3>{t("photo")}</h3>
+      {privatePhotos.length ? <div className="private-photo-grid">{privatePhotos.map((photo) => <figure className="private-photo-card" key={photo.id} data-testid="private-photo-item">
+        <img src={photo.dataUrl} alt={photo.caption || place?.name || activity.title} loading="lazy" />
+        <figcaption>{photo.caption || (locale === "ko" ? "설명 없음" : "No caption")}<small>{photo.rights === "creator" ? (locale === "ko" ? "촬영자 확인" : "Creator confirmed") : (locale === "ko" ? "사용 허가 확인" : "Permission confirmed")}</small></figcaption>
+        {place && <Button type="button" variant="ghost" size="icon" aria-label={locale === "ko" ? "사진 제거" : "Remove photo"} title={locale === "ko" ? "사진 제거" : "Remove photo"} onClick={() => onRemovePhoto(place.id, photo.id)}><Trash2 size={14} /></Button>}
+      </figure>)}</div> : <div className="photo-empty"><span className="photo-placeholder"><MapPin size={17} /></span><span>{place ? t("noPhoto") : (locale === "ko" ? "장소를 연결하면 사진을 첨부할 수 있습니다." : "Connect a place to attach a photo.")}</span></div>}
+      {place && <details className="private-photo-editor"><summary>{locale === "ko" ? "이 장소에 사진 첨부" : "Attach a photo to this place"}</summary>
+        <form className="opening-hours-form" onSubmit={(event) => void handlePhotoSubmit(event)}>
+          <label>{locale === "ko" ? "사진 파일" : "Photo file"}<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+          <label>{locale === "ko" ? "설명 (선택)" : "Caption (optional)"}<input name="caption" maxLength={300} /></label>
+          <label>{locale === "ko" ? "사용 권한 근거" : "Rights basis"}<select name="rights" defaultValue="creator"><option value="creator">{locale === "ko" ? "내가 촬영한 사진" : "I created this photo"}</option><option value="permission">{locale === "ko" ? "사용 허가를 받음" : "I have permission to use it"}</option></select></label>
+          <label className="check-field"><input name="rightsConfirmed" type="checkbox" required />{locale === "ko" ? "이 사진을 사용할 권리가 있음을 확인합니다." : "I confirm I have the right to use this photo."}</label>
+          <p className="opening-hours-note">{locale === "ko" ? "사진은 이 기기에만 저장되고 JPEG로 축소됩니다. 재인코딩하며 EXIF 위치 메타데이터를 제거합니다. Fieldtrip 백업에는 사진이 포함됩니다." : "Photos stay on this device, are resized and re-encoded as JPEG, and have EXIF location metadata removed. Fieldtrip backups include the photo."}</p>
+          {photoError && <p className="form-error" role="alert">{photoError}</p>}
+          <Button type="submit" size="sm" variant="outline" disabled={photoBusy || (trip.photos?.length ?? 0) >= 8}>{photoBusy ? (locale === "ko" ? "사진 준비 중…" : "Preparing photo…") : (locale === "ko" ? "사진 저장" : "Save photo")}</Button>
+        </form>
+      </details>}
+    </section>
     </>}
     <div className="inspector-section"><h3>{t("evidence")}</h3>{fieldEvidence.length ? fieldEvidence.map((evidence) => <div className="evidence-item" key={evidence.id}><span className={`evidence-dot evidence-${evidence.status}`} /><span><strong>{evidenceFieldLabel(evidence.field)}</strong><small>{evidence.status} · {evidence.observedAt ?? t("unknown")}</small>{evidence.note && <small>{evidence.note}</small>}{evidence.sourceUrl && <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">{evidence.sourceName ?? "Source"} ↗</a>}</span></div>) : <p>{t("noEvidence")}</p>}</div>
     {activity.notes && <div className="inspector-section"><h3>{locale === "ko" ? "현장 메모" : "Field notes"}</h3><p className="field-notes">{activity.notes}</p></div>}

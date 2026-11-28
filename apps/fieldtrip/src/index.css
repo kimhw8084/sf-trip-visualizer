@@ -335,6 +335,16 @@ a { color: inherit; }
 .access-grid dd { color: var(--soft-text); font-weight: 460; }
 .photo-empty { display: flex; align-items: center; gap: 9px; color: var(--soft-text); font-size: 9px; }
 .photo-placeholder { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-muted); }
+.private-photo-editor { margin-top: 10px; }
+.private-photo-editor > summary { color: var(--text); cursor: pointer; font-size: 10px; font-weight: 600; padding: 5px 0; }
+.private-photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 2px 0 10px; }
+.private-photo-card { position: relative; overflow: hidden; min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-muted); }
+.private-photo-card > img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--panel-muted); }
+.private-photo-card > figcaption { display: grid; gap: 3px; padding: 7px 30px 7px 8px; color: var(--text); font-size: 10px; overflow-wrap: anywhere; }
+.private-photo-card > figcaption small { color: var(--soft-text); font-size: 9px; }
+.private-photo-card > button { position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; }
+.private-photo-editor .check-field { display: flex; align-items: flex-start; gap: 7px; }
+.private-photo-editor .check-field input { margin-top: 1px; }
 .evidence-item { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .evidence-dot { width: 6px; height: 6px; flex: 0 0 6px; margin-top: 5px; border: 1px solid var(--soft-text); border-radius: 50%; }
 .evidence-verified { background: var(--foreground); border-color: var(--foreground); }
