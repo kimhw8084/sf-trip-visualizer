@@ -244,11 +244,11 @@
     {
       "id": "TRIP-023",
       "area": "Data integrity, browser security and failure recovery",
-      "sourcePaths": ["tests/test_security_privacy.py", "tests/test_maplibre_security.py", "tests/test_chg232_regression_recovery.py", "src/planner.mjs", "src/lib/database.ts"],
+      "sourcePaths": ["tests/test_security_privacy.py", "tests/test_maplibre_security.py", "tests/test_chg232_regression_recovery.py", "src/planner.mjs", "src/lib/database.ts", "src/domain/private-backup.ts", "tests/private-backup.test.ts"],
       "baselineBehavior": "Legacy release includes static rights/privacy/security checks, backup validation and recovery contracts.",
       "decision": "improve",
-      "migration": "Candidate validates store imports with Zod, stores trip data in IndexedDB and caches same-origin app shell. Cross-tab conflict resolution, encrypted sync and recovery UX are pending.",
-      "acceptance": ["tests/domain.test.ts: store validation", "tests/e2e/workflows.spec.ts: browser privacy/accessibility paths", "offline and multi-tab tests pending"],
+      "migration": "Candidate validates store imports with Zod, stores trip data in IndexedDB, caches the same-origin app shell, and supports versioned local PBKDF2-SHA-256/AES-256-GCM backup export/import with schema validation after decryption. IndexedDB remains unencrypted; encrypted sync, cross-tab conflict resolution and recovery UX are pending.",
+      "acceptance": ["tests/domain.test.ts: store validation", "tests/private-backup.test.ts: encrypted round trip, wrong passphrase, tamper and parameter rejection", "tests/e2e/workflows.spec.ts: on-device encrypted backup export/import, browser privacy and accessibility paths", "offline and multi-tab recovery tests pending"],
       "status": "partial"
     },
     {
@@ -267,8 +267,8 @@
       "sourcePaths": ["src/lib/database.ts", "src/planner.mjs"],
       "baselineBehavior": "Trip data is local to a browser; no authenticated family synchronization is provided.",
       "decision": "replace",
-      "migration": "No sync provider, cloud account or multi-user ACL is present. Device-local storage and explicit export are implemented.",
-      "acceptance": ["privacy review before any sync design", "sync functionality not implemented"],
+      "migration": "No sync provider, cloud account or multi-user ACL is present. Device-local storage, plain validated export, and a separate encrypted portable backup support manual transfer; shared edits, conflict handling and authenticated synchronization are not implemented.",
+      "acceptance": ["tests/private-backup.test.ts and tests/e2e/workflows.spec.ts cover encrypted portable backup only", "privacy review before any sync design", "multi-user sync functionality not implemented"],
       "status": "not implemented"
     }
   ],

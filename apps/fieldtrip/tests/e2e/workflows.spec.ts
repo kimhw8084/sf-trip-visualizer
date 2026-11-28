@@ -580,6 +580,33 @@ test("private place photos require a rights declaration and stay inside the loca
   await expect(page.getByTestId("private-photo-item")).toHaveCount(0)
 })
 
+test("encrypted backup exports and imports only on this device", async ({ page }, testInfo) => {
+  if (testInfo.project.name === "mobile-webkit") await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await expect(page.locator(".map-status")).not.toHaveText("Loading map", { timeout: 15_000 })
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/encrypted-private-backup.png", fullPage: false })
+  const backupForm = page.locator(".more-panel form").filter({ has: page.getByLabel("Encrypted backup passphrase (12+ characters)") })
+  await backupForm.getByLabel("Encrypted backup passphrase (12+ characters)").fill("winter-train-and-snow")
+  await backupForm.getByLabel("Confirm passphrase").fill("winter-train-and-snow")
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    activate(page, backupForm.getByRole("button", { name: "Export encrypted backup" })),
+  ])
+  expect(download.suggestedFilename()).toMatch(/\.fieldtrip\.enc\.json$/)
+  const downloadPath = await download.path()
+  expect(downloadPath).not.toBeNull()
+  const encryptedText = readFileSync(downloadPath!, "utf8")
+  expect(encryptedText).not.toContain("Portland family weekend")
+
+  await page.locator('input[aria-label="Import data"]').setInputFiles(downloadPath!)
+  const importDialog = page.getByRole("dialog", { name: "Open encrypted backup" })
+  await expect(importDialog).toBeVisible()
+  await importDialog.getByLabel("Backup passphrase").fill("winter-train-and-snow")
+  await activate(page, importDialog.getByRole("button", { name: "Decrypt & import" }))
+  await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
+  await expect(page.getByRole("status").filter({ hasText: "Encrypted private backup decrypted and imported on this device." })).toBeVisible()
+})
+
 test("undo snapshots survive a reload in the same local browser", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Persistent history regression runs once against Chromium IndexedDB.")
   const dateChips = page.locator(".date-chip:not(.all-days)")

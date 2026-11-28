@@ -13,6 +13,7 @@ import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
 import { preparePrivatePhoto } from "@/domain/private-photo"
+import { decryptPrivateBackup, encryptPrivateBackup, isEncryptedBackup } from "@/domain/private-backup"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
 import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip, TripPhoto } from "@/domain/model"
@@ -24,7 +25,7 @@ import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
-type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | "markdown" | null
+type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | "markdown" | "encrypted-backup" | null
 type PendingMarkdownImport = { fileName: string; source: string; preview: MarkdownItineraryPreview }
 type OpeningHoursInput = { opens: string; closes: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 type FamilyAccessField = keyof Place["familyAccess"]
@@ -172,6 +173,7 @@ export default function App() {
   const [pendingAlternative, setPendingAlternative] = useState<string | null>(null)
   const [modalError, setModalError] = useState("")
   const [pendingMarkdownImport, setPendingMarkdownImport] = useState<PendingMarkdownImport | null>(null)
+  const [pendingEncryptedBackup, setPendingEncryptedBackup] = useState<File | null>(null)
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [isSaving, setIsSaving] = useState(false)
   const [offlineMapPack, setOfflineMapPack] = useState<OfflineMapPack | null>(null)
@@ -837,9 +839,27 @@ export default function App() {
     announce("Private trip backup exported to this device.")
   }
 
+  const exportEncryptedBackup = async (passphrase: string) => {
+    if (!store) return
+    try {
+      const encrypted = await encryptPrivateBackup(JSON.stringify(store), passphrase)
+      const blob = new Blob([encrypted], { type: "application/vnd.fieldtrip.encrypted+json" })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement("a")
+      anchor.href = url
+      anchor.download = `fieldtrip-${new Date().toISOString().slice(0, 10)}.fieldtrip.enc.json`
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      announce("Encrypted private backup exported to this device.")
+    } catch (error) {
+      announce(error instanceof Error ? error.message : "Encrypted backup could not be created.")
+    }
+  }
+
   const importBackup = async (file?: File) => {
     if (!file || !store) return
-    if (file.size > 10_000_000) { announce("Import stopped: file exceeds the 10 MB limit."); return }
+    const encryptedFile = /\.(?:fieldtrip\.enc\.json|ftbackup)$/i.test(file.name)
+    if (file.size > (encryptedFile ? 15_000_000 : 10_000_000)) { announce(`Import stopped: file exceeds the ${encryptedFile ? "15" : "10"} MB limit.`); return }
     try {
       if (/\.(?:md|markdown)$/i.test(file.name)) {
         const source = await file.text()
@@ -861,6 +881,13 @@ export default function App() {
         next = { ...cloneStore(store), activeTripId: packageTrip.id, trips: [...trips, packageTrip] }
       } else {
         const parsed = JSON.parse(await file.text()) as unknown
+        if (isEncryptedBackup(parsed)) {
+          setPendingEncryptedBackup(file)
+          setModalError("")
+          setModal("encrypted-backup")
+          if (importRef.current) importRef.current.value = ""
+          return
+        }
         const validated = appStoreSchema.safeParse(parsed)
         if (!validated.success) { announce(`Import rejected: ${validated.error.issues[0]?.message ?? "schema validation failed"}. Existing trips were kept.`); return }
         next = validated.data
@@ -883,6 +910,26 @@ export default function App() {
       announce(error instanceof Error ? `Import rejected: ${error.message}` : "Import rejected. Existing trips were kept.")
     }
     if (importRef.current) importRef.current.value = ""
+  }
+
+  const handleEncryptedBackupImport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!pendingEncryptedBackup) return
+    const passphrase = String(new FormData(event.currentTarget).get("passphrase") ?? "")
+    try {
+      const plaintext = await decryptPrivateBackup(await pendingEncryptedBackup.text(), passphrase)
+      const parsed = JSON.parse(plaintext) as unknown
+      const validated = appStoreSchema.safeParse(parsed)
+      if (!validated.success) throw new Error(`Decrypted backup failed validation: ${validated.error.issues[0]?.message ?? "schema validation failed"}. Existing trips were kept.`)
+      const decrypted = new File([plaintext], "fieldtrip-decrypted.json", { type: "application/json" })
+      setPendingEncryptedBackup(null)
+      setModal(null)
+      setModalError("")
+      await importBackup(decrypted)
+      announce("Encrypted private backup decrypted and imported on this device.")
+    } catch (error) {
+      setModalError(error instanceof Error ? error.message : "Encrypted backup could not be opened.")
+    }
   }
 
   const handleMarkdownImport = async (event: FormEvent<HTMLFormElement>) => {
@@ -1209,7 +1256,7 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
@@ -1244,8 +1291,14 @@ export default function App() {
     </div>
 
     {toast && <div className="toast-message" role="status">{toast}</div>}
-    <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip,text/markdown,.md,.markdown" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
-    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : modal === "markdown" ? (activeTrip.locale === "ko" ? "일정 초안 검토" : "Review itinerary draft") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setPendingMarkdownImport(null); setModalError("") }}>
+    <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip,text/markdown,.md,.markdown,.fieldtrip.enc.json,.ftbackup" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
+    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : modal === "markdown" ? (activeTrip.locale === "ko" ? "일정 초안 검토" : "Review itinerary draft") : modal === "encrypted-backup" ? (activeTrip.locale === "ko" ? "암호화 백업 열기" : "Open encrypted backup") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setPendingMarkdownImport(null); setPendingEncryptedBackup(null); setModalError("") }}>
+      {modal === "encrypted-backup" && <form className="modal-form" onSubmit={(event) => void handleEncryptedBackupImport(event)} data-testid="encrypted-backup-import-form">
+        <p>{activeTrip.locale === "ko" ? `${pendingEncryptedBackup?.name ?? "암호화 백업"} · 암호문은 이 기기에서만 열립니다.` : `${pendingEncryptedBackup?.name ?? "Encrypted backup"} · Decryption happens on this device.`}</p>
+        <label>{activeTrip.locale === "ko" ? "백업 암호문" : "Backup passphrase"}<input name="passphrase" type="password" autoComplete="current-password" required minLength={12} autoFocus /></label>
+        {modalError && <p className="form-error" role="alert">{modalError}</p>}
+        <div className="modal-actions"><Button type="button" variant="outline" onClick={() => { setPendingEncryptedBackup(null); setModal(null); setModalError("") }}>{t("cancel")}</Button><Button type="submit">{activeTrip.locale === "ko" ? "복호화 및 가져오기" : "Decrypt & import"}</Button></div>
+      </form>}
       {modal === "trip" && <form className="modal-form" onSubmit={(event) => void handleNewTrip(event)}>
         <label>{t("name")}<input name="name" required maxLength={240} placeholder={activeTrip.locale === "ko" ? "예: 교토 가족 여행" : "e.g. Kyoto family weekend"} /></label>
         <label>{t("start")}<input name="date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
@@ -1377,20 +1430,39 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
   </div>
 }
 
-function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
+function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const [routeEndpointInput, setRouteEndpointInput] = useState(routeProviderEndpoint)
   const [routeEndpointError, setRouteEndpointError] = useState("")
+  const [backupPassphraseError, setBackupPassphraseError] = useState("")
   const saveRouteEndpoint = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const error = onSaveRouteProviderEndpoint(routeEndpointInput)
     setRouteEndpointError(error ?? "")
     if (!error) setRouteEndpointInput(routeEndpointInput.trim())
   }
+  const submitEncryptedBackup = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const passphrase = String(form.get("passphrase") ?? "")
+    const confirmation = String(form.get("confirmation") ?? "")
+    if (passphrase !== confirmation) { setBackupPassphraseError(locale === "ko" ? "암호문이 서로 다릅니다." : "Passphrases do not match."); return }
+    setBackupPassphraseError("")
+    onExportEncrypted(passphrase)
+    event.currentTarget.reset()
+  }
   return <div className="special-panel more-panel"><div className="eyebrow">{t("more").toUpperCase()}</div><h2>{locale === "ko" ? "여행 설정 및 데이터" : "Trip tools & data"}</h2><p>{t("future")}</p>
     <section className="tool-section"><h3>{t("library")}</h3><div className="tool-row"><span>{store.trips.filter((item) => !item.archived).length} trips</span><Button size="sm" onClick={onNew}><Plus size={14} /> {t("newTrip")}</Button></div><div className="tool-actions"><Button variant="outline" onClick={onDuplicate}>{t("duplicate")}</Button><Button variant="outline" onClick={onArchive}><Trash2 size={14} /> {t("archive")}</Button></div></section>
     <section className="tool-section"><h3>{t("theme")}</h3><div className="theme-options">{(["system", "light", "dark"] as const).map((value) => <button key={value} type="button" className={theme === value ? "selected" : ""} onClick={() => onTheme(value)}>{value === "system" ? <Settings2 size={14} /> : value === "light" ? <Sun size={14} /> : <Moon size={14} />}{value}</button>)}</div></section>
-    <section className="tool-section"><h3>{locale === "ko" ? "백업 및 출력" : "Backup & print"}</h3><div className="tool-actions"><Button variant="outline" onClick={onExport}><Download size={14} /> {t("export")}</Button><Button variant="outline" onClick={onImport}><Upload size={14} /> {t("import")}</Button><Button variant="outline" onClick={onPrint}>{t("print")}</Button></div><p className="form-note">{locale === "ko" ? "검증된 Fieldtrip JSON 백업 또는 지원되는 여행 패키지 ZIP을 가져옵니다. 최대 10 MB이며 오류가 나면 기존 여행을 유지합니다." : "Import a validated Fieldtrip JSON backup or supported trip package ZIP. Maximum 10 MB; rejected files leave existing trips intact."}</p></section>
+    <section className="tool-section"><h3>{locale === "ko" ? "백업 및 출력" : "Backup & print"}</h3><div className="tool-actions"><Button variant="outline" onClick={onExport}><Download size={14} /> {t("export")}</Button><Button variant="outline" onClick={onImport}><Upload size={14} /> {t("import")}</Button><Button variant="outline" onClick={onPrint}>{t("print")}</Button></div><p className="form-note">{locale === "ko" ? "검증된 Fieldtrip JSON 백업 또는 지원되는 여행 패키지 ZIP을 가져옵니다. 최대 10 MB이며 오류가 나면 기존 여행을 유지합니다." : "Import a validated Fieldtrip JSON backup or supported trip package ZIP. Maximum 10 MB; rejected files leave existing trips intact."}</p>
+      <form className="modal-form encrypted-backup-form" onSubmit={submitEncryptedBackup}>
+        <label>{locale === "ko" ? "암호화된 백업 암호문 (12자 이상)" : "Encrypted backup passphrase (12+ characters)"}<input name="passphrase" type="password" required minLength={12} autoComplete="new-password" /></label>
+        <label>{locale === "ko" ? "암호문 확인" : "Confirm passphrase"}<input name="confirmation" type="password" required minLength={12} autoComplete="new-password" /></label>
+        {backupPassphraseError && <p className="form-error" role="alert">{backupPassphraseError}</p>}
+        <Button type="submit" variant="outline"><Download size={14} /> {locale === "ko" ? "암호화 백업 내보내기" : "Export encrypted backup"}</Button>
+      </form>
+      <p className="form-note">{locale === "ko" ? "암호문은 이 기기에서 생성됩니다. 암호문은 서버로 전송되지 않습니다. 암호문을 잊으면 백업을 열 수 없습니다." : "Encryption happens on this device; the passphrase is never sent. Keep the passphrase separate: it cannot be recovered if lost."}</p>
+    </section>
     <section className="tool-section"><h3>{locale === "ko" ? "오프라인 및 지도" : "Offline & maps"}</h3>
       {offlineMapPack ? <>
         <p>{offlineMapPack.originalName} · {(offlineMapPack.sizeBytes / 1_048_576).toFixed(1)} MB · {offlineMapPack.tileType} · {offlineMapPack.minZoom}–{offlineMapPack.maxZoom} zoom</p>

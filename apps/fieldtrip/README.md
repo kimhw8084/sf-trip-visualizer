@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-A new install starts with an empty local “New trip” draft dated in the device timezone. It contains no migrated itinerary or personal travel data. For the proposed Japan trip, import the Hokkaido V4 Markdown through **More → Backup & print → Import** to create the date-confirmed planning draft; import the V11 ZIP separately to review its structured trip data and source-backed place markers. These versions are not automatically merged because matching place names alone is not reliable identity evidence. Edits stay in that browser until you export a validated JSON backup. Imported booking details and confirmation codes are stored as ordinary browser data; they are not encrypted and must not be placed in public source or a public demo. The past San Francisco trip is retained as a lossless migration/regression source only.
+A new install starts with an empty local “New trip” draft dated in the device timezone. It contains no migrated itinerary or personal travel data. For the proposed Japan trip, import the Hokkaido V4 Markdown through **More → Backup & print → Import** to create the date-confirmed planning draft; import the V11 ZIP separately to review its structured trip data and source-backed place markers. These versions are not automatically merged because matching place names alone is not reliable identity evidence. Edits stay in that browser until you export a validated JSON backup. You can also export a passphrase-protected encrypted backup for manual transfer. The browser's IndexedDB copy remains unencrypted; imported booking details and confirmation codes must not be placed in public source or a public demo. The past San Francisco trip is retained as a lossless migration/regression source only.
 
 ```sh
 npm run build       # TypeScript project build and Vite production bundle
@@ -26,8 +26,9 @@ npm run preview     # serve the last production build locally
 
 - Trips, scenarios, bookings, costs, field notes, and the optional map pack live in local IndexedDB.
 - JSON import validates the full app-store schema. Supported interchange ZIPs are parsed locally, bounded to 10 MB, and stored as a separate trip. A rejected file does not replace the current store.
+- Encrypted portable backups use Web Crypto PBKDF2-HMAC-SHA-256 (600,000 iterations) with AES-256-GCM; the passphrase never leaves the device. Import decrypts and validates the store before replacing local data. A lost passphrase cannot be recovered, and this is file transfer, not automatic family sync.
 - A trip export contains trip data and its preserved source payload. It intentionally does not include the regional map pack.
-- No account, analytics, family sync, booking provider, routing API, or paid API is required. Sync and key management are not implemented.
+- No account, analytics, family sync, booking provider, routing API, or paid API is required. Authenticated sync, shared editing, key recovery, and conflict resolution are not implemented.
 - The San Francisco reference source is copied byte-for-byte to `src/data/legacy-sf-source.json` and `src/data/legacy-sf-geometry.json`; tests bind their original SHA-256 values. Its photos and map pack are not bundled into this candidate.
 - No private trip itinerary, booking record, confirmation code, or credential is committed here. User-supplied Hokkaido V4/V11 files and the regional map pack are tested from local paths; they are never used for committed screenshots or public builds, and only aggregate validation results are reported. Browser screenshots use a clearly synthetic Portland fixture.
 
