@@ -162,7 +162,7 @@ export interface DayPlan {
 
 export interface ScenarioEdit {
   id: string
-  action: "skip" | "restore" | "complete" | "move" | "replace" | "delay" | "reorder" | "evidence"
+  action: "skip" | "restore" | "complete" | "move" | "replace" | "delay" | "reorder" | "evidence" | "fix"
   activityId: string
   before: unknown
   after: unknown

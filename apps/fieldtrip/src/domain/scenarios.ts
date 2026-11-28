@@ -111,6 +111,22 @@ export function setActivityStatus(scenarioInput: Scenario, activityId: string, s
   return scenario
 }
 
+export function setActivityFixed(scenarioInput: Scenario, activityId: string, fixed: boolean, reason: string): Scenario {
+  if (scenarioInput.immutable) throw new Error("The baseline plan cannot be edited. Create a scenario first.")
+  const note = reason.trim()
+  if (fixed && !note) throw new Error("Add a reason before marking this event fixed.")
+  const scenario = copy(scenarioInput)
+  const activity = scenario.days.flatMap((day) => day.activities).find((item) => item.id === activityId)
+  if (!activity) throw new Error("Activity was not found.")
+  const before = { fixed: activity.fixed, fixedReason: activity.fixedReason }
+  const fixedReason = fixed ? note : null
+  if (activity.fixed === fixed && activity.fixedReason === fixedReason) return scenario
+  activity.fixed = fixed
+  activity.fixedReason = fixedReason
+  recordEdit(scenario, "fix", activityId, before, { fixed, fixedReason }, note || "Removed fixed status.")
+  return scenario
+}
+
 export function moveActivity(scenarioInput: Scenario, activityId: string, direction: -1 | 1): Scenario {
   if (scenarioInput.immutable) throw new Error("The baseline plan cannot be edited. Create a scenario first.")
   const scenario = copy(scenarioInput)

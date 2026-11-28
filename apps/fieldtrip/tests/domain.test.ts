@@ -6,7 +6,7 @@ import { createFirstRunStore } from "../src/domain/first-run"
 import { legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
-import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "../src/domain/scenarios"
+import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "../src/domain/scenarios"
 import type { Activity, DayPlan, Evidence, Scenario, Trip } from "../src/domain/model"
 
 function activity(id: string, values: Partial<Activity> = {}): Activity {
@@ -176,6 +176,20 @@ describe("scenario re-planning", () => {
     const confirmed = setActivityStatus(working, "anchor", "skipped", "User confirmed skip", { allowProtectedSkip: true })
     expect(confirmed.days[0].activities[0].status).toBe("skipped")
     expect(working.days[0].activities[0].status).toBe("planned")
+  })
+
+  it("records fixed status and its reason in a working scenario while protecting the baseline", () => {
+    const baseline = scenario([day([activity("shuttle")])], true)
+    expect(() => setActivityFixed(baseline, "shuttle", true, "Reserved departure")).toThrow(/baseline plan cannot be edited/i)
+    const working = scenario([day([activity("shuttle")])])
+    expect(() => setActivityFixed(working, "shuttle", true, " ")).toThrow(/add a reason/i)
+    const fixed = setActivityFixed(working, "shuttle", true, "Reserved departure")
+    expect(working.days[0].activities[0].fixed).toBe(false)
+    expect(fixed.days[0].activities[0]).toMatchObject({ fixed: true, fixedReason: "Reserved departure" })
+    expect(fixed.edits.at(-1)).toMatchObject({ action: "fix", activityId: "shuttle", reason: "Reserved departure" })
+    expect(() => setActivityStatus(fixed, "shuttle", "skipped", "Try to skip")).toThrow(/fixed and core activities/i)
+    const unlocked = setActivityFixed(fixed, "shuttle", false, "")
+    expect(unlocked.days[0].activities[0]).toMatchObject({ fixed: false, fixedReason: null })
   })
 
   it("ranks drop-first suggestions by priority, downstream impact, flexibility, and day order", () => {

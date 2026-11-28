@@ -1,12 +1,16 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { readFileSync } from "node:fs"
 import { deflateSync } from "node:zlib"
 import { resolve } from "node:path"
 import { strToU8, zipSync } from "fflate"
+import { inspectMarkdownItinerary } from "../../src/domain/markdown-import"
 import { seedLegacyRegressionTrip } from "./legacy-regression-fixture"
 import { seedPortlandFamilyTrip } from "./portland-family-fixture"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
+const privateHokkaidoV4Path = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V4
+const privateHokkaidoStartDate = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_START_DATE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
 const basemapRequestCounts = new WeakMap<Page, () => number>()
 
@@ -252,6 +256,77 @@ test("fresh install starts with a neutral empty trip", async ({ page }) => {
   expect(data.trips).toHaveLength(1)
   expect(data.trips[0]).toMatchObject({ id: "first-run-trip", name: "New trip", places: [] })
   expect(data.trips[0].legacySource).toBeUndefined()
+})
+
+test("Markdown drafts import locally with route unknowns and editable fixed events", async ({ page }) => {
+  const markdown = `# Synthetic family plan\n\nDate/time local Asia/Tokyo.\n\n| Day | Window | Activity | Priority |\n| --- | --- | --- | --- |\n| 1 Mar 10 | 08:00–08:30 | Synthetic train to museum | P0 |\n| 1 | 08:30–09:00 | Synthetic walk to entrance | P1 |\n| 2 Mar 11 | TBD | Synthetic family rest | P1 |`
+  await page.locator('input[aria-label="Import data"]').setInputFiles({
+    name: "synthetic-plan.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from(markdown),
+  })
+  await expect(page.getByRole("heading", { name: "Review itinerary draft" })).toBeVisible()
+  await expect(page.locator(".modal-form")).toContainText("2 days · 3 activities")
+  await page.getByLabel("Trip start date").fill("2027-03-10")
+  await page.getByRole("button", { name: "Import draft" }).click()
+  await expect(page.getByRole("heading", { name: "Synthetic family plan" })).toBeVisible()
+  await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(2)
+  await expect(page.locator(".activity-card")).toHaveCount(2)
+  await expect(page.locator(".activity-card").filter({ hasText: "Synthetic train" })).toContainText("Travel · Unknown")
+  await page.locator('[data-activity-id="md-activity-1"] .activity-main').click()
+  const fixed = page.getByTestId("fixed-event-editor")
+  await fixed.getByRole("checkbox", { name: "Fixed event" }).check()
+  await fixed.getByLabel("Why is this fixed?").fill("Synthetic timed entry")
+  await fixed.getByRole("button", { name: "Save fixed event" }).click()
+  await expect(fixed.getByRole("checkbox", { name: "Fixed event" })).toBeChecked()
+  await expect(page.locator(".scenario-select option:checked")).toHaveText("Working plan")
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".inspector-head button"))
+  await activate(page, page.locator(".date-chip:not(.all-days)").nth(1))
+  await expect(page.locator(".activity-card")).toContainText("Synthetic family rest")
+  expect(basemapRequestCount(page)).toBe(0)
+})
+
+test("the supplied Hokkaido V4 itinerary stays private and unverified on import", async ({ page }) => {
+  test.skip(!privateHokkaidoV4Path || !privateHokkaidoStartDate, "Requires the private Hokkaido V4 path and selected start date.")
+  const source = readFileSync(privateHokkaidoV4Path!, "utf8")
+  const preview = inspectMarkdownItinerary(source)
+  await page.locator('input[aria-label="Import data"]').setInputFiles(privateHokkaidoV4Path!)
+  await expect(page.getByRole("heading", { name: "Review itinerary draft" })).toBeVisible()
+  await expect(page.locator(".modal-form")).toContainText(`${preview.dayCount} days · ${preview.activityCount} activities`)
+  await page.getByLabel("Trip start date").fill(privateHokkaidoStartDate!)
+  await page.getByLabel("Time zone").fill(preview.suggestedTimezone ?? "Asia/Tokyo")
+  await page.getByRole("button", { name: "Import draft" }).click()
+  await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
+  await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+  const facts = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectDb) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectDb(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const scenarios = trip.scenarios as Array<Record<string, unknown>>
+    const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
+    const days = baseline.days as Array<{ protectedWindows: Array<{ kind: string; start: string | null; end: string | null }>; activities: Array<Record<string, unknown>> }>
+    const activities = days.flatMap((day) => day.activities)
+    return {
+      immutable: baseline.immutable,
+      days: days.length,
+      activities: activities.length,
+      unverified: activities.every((activity) => activity.fixed === false && activity.placeId === null && activity.durationMinutes === null && activity.openingWindow === null && !activity.transport && !activity.segments),
+      flexibleP0: activities.some((activity) => activity.priority === "strong" && /flexible/i.test(String(activity.reason))),
+      protectedNap: days.flatMap((day) => day.protectedWindows).some((window) => window.kind === "nap" && window.start && window.end),
+      sourcePreserved: JSON.stringify(trip.legacySource).includes("Private acceptance fixture"),
+    }
+  })
+  expect(facts).toMatchObject({ immutable: true, days: 5, activities: preview.activityCount, unverified: true, flexibleP0: true, protectedNap: true, sourcePreserved: true })
+  expect(basemapRequestCount(page)).toBe(0)
 })
 
 test("map, timeline and inspector stay linked; unknowns are stated", async ({ page }, testInfo) => {

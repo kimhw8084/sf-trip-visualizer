@@ -11,7 +11,8 @@ import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
-import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityStatus } from "@/domain/scenarios"
+import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
+import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
 import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
@@ -22,7 +23,8 @@ import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
-type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | null
+type Modal = "trip" | "activity" | "replace" | "cost" | "booking" | "scenario" | "alternative" | "skip" | "markdown" | null
+type PendingMarkdownImport = { fileName: string; source: string; preview: MarkdownItineraryPreview }
 type OpeningHoursInput = { opens: string; closes: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 type FamilyAccessField = keyof Place["familyAccess"]
 type FamilyAccessInput = { value: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
@@ -92,6 +94,7 @@ function durationSummary(activity: Activity, locale: Locale) {
       : { walk: "Walk", rail: "Rail", metro: "Metro", bus: "Bus", shuttle: "Shuttle", ropeway: "Ropeway", ferry: "Ferry", flight: "Flight", bike: "Bike", drive: "Drive", taxi: "Taxi", transfer: "Transfer", unknown: "Unknown travel" }
     return `${modeName[activity.transport.mode]} · ${activity.durationMinutes === null ? label(locale, "unknown") : `${activity.durationMinutes} min`}`
   }
+  if (activity.kind === "transport") return `${locale === "ko" ? "이동" : "Travel"} · ${label(locale, "unknown")}`
   return activity.durationMinutes === null ? `${label(locale, "dwell")}: ${label(locale, "unknown")}` : `${label(locale, "dwell")}: ${activity.durationMinutes} min`
 }
 
@@ -147,6 +150,7 @@ export default function App() {
   const [pendingReplace, setPendingReplace] = useState<string | null>(null)
   const [pendingAlternative, setPendingAlternative] = useState<string | null>(null)
   const [modalError, setModalError] = useState("")
+  const [pendingMarkdownImport, setPendingMarkdownImport] = useState<PendingMarkdownImport | null>(null)
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [isSaving, setIsSaving] = useState(false)
   const [offlineMapPack, setOfflineMapPack] = useState<OfflineMapPack | null>(null)
@@ -552,6 +556,12 @@ export default function App() {
     applyActivityStatus(activity, status)
   }
 
+  const handleActivityFixed = (activityId: string, fixed: boolean, reason: string) => {
+    if (fixed && !reason.trim()) return false
+    changeScenario((working) => setActivityFixed(working, activityId, fixed, reason), fixed ? "Fixed event saved in this plan." : "Fixed status removed from this plan.")
+    return true
+  }
+
   const confirmProtectedSkip = () => {
     const activity = selectedDay?.activities.find((item) => item.id === pendingSkip) ?? days.flatMap((day) => day.activities).find((item) => item.id === pendingSkip)
     if (activity) applyActivityStatus(activity, "skipped", true)
@@ -771,6 +781,15 @@ export default function App() {
     if (!file || !store) return
     if (file.size > 10_000_000) { announce("Import stopped: file exceeds the 10 MB limit."); return }
     try {
+      if (/\.(?:md|markdown)$/i.test(file.name)) {
+        const source = await file.text()
+        const preview = inspectMarkdownItinerary(source)
+        setPendingMarkdownImport({ fileName: file.name, source, preview })
+        setModalError("")
+        setModal("markdown")
+        if (importRef.current) importRef.current.value = ""
+        return
+      }
       let next: AppStore
       let packageTrip: Trip | null = null
       if (file.name.toLowerCase().endsWith(".zip")) {
@@ -804,6 +823,39 @@ export default function App() {
       announce(error instanceof Error ? `Import rejected: ${error.message}` : "Import rejected. Existing trips were kept.")
     }
     if (importRef.current) importRef.current.value = ""
+  }
+
+  const handleMarkdownImport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!pendingMarkdownImport || !store) return
+    const form = new FormData(event.currentTarget)
+    try {
+      const importedTrip = importMarkdownItinerary(pendingMarkdownImport.source, {
+        name: String(form.get("name") ?? ""),
+        firstDate: String(form.get("firstDate") ?? ""),
+        timezone: String(form.get("timezone") ?? ""),
+        fileName: pendingMarkdownImport.fileName,
+      })
+      const trips = store.trips.filter((trip) => {
+        if (trip.id !== "first-run-trip" || trip.places.length || trip.bookings.length || trip.costs.length || trip.evidence.length) return true
+        return trip.scenarios.some((item) => item.days.some((day) => day.activities.length || day.legs.length))
+      })
+      const next = appStoreSchema.parse({ ...cloneStore(store), activeTripId: importedTrip.id, trips: [...trips, importedTrip] })
+      await replaceStore(next)
+      pushUndoState(store)
+      setStore(next)
+      setSelectedDayId(importedTrip.scenarios[0].days[0]?.id ?? null)
+      setSelectedActivityId(null)
+      setSelectedLegId(null)
+      setMapAllDates(false)
+      setSection("plan")
+      setSheet("expanded")
+      setModal(null)
+      setPendingMarkdownImport(null)
+      announce("Markdown itinerary imported as a private draft. Dates and source facts remain yours to verify.")
+    } catch (error) {
+      setModalError(error instanceof Error ? error.message : "Markdown itinerary could not be imported.")
+    }
   }
 
   const installOfflineMapPack = async (event: FormEvent<HTMLFormElement>) => {
@@ -1056,12 +1108,16 @@ export default function App() {
                 const routeTiming = leg ? connectionTiming(selectedDay, leg) : null
                 const selected = activity.id === selectedActivityId
                 return <div className="timeline-group" key={activity.id}>
-                  {previous && previous.kind !== "transport" && activity.kind !== "transport" && <button className={`route-row${leg?.id === selectedLegId ? " is-selected" : ""}${leg?.reconnectRequired ? " is-unknown" : ""}`} data-leg-id={leg?.id} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id) }}>
+                  {previous && previous.kind !== "transport" && activity.kind !== "transport" && <button className={[
+                    "route-row",
+                    leg?.id === selectedLegId && "is-selected",
+                    leg?.reconnectRequired && "is-unknown",
+                  ].filter(Boolean).join(" ")} data-leg-id={leg?.id} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id) }}>
                     <span className="route-glyph" aria-hidden="true">{segment?.kind === "walk" ? "⌁" : "↗"}</span>
                     <span><strong>{leg?.segments.map((item) => `${item.mode} · ${item.kind}`).join(" + ") || "unknown · transfer"}</strong><small>{routeTiming?.departure && routeTiming.arrival ? `${routeTiming.timingSource === "planned" ? "Plan " : ""}${routeTiming.departure} → ${routeTiming.arrival}` : `${segment?.departure ?? "—"} → ${segment?.arrival ?? "—"}`} · {routeTiming?.durationMinutes === null || !routeTiming ? t("unknown") : `${Math.round(routeTiming.durationMinutes)} min ${leg?.segments.some((item) => item.durationStatus === "estimate") ? "ref" : ""}`}</small></span>
                     <span className="route-evidence">{leg?.reconnectRequired ? t("routeUnknown") : segment?.geometryQuality === "reference" ? "Route ref" : t("unsourced")}</span>
                   </button>}
-                  <article className={`activity-card${selected ? " is-selected" : ""}${activity.status === "skipped" ? " is-skipped" : ""}`} data-activity-id={activity.id} data-priority={activity.priority} data-status={activity.status}>
+                  <article className={["activity-card", selected && "is-selected", activity.status === "skipped" && "is-skipped"].filter(Boolean).join(" ")} data-activity-id={activity.id} data-priority={activity.priority} data-status={activity.status}>
                     <button className="activity-main" type="button" onClick={() => openSelectedActivity(activity)} aria-expanded={selected}>
                       <span className="activity-index" style={{ "--day-accent": routePaletteColor(activeDateIndex) } as CSSProperties}>{String(index + 1).padStart(2, "0")}</span>
                       <span className="activity-copy"><span className="activity-time">{itineraryTime(activity, activeTrip.locale)}</span><strong>{activityName(activity, activeTrip.locale)}</strong><span className="activity-meta"><span>{statusLabel(activity, activeTrip.locale)}</span><i /> <span>{durationSummary(activity, activeTrip.locale)}</span></span></span>
@@ -1115,7 +1171,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setSelectedActivityId(null); setSelectedLegId(null) }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveFamilyAccess={saveFamilyAccess} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -1128,13 +1184,22 @@ export default function App() {
     </div>
 
     {toast && <div className="toast-message" role="status">{toast}</div>}
-    <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
-    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setModalError("") }}>
+    <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip,text/markdown,.md,.markdown" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
+    {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : modal === "markdown" ? (activeTrip.locale === "ko" ? "일정 초안 검토" : "Review itinerary draft") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setPendingMarkdownImport(null); setModalError("") }}>
       {modal === "trip" && <form className="modal-form" onSubmit={(event) => void handleNewTrip(event)}>
         <label>{t("name")}<input name="name" required maxLength={240} placeholder={activeTrip.locale === "ko" ? "예: 교토 가족 여행" : "e.g. Kyoto family weekend"} /></label>
         <label>{t("start")}<input name="date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
         <label>{t("timezone")}<input name="timezone" required defaultValue="Asia/Tokyo" /></label>
         {modalError && <p className="form-error">{modalError}</p>}<p className="form-note">{t("future")}</p><div className="modal-actions"><Button type="button" variant="outline" onClick={() => setModal(null)}>{t("cancel")}</Button><Button type="submit">{t("addTrip")}</Button></div>
+      </form>}
+      {modal === "markdown" && pendingMarkdownImport && <form className="modal-form" onSubmit={(event) => void handleMarkdownImport(event)} data-testid="markdown-import-form">
+        <p>{pendingMarkdownImport.preview.dayCount} days · {pendingMarkdownImport.preview.activityCount} activities · {pendingMarkdownImport.fileName}</p>
+        <label>{t("name")}<input name="name" required maxLength={240} defaultValue={pendingMarkdownImport.preview.suggestedName} /></label>
+        <label>{activeTrip.locale === "ko" ? "첫 여행 날짜" : "Trip start date"}<input name="firstDate" type="date" required /></label>
+        <label>{t("timezone")}<input name="timezone" required defaultValue={pendingMarkdownImport.preview.suggestedTimezone ?? ""} placeholder="Asia/Tokyo" /></label>
+        <p className="form-note">{activeTrip.locale === "ko" ? "이 기기에서만 가져옵니다. 표의 시간은 예정 범위로 유지되며 경로, 장소 좌표, 체류 시간, 운영 시간, 가격, 고정 일정은 만들어지지 않습니다. 원본 Markdown은 백업에 보존됩니다." : "Imported only to this device. Table times remain planned windows; routes, place coordinates, dwell times, hours, prices and fixed-event status are not inferred. The original Markdown is preserved in the backup."}</p>
+        {modalError && <p className="form-error" role="alert">{modalError}</p>}
+        <div className="modal-actions"><Button type="button" variant="outline" onClick={() => { setModal(null); setPendingMarkdownImport(null); setModalError("") }}>{t("cancel")}</Button><Button type="submit">{activeTrip.locale === "ko" ? "초안 가져오기" : "Import draft"}</Button></div>
       </form>}
       {modal === "activity" && <form className="modal-form" onSubmit={handleAddActivity}>
         <label>{t("title")}<input name="title" required maxLength={500} defaultValue="" autoFocus /></label>
@@ -1176,7 +1241,7 @@ export default function App() {
             return <fieldset className="alternative-day" key={dayPlan.id}><legend>{dayPlan.label || `Day ${dayIndex + 1}`} · {shortDate(dayPlan.date, activeTrip.locale)}</legend>
               {candidates.map((activity) => {
                 const protectedItem = activity.fixed || activity.priority === "core"
-                return <label className={`alternative-stop${protectedItem ? " protected" : ""}`} key={activity.id}>
+                return <label className={["alternative-stop", protectedItem && "protected"].filter(Boolean).join(" ")} key={activity.id}>
                   <input type="checkbox" name="skipActivity" value={activity.id} disabled={protectedItem} />
                   <span>{activityName(activity, activeTrip.locale)}</span>
                   <small>{protectedItem ? (activity.fixed ? t("fixed") : t("core")) : activity.priority}</small>
@@ -1312,7 +1377,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpeningHours, onSaveFamilyAccess, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
+function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixed, onSaveOpeningHours, onSaveFamilyAccess, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -1356,6 +1421,9 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
     checkedOn: openingEvidence?.observedAt?.slice(0, 10) ?? "", validUntil: openingEvidence?.validUntil?.slice(0, 10) ?? "",
   })
   const [openingError, setOpeningError] = useState("")
+  const [fixedChecked, setFixedChecked] = useState(activity.fixed)
+  const [fixedReason, setFixedReason] = useState(activity.fixedReason ?? "")
+  const [fixedError, setFixedError] = useState("")
   const [accessField, setAccessField] = useState<FamilyAccessField>("stroller")
   const [accessValues, setAccessValues] = useState<FamilyAccessInput>(() => accessInputFor("stroller"))
   const [accessError, setAccessError] = useState("")
@@ -1387,6 +1455,14 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
       return
     }
     setOpeningError("")
+  }
+  const handleFixedSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!onSetFixed(activity.id, fixedChecked, fixedReason)) {
+      setFixedError(locale === "ko" ? "고정 일정에는 이유가 필요합니다." : "Add a reason before marking this event fixed.")
+      return
+    }
+    setFixedError("")
   }
   const handleFamilyAccessSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1421,6 +1497,12 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSaveOpe
   }
   return <div className="inspector-body">
     <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
+    <form className="fixed-event-editor" data-testid="fixed-event-editor" onSubmit={handleFixedSubmit}>
+      <label className="check-field"><input type="checkbox" aria-label={locale === "ko" ? "고정 일정" : "Fixed event"} checked={fixedChecked} onChange={(event) => { setFixedChecked(event.currentTarget.checked); setFixedError("") }} />{locale === "ko" ? "고정 일정" : "Fixed event"}</label>
+      <label>{locale === "ko" ? "고정 이유" : "Why is this fixed?"}<input aria-label={locale === "ko" ? "고정 이유" : "Why is this fixed?"} value={fixedReason} onChange={(event) => { setFixedReason(event.target.value); setFixedError("") }} maxLength={1000} placeholder={locale === "ko" ? "예: 예약된 셔틀" : "e.g. Reserved shuttle"} /></label>
+      {fixedError && <p className="form-error" role="alert">{fixedError}</p>}
+      {(fixedChecked !== activity.fixed || fixedReason !== (activity.fixedReason ?? "")) && <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "고정 일정 저장" : "Save fixed event"}</Button>}
+    </form>
     <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {weatherLookup?.status === "forecast" ? weatherCondition(weatherLookup.value.weatherCode, locale) : t("unknown")}</dd></div>}</dl>
     {activity.segments && activity.segments.length > 0 && <details className="transport-reference" open={activity.segments.length <= 2}>
       <summary>{locale === "ko" ? `이동 단계 · ${activity.segments.length}` : `Travel breakdown · ${activity.segments.length}`}</summary>

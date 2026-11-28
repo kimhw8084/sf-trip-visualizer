@@ -140,7 +140,7 @@ const scenario = z.object({
   days: z.array(day).max(90),
   edits: z.array(z.object({
     id: z.string().min(1).max(160),
-    action: z.enum(["skip", "restore", "complete", "move", "replace", "delay", "reorder", "evidence"]),
+    action: z.enum(["skip", "restore", "complete", "move", "replace", "delay", "reorder", "evidence", "fix"]),
     activityId: z.string().min(1).max(160),
     before: z.unknown(),
     after: z.unknown(),
