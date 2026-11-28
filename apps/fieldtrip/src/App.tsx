@@ -17,6 +17,7 @@ import { preparePrivatePhoto } from "@/domain/private-photo"
 import { decryptPrivateBackup, encryptPrivateBackup, isEncryptedBackup } from "@/domain/private-backup"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
+import { isOfflineMapPackSizeSupported, maxOfflineMapPackBytes } from "@/domain/offline-map-limit"
 import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, PlaceCoordinateKind, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip, TripPhoto } from "@/domain/model"
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, OfflineMapPackIntegrityError, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
@@ -158,8 +159,8 @@ function escapeAttribution(value: string) {
 }
 
 function formatMapPackSize(sizeBytes: number) {
-  if (sizeBytes < 1_048_576) return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`
-  return `${(sizeBytes / 1_048_576).toFixed(1)} MB`
+  if (sizeBytes < 1_048_576) return `${Math.max(1, Math.round(sizeBytes / 1024))} KiB`
+  return `${(sizeBytes / 1_048_576).toFixed(1)} MiB`
 }
 
 export default function App() {
@@ -1213,7 +1214,7 @@ export default function App() {
     const attribution = String(form.get("attribution") ?? "").trim()
     const licenseUrl = String(form.get("licenseUrl") ?? "").trim()
     if (!(file instanceof File) || !file.size) { announce("Choose a PMTiles file to install."); return }
-    if (file.size > 200 * 1024 * 1024) { announce("Offline pack rejected: maximum file size is 200 MB."); return }
+    if (!isOfflineMapPackSizeSupported(file.size)) { announce(`Offline pack rejected: maximum file size is ${maxOfflineMapPackBytes / (1024 * 1024)} MiB.`); return }
     if (!attribution || /[<>]/.test(attribution)) { announce("Enter plain-text map attribution without HTML."); return }
     try {
       if (new URL(licenseUrl).protocol !== "https:") throw new Error("Use an HTTPS license or provider terms page.")
@@ -1794,7 +1795,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
         {damagedOfflineMapPack && <div className="map-pack-warning" role="alert" data-testid="offline-map-recovery-details"><strong>{locale === "ko" ? "오프라인 지도를 복구해야 합니다" : "Offline map needs repair"}</strong><span>{damagedOfflineMapPack.originalName} · {formatMapPackSize(damagedOfflineMapPack.sizeBytes)}</span><p>{mapPackStatus || (locale === "ko" ? "지도 데이터를 확인할 수 없습니다. 여행 일정은 그대로 보존됩니다." : "The saved map data could not be verified. Your itinerary is intact.")}</p><Button size="sm" variant="outline" onClick={onRemoveMapPack}>{locale === "ko" ? "손상된 지도 제거" : "Remove damaged map"}</Button></div>}
         <p>{locale === "ko" ? "PMTiles 형식의 허가된 지역 팩을 기기에 직접 설치할 수 있습니다. 지도 파일은 업로드되지 않습니다." : "Install a PMTiles regional pack that permits offline use. The file stays on this device and is never uploaded."}</p>
         <form className="modal-form map-pack-form" onSubmit={onInstallMapPack}>
-          <label>{locale === "ko" ? "PMTiles 파일 (최대 200 MB)" : "PMTiles file (up to 200 MB)"}<input type="file" name="mapPack" accept=".pmtiles,application/vnd.pmtiles" required /></label>
+          <label>{locale === "ko" ? "PMTiles 파일 (최대 300 MiB)" : "PMTiles file (up to 300 MiB)"}<input type="file" name="mapPack" accept=".pmtiles,application/vnd.pmtiles" required /></label>
           <label>{locale === "ko" ? "지도 출처 표시 (일반 텍스트)" : "Map attribution (plain text)"}<input name="attribution" required maxLength={500} placeholder="© OpenStreetMap contributors" /></label>
           <label>{locale === "ko" ? "라이선스 또는 제공자 약관" : "License or provider terms"}<input name="licenseUrl" type="url" required placeholder="https://…" /></label>
           <label className="check-field"><input type="checkbox" name="licensed" required />{locale === "ko" ? "오프라인 저장 및 사용 권한이 있는 팩임을 확인합니다." : "I have permission to store and use this pack offline."}</label>

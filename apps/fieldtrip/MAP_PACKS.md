@@ -2,7 +2,7 @@
 
 Fieldtrip stores one user-selected PMTiles pack in the current browser's IndexedDB. The app checks the archive format, bounds, required vector layers, center tile, and SHA-256 before saving it in 4 MB chunks. The file remains on the device; the map does not use basemap tile requests while that pack is active. Remove or replace it from **More → Offline & maps**.
 
-The installer accepts PMTiles up to 200 MB. Its vector style expects the Protomaps `earth`, `water`, and `roads` source layers. Regional packs can be cut from an authorized PMTiles archive with the official CLI:
+The installer accepts PMTiles up to 300 MiB when the current browser reports enough storage headroom. Its vector style expects the Protomaps `earth`, `water`, and `roads` source layers. Regional packs can be cut from an authorized PMTiles archive with the official CLI:
 
 ```sh
 pmtiles extract INPUT.pmtiles OUTPUT.pmtiles --region=REGION.geojson --maxzoom=14

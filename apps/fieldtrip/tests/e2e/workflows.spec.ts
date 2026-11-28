@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
-import { readFileSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { deflateSync } from "node:zlib"
 import { resolve } from "node:path"
 import { strToU8, zipSync } from "fflate"
@@ -1890,6 +1890,22 @@ test.describe("private local acceptance (package path only)", () => {
   })
 })
 
+test("accepts a regional pack above 200 MiB when browser storage has headroom", async ({ page }, testInfo) => {
+  const sizeBytes = localMapPackPath ? statSync(resolve(localMapPackPath)).size : 0
+  test.skip(!localMapPackPath || sizeBytes <= 200 * 1024 * 1024 || testInfo.project.name !== "chromium", "Requires a PMTiles pack over 200 MiB; runs only in Chromium.")
+  test.setTimeout(240_000)
+  await page.getByRole("button", { name: "Trip library actions" }).click()
+  await page.locator('input[name="mapPack"]').setInputFiles(resolve(localMapPackPath!))
+  await page.locator('input[name="attribution"]').fill("© OpenStreetMap contributors · Protomaps Basemap · ESA WorldCover (CC BY 4.0)")
+  await page.locator('input[name="licenseUrl"]').fill("https://github.com/protomaps/basemaps/blob/main/LICENSE_DATA.md")
+  await page.locator('input[name="licensed"]').check()
+  await page.locator(".map-pack-form button[type=submit]").click()
+  const mapSettings = page.locator(".tool-section").filter({ has: page.getByRole("heading", { name: /Offline & maps|오프라인 및 지도/ }) })
+  await expect(mapSettings.getByText("Offline map stored on this device", { exact: true })).toBeVisible({ timeout: 180_000 })
+  await expect(mapSettings).toContainText(`${(sizeBytes / 1_048_576).toFixed(1)} MiB`)
+  await expect(mapSettings).toContainText("SHA-256")
+})
+
 test("weather forecast is an explicit, privacy-limited action", async ({ page }, testInfo) => {
   const target = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -2179,7 +2195,7 @@ test("a damaged offline map can be removed without losing the trip", async ({ pa
   await activate(page, recoveryAlert.getByRole("button", { name: "Repair", exact: true }))
   const recoveryDetails = page.getByTestId("offline-map-recovery-details")
   await expect(recoveryDetails).toBeVisible()
-  await expect(recoveryDetails).toContainText(/\d+ KB/)
+  await expect(recoveryDetails).toContainText(/\d+ KiB/)
   await expect.poll(() => recoveryDetails.evaluate((element) => {
     const rect = element.getBoundingClientRect()
     return rect.top >= 0 && rect.bottom <= window.innerHeight

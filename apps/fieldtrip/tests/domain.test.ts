@@ -6,8 +6,19 @@ import { createFirstRunStore } from "../src/domain/first-run"
 import { legacyMigrationEvidence, migrateLegacyTrip } from "../src/domain/legacy-import"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
+import { isOfflineMapPackSizeSupported, maxOfflineMapPackBytes } from "../src/domain/offline-map-limit"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "../src/domain/scenarios"
 import type { Activity, DayPlan, Evidence, Scenario, Trip } from "../src/domain/model"
+
+describe("offline map pack size limit", () => {
+  it("admits the supplied Hokkaido regional archive size and enforces a 300 MiB cap", () => {
+    expect(isOfflineMapPackSizeSupported(267_911_782)).toBe(true)
+    expect(isOfflineMapPackSizeSupported(maxOfflineMapPackBytes)).toBe(true)
+    expect(isOfflineMapPackSizeSupported(maxOfflineMapPackBytes + 1)).toBe(false)
+    expect(isOfflineMapPackSizeSupported(0)).toBe(false)
+    expect(isOfflineMapPackSizeSupported(Number.POSITIVE_INFINITY)).toBe(false)
+  })
+})
 
 function activity(id: string, values: Partial<Activity> = {}): Activity {
   return {
