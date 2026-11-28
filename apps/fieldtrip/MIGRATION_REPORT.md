@@ -14,7 +14,7 @@ The implementation is an independent React + TypeScript + Vite application. It u
 
 ## Which trip drives the candidate
 
-Hokkaido is the primary product and acceptance workflow: the supplied V4 Markdown drives current planning behavior, and the private V11 ZIP supplies structured trip/map acceptance. Both are imported and tested from local-only paths. San Francisco is used only as the required legacy migration and offline-map regression fixture; it is not the default trip or the product-design target. General browser workflows use a synthetic Portland trip. A new local profile starts empty to keep the family's future itinerary out of the public source, demo, and screenshots.
+Hokkaido is the primary product and acceptance workflow: the supplied V4 Markdown drives current planning behavior, and the private V11 ZIP supplies structured trip/map acceptance. Both are imported and tested from local-only paths. San Francisco is used only as the required legacy migration and offline-map regression fixture; its retained source also contains Monterey/Carmel entries, which are not a separate product baseline. SF is not the default trip or the product-design target. General browser workflows use a synthetic Portland trip. A new local profile starts empty to keep the family's future itinerary out of the public source, demo, and screenshots.
 
 ## Clean-install and official preset verification
 
