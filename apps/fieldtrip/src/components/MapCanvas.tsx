@@ -7,6 +7,7 @@ import type { DayPlan, Place } from "@/domain/model"
 import { connectionTiming } from "@/domain/schedule"
 import type { OfflineMapPack } from "@/lib/database"
 import { IndexedDbPackSource } from "@/lib/offline-pmtiles"
+import type { Locale } from "@/domain/labels"
 
 type Props = {
   day: DayPlan
@@ -15,6 +16,7 @@ type Props = {
   selectedActivityId: string | null
   selectedLegId: string | null
   dark: boolean
+  locale: Locale
   offlineMapPack: OfflineMapPack | null
   onlineBasemap: boolean
   onSelectActivity: (id: string) => void
@@ -162,7 +164,7 @@ function initialCenter(day: DayPlan, places: Place[], offlineMapPack: OfflineMap
   ]
 }
 
-export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, offlineMapPack, onlineBasemap, onSelectActivity, onSelectLeg }: Props) {
+export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, onSelectActivity, onSelectLeg }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
@@ -183,6 +185,8 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   const routeCount = day.legs.length + transportActivities.length
   const renderableRouteCount = day.legs.filter((leg) => leg.segments.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
     + transportActivities.filter((activity) => activity.segments?.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
+  const hasPlanEntries = shownDays.some((shownDay) => shownDay.activities.length > 0 || shownDay.legs.length > 0)
+  const hasSourcedMapFeatures = activePlaces.length > 0 || geojson.features.length > 0
 
   useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
@@ -358,6 +362,10 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   return (
     <section className="map-frame" aria-label="Trip map">
       <div ref={container} className="map-canvas" />
+      {status === "ready" && hasPlanEntries && !hasSourcedMapFeatures && <div className="map-empty-geometry" role="note" data-testid="map-no-sourced-geometry">
+        <strong>{locale === "ko" ? "아직 지도에 표시할 근거가 없습니다" : "Nothing is mapped yet"}</strong>
+        <span>{locale === "ko" ? "출처가 있는 좌표나 경로 형태를 추가하면 표시됩니다. 이름만으로 핀을 만들지 않습니다." : "Add sourced coordinates or route geometry to place this itinerary on the map. Names alone do not create pins."}</span>
+      </div>}
       <div className="map-status" role="status">
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
         {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : onlineBasemap ? "OpenStreetMap · route references" : "Local map · no basemap requests"}

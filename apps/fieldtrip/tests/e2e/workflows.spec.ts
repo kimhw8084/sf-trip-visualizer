@@ -271,6 +271,7 @@ test("Markdown drafts import locally with route unknowns and editable fixed even
   await page.getByRole("button", { name: "Import draft" }).click()
   await expect(page.getByRole("heading", { name: "Synthetic family plan" })).toBeVisible()
   await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(2)
+  await expect(page.getByTestId("map-no-sourced-geometry")).toContainText("Names alone do not create pins")
   await expect(page.locator(".activity-card")).toHaveCount(2)
   await expect(page.locator(".activity-card").filter({ hasText: "Synthetic train" })).toContainText("Travel · Unknown")
   await page.locator('[data-activity-id="md-activity-1"] .activity-main').click()
@@ -298,6 +299,7 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
   await page.getByRole("button", { name: "Import draft" }).click()
   await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
   await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+  await expect(page.getByTestId("map-no-sourced-geometry")).toContainText("Names alone do not create pins")
   const facts = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
       const request = indexedDB.open("fieldtrip-v1")

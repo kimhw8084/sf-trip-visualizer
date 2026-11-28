@@ -123,6 +123,9 @@ a { color: inherit; }
 .plan-pane { position: relative; z-index: 4; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
 .map-region { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--map-bg); }
 .map-empty-note { position: absolute; z-index: 3; top: 50%; left: 50%; max-width: min(280px, calc(100% - 36px)); transform: translate(-50%, -50%); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; background: color-mix(in srgb, var(--background) 94%, transparent); color: var(--soft-text); font-size: 12px; text-align: center; box-shadow: 0 3px 18px rgb(0 0 0 / 6%); }
+.map-empty-geometry { position: absolute; z-index: 2; top: 50%; left: 50%; display: flex; flex-direction: column; gap: 5px; width: min(320px, calc(100% - 36px)); transform: translate(-50%, -50%); padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 2px 12px rgb(0 0 0 / 7%); text-align: center; pointer-events: none; }
+.map-empty-geometry strong { font-size: 11px; font-weight: 620; }
+.map-empty-geometry span { color: var(--soft-text); font-size: 9px; line-height: 1.4; }
 .map-frame, .map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-loading { position: absolute; left: 15px; top: 60px; z-index: 2; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--soft-text); font-size: 10px; }
 .map-status { position: absolute; left: 14px; bottom: 14px; z-index: 3; display: flex; align-items: center; gap: 7px; max-width: 290px; padding: 6px 9px; border: 1px solid rgb(0 0 0 / 8%); border-radius: 6px; background: var(--panel); color: var(--soft-text); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); font-size: 10px; }
