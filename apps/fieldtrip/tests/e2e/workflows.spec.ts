@@ -1,5 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { createHash } from "node:crypto"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { readFileSync, statSync } from "node:fs"
 import { deflateSync } from "node:zlib"
 import { resolve } from "node:path"
@@ -13,6 +16,12 @@ const privateHokkaidoV4Path = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V4
 const privateHokkaidoStartDate = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_START_DATE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
 const basemapRequestCounts = new WeakMap<Page, () => number>()
+
+function hokkaidoAcceptanceStartDate(preview: ReturnType<typeof inspectMarkdownItinerary>) {
+  if (!preview.firstMonthDay) return privateHokkaidoStartDate ?? ""
+  const year = privateHokkaidoStartDate?.match(/^\d{4}/)?.[0] ?? "2027"
+  return `${year}-${String(preview.firstMonthDay.month).padStart(2, "0")}-${String(preview.firstMonthDay.day).padStart(2, "0")}`
+}
 
 function basemapRequestCount(page: Page) {
   return basemapRequestCounts.get(page)?.() ?? 0
@@ -230,7 +239,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   basemapRequestCounts.set(page, () => basemapRequests)
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
   await page.goto("/")
-  if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)")) {
+  const isV4ReferenceAttachment = testInfo.title.includes("attaches the private V11 sources to the V4 planning draft")
+  if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button:nth-child(5)").click()
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath))
@@ -373,20 +383,23 @@ test("a V11 reference package attaches to the current trip without changing its 
 })
 
 test("the supplied Hokkaido V4 itinerary stays private and unverified on import", async ({ page }) => {
-  test.skip(!privateHokkaidoV4Path || !privateHokkaidoStartDate, "Requires the private Hokkaido V4 path and selected start date.")
+  test.skip(!privateHokkaidoV4Path, "Requires the private Hokkaido V4 path.")
   const source = readFileSync(privateHokkaidoV4Path!, "utf8")
+  const sourceHash = createHash("sha256").update(source).digest("hex")
   const preview = inspectMarkdownItinerary(source)
+  const startDate = hokkaidoAcceptanceStartDate(preview)
+  test.skip(!startDate, "The private V4 fixture needs a test-only date anchor.")
   await page.locator('input[aria-label="Import data"]').setInputFiles(privateHokkaidoV4Path!)
   await expect(page.getByRole("heading", { name: "Review itinerary draft" })).toBeVisible()
   await expect(page.locator(".modal-form")).toContainText(`${preview.dayCount} days · ${preview.activityCount} activities`)
-  await page.getByLabel("Trip start date").fill(privateHokkaidoStartDate!)
+  await page.getByLabel("Trip start date").fill(startDate)
   await page.getByLabel("Time zone").fill(preview.suggestedTimezone ?? "Asia/Tokyo")
   await page.getByRole("button", { name: "Import draft" }).click()
   await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
   await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
   await expect(page.locator(".map-status")).toHaveText("Local map · no basemap requests", { timeout: 30_000 })
   await expect(page.getByTestId("map-no-sourced-geometry")).toContainText("Names alone do not create pins")
-  const facts = await page.evaluate(async () => {
+  const facts = await page.evaluate(async (expectedSourceHash) => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
       const request = indexedDB.open("fieldtrip-v1")
       request.onsuccess = () => resolveDb(request.result)
@@ -403,6 +416,11 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
     const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
     const days = baseline.days as Array<{ protectedWindows: Array<{ kind: string; start: string | null; end: string | null }>; activities: Array<Record<string, unknown>> }>
     const activities = days.flatMap((day) => day.activities)
+    const sourceFiles = (trip.legacySource as { files?: Array<{ sha256?: string; payload?: unknown }> } | undefined)?.files ?? []
+    const sourceFile = sourceFiles[0]
+    const sourcePayload = typeof sourceFile?.payload === "string" ? sourceFile.payload : ""
+    const sourceDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sourcePayload))
+    const sourcePayloadHash = Array.from(new Uint8Array(sourceDigest), (byte) => byte.toString(16).padStart(2, "0")).join("")
     return {
       immutable: baseline.immutable,
       days: days.length,
@@ -410,9 +428,9 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
       unverified: activities.every((activity) => activity.fixed === false && activity.placeId === null && activity.durationMinutes === null && activity.openingWindow === null && !activity.transport && !activity.segments),
       flexibleP0: activities.some((activity) => activity.priority === "strong" && /flexible/i.test(String(activity.reason))),
       protectedNap: days.flatMap((day) => day.protectedWindows).some((window) => window.kind === "nap" && window.start && window.end),
-      sourcePreserved: JSON.stringify(trip.legacySource).includes("Private acceptance fixture"),
+      sourcePreserved: sourceFile?.sha256 === expectedSourceHash && sourcePayloadHash === expectedSourceHash,
     }
-  })
+  }, sourceHash)
   expect(facts).toMatchObject({ immutable: true, days: 5, activities: preview.activityCount, unverified: true, flexibleP0: true, protectedNap: true, sourcePreserved: true })
   await activate(page, page.locator(".date-chip:not(.all-days)").nth(2))
   await activate(page, page.locator(".readiness-panel summary"))
@@ -873,7 +891,7 @@ test("private place photos require a rights declaration and stay inside the loca
 })
 
 test("encrypted backup exports and imports only on this device", async ({ page }, testInfo) => {
-  if (testInfo.project.name === "mobile-webkit") await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
   await expect(page.locator(".map-status")).not.toHaveText("Loading map", { timeout: 15_000 })
   if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/encrypted-private-backup.png", fullPage: false })
@@ -897,6 +915,73 @@ test("encrypted backup exports and imports only on this device", async ({ page }
   await activate(page, importDialog.getByRole("button", { name: "Decrypt & import" }))
   await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
   await expect(page.getByRole("status").filter({ hasText: "Encrypted private backup decrypted and imported on this device." })).toBeVisible()
+})
+
+test("family sync uploads an encrypted snapshot through an explicit conditional WebDAV write", async ({ page }, testInfo) => {
+  const remoteMethods: string[] = []
+  let uploaded = ""
+  let authorizationHeader = ""
+  let conditionalHeader = ""
+  const server = createServer((request, response) => {
+    remoteMethods.push(request.method ?? "")
+    response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*")
+    response.setHeader("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+    response.setHeader("Access-Control-Allow-Headers", request.headers["access-control-request-headers"] ?? "authorization, content-type, if-match, if-none-match")
+    response.setHeader("Access-Control-Expose-Headers", "ETag")
+    response.setHeader("Access-Control-Allow-Private-Network", "true")
+    response.setHeader("Vary", "Origin")
+    if (request.method === "OPTIONS") { response.writeHead(204).end(); return }
+    if (request.method === "GET") { response.writeHead(404).end(); return }
+    if (request.method !== "PUT") { response.writeHead(405).end(); return }
+    conditionalHeader = String(request.headers["if-none-match"] ?? "")
+    authorizationHeader = String(request.headers.authorization ?? "")
+    const chunks: Buffer[] = []
+    request.on("data", (chunk: Buffer) => chunks.push(chunk))
+    request.on("end", () => {
+      uploaded = Buffer.concat(chunks).toString("utf8")
+      response.setHeader("ETag", '"family-v1"')
+      response.writeHead(204).end()
+    })
+  })
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once("error", rejectListen)
+    server.listen(0, "127.0.0.1", resolveListen)
+  })
+  const address = server.address() as AddressInfo
+  const endpoint = `http://127.0.0.1:${address.port}/family/fieldtrip.enc.json`
+
+  try {
+    if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
+    else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+    const form = page.locator(".family-sync-form")
+    await form.getByLabel("Shared file URL").fill(endpoint)
+    const credentialsDisclosure = form.locator("details").first()
+    await expect(credentialsDisclosure).not.toHaveAttribute("open", "")
+    await activate(page, credentialsDisclosure.locator("summary"))
+    await form.getByLabel("Username").fill("family-user")
+    await form.getByLabel("Password · not saved").fill("webdav-secret")
+    await form.getByLabel("Family passphrase (16+ characters)").fill("family-winter-train-and-snow")
+    await activate(page, form.getByRole("button", { name: "Sync family trips" }))
+    await expect(form.getByRole("status")).toHaveText("Created the encrypted family copy.")
+    expect(remoteMethods).toContain("GET")
+    expect(remoteMethods).toContain("PUT")
+    expect(conditionalHeader).toBe("*")
+    expect(uploaded).not.toContain("Portland family weekend")
+    expect(uploaded).not.toContain("family-winter-train-and-snow")
+    expect(authorizationHeader).toBe(`Basic ${Buffer.from("family-user:webdav-secret").toString("base64")}`)
+    await expect(form.getByLabel("Password · not saved")).toHaveValue("")
+    await expect(form.getByLabel("Family passphrase (16+ characters)")).toHaveValue("")
+    const familySyncA11y = await new AxeBuilder({ page }).include(".family-sync-section").analyze()
+    expect(familySyncA11y.violations).toEqual([])
+    if (["chromium", "mobile-webkit"].includes(testInfo.project.name)) {
+      const screenshotPath = process.env.FIELDTRIP_PRIVATE_PACKAGE
+        ? `/tmp/fieldtrip-family-sync-${testInfo.project.name}.png`
+        : `evidence/screenshots/family-sync-${testInfo.project.name === "chromium" ? "desktop" : "mobile"}.png`
+      await page.screenshot({ path: screenshotPath, fullPage: false })
+    }
+  } finally {
+    await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()))
+  }
 })
 
 test("undo snapshots survive a reload in the same local browser", async ({ page }, testInfo) => {
@@ -1314,13 +1399,14 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 
 test.describe("private local acceptance (package path only)", () => {
   test("attaches the private V11 sources to the V4 planning draft without merging trip records", async ({ page }) => {
-    test.skip(!privatePackagePath || !privateHokkaidoV4Path || !privateHokkaidoStartDate, "Requires the local private Hokkaido source paths and selected date.")
-    await page.locator(".language-button").click()
+    test.skip(!privatePackagePath || !privateHokkaidoV4Path, "Requires the local private Hokkaido source paths.")
     const source = readFileSync(privateHokkaidoV4Path!, "utf8")
     const preview = inspectMarkdownItinerary(source)
+    const startDate = hokkaidoAcceptanceStartDate(preview)
+    test.skip(!startDate, "The private V4 fixture needs a test-only date anchor.")
     await page.locator('input[aria-label="Import data"]').setInputFiles(privateHokkaidoV4Path!)
     await expect(page.getByRole("heading", { name: "Review itinerary draft" })).toBeVisible()
-    await page.getByLabel("Trip start date").fill(privateHokkaidoStartDate!)
+    await page.getByLabel("Trip start date").fill(startDate)
     await page.getByLabel("Time zone").fill(preview.suggestedTimezone ?? "Asia/Tokyo")
     await page.getByRole("button", { name: "Import draft" }).click()
     await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
@@ -1348,7 +1434,8 @@ test.describe("private local acceptance (package path only)", () => {
       }
     })
     const before = await readActive()
-    await page.locator(".mobile-nav button").nth(4).click()
+    if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
+    else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
     await page.getByRole("button", { name: "Attach reference ZIP" }).click()
     await page.locator('input[aria-label="Attach reference package"]').setInputFiles(resolve(privatePackagePath!))
     await expect(page.locator(".toast-message")).toContainText("Attached")

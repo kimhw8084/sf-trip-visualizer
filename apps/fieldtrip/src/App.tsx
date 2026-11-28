@@ -15,6 +15,7 @@ import { findGtfsRouteCandidates, parseGtfsScheduleZip, type GtfsFeed, type Gtfs
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
 import { preparePrivatePhoto } from "@/domain/private-photo"
 import { decryptPrivateBackup, encryptPrivateBackup, isEncryptedBackup } from "@/domain/private-backup"
+import { saveFamilySyncCheckpoint, syncFamilyStore, validateFamilySyncEndpoint, type FamilySyncCredentials } from "@/domain/family-sync"
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
 import { isOfflineMapPackSizeSupported, maxOfflineMapPackBytes } from "@/domain/offline-map-limit"
@@ -38,6 +39,7 @@ type RouteReferenceTarget = { kind: "leg"; leg: RouteLeg } | { kind: "activity";
 type GtfsRouteSource = { sourceUrl: string; licenseName: string; licenseUrl: string; attribution: string; fileSha256: string; summary: GtfsFeedSummary }
 
 const routeProviderStorageKey = "fieldtrip.valhalla-endpoint"
+const familySyncEndpointStorageKey = "fieldtrip.family-sync-endpoint"
 
 const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
 
@@ -193,6 +195,7 @@ export default function App() {
   const [damagedOfflineMapPack, setDamagedOfflineMapPack] = useState<OfflineMapPack | null>(null)
   const [mapPackStatus, setMapPackStatus] = useState("")
   const [isInstallingMapPack, setIsInstallingMapPack] = useState(false)
+  const [isFamilySyncing, setIsFamilySyncing] = useState(false)
   const [search, setSearch] = useState("")
   const [toast, setToast] = useState("")
   const [routeProviderEndpoint, setRouteProviderEndpoint] = useState(() => {
@@ -1068,6 +1071,30 @@ export default function App() {
     }
   }
 
+  const syncFamilyCopy = async (credentials: FamilySyncCredentials) => {
+    const current = storeRef.current
+    if (!current) throw new Error("The local trip library is still loading.")
+    if (isFamilySyncing) throw new Error("A family sync is already in progress.")
+    setIsFamilySyncing(true)
+    try {
+      const endpoint = validateFamilySyncEndpoint(credentials.endpoint)
+      const result = await syncFamilyStore(current, { ...credentials, endpoint })
+      if (result.changedLocal) {
+        await replaceStore(result.store)
+        pushUndoState(current)
+        setStore(result.store)
+        const active = result.store.trips.find((trip) => trip.id === result.store.activeTripId)
+        setSelectedDayId(active?.scenarios.find((item) => item.id === active.activeScenarioId)?.days[0]?.id ?? null)
+        setSelectedActivityId(null)
+        setSelectedLegId(null)
+      }
+      saveFamilySyncCheckpoint(endpoint, result.checkpoint)
+      return result.message
+    } finally {
+      setIsFamilySyncing(false)
+    }
+  }
+
   const importBackup = async (file?: File) => {
     if (!file || !store) return
     const encryptedFile = /\.(?:fieldtrip\.enc\.json|ftbackup)$/i.test(file.name)
@@ -1508,7 +1535,7 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onAttachReferences={() => referencePackageRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} isFamilySyncing={isFamilySyncing} onFamilySync={syncFamilyCopy} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onAttachReferences={() => referencePackageRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
         {!hasSelection && toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>
 
@@ -1750,11 +1777,17 @@ function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[];
   </section>
 }
 
-function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onAttachReferences, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; damagedOfflineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onAttachReferences: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
+function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack, mapPackStatus, isInstallingMapPack, isFamilySyncing, onFamilySync, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onAttachReferences, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; damagedOfflineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; isFamilySyncing: boolean; onFamilySync: (credentials: FamilySyncCredentials) => Promise<string>; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onAttachReferences: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const [routeEndpointInput, setRouteEndpointInput] = useState(routeProviderEndpoint)
   const [routeEndpointError, setRouteEndpointError] = useState("")
   const [backupPassphraseError, setBackupPassphraseError] = useState("")
+  const [familySyncEndpoint, setFamilySyncEndpoint] = useState(() => {
+    try { return window.localStorage.getItem(familySyncEndpointStorageKey) ?? "" }
+    catch { return "" }
+  })
+  const [familySyncError, setFamilySyncError] = useState("")
+  const [familySyncMessage, setFamilySyncMessage] = useState("")
   const saveRouteEndpoint = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const error = onSaveRouteProviderEndpoint(routeEndpointInput)
@@ -1771,6 +1804,34 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
     onExportEncrypted(passphrase)
     event.currentTarget.reset()
   }
+  const submitFamilySync = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = new FormData(form)
+    const credentials: FamilySyncCredentials = {
+      endpoint: String(values.get("familyEndpoint") ?? ""),
+      username: String(values.get("familyUsername") ?? ""),
+      password: String(values.get("familyPassword") ?? ""),
+      passphrase: String(values.get("familyPassphrase") ?? ""),
+    }
+    setFamilySyncError("")
+    setFamilySyncMessage("")
+    try {
+      const endpoint = validateFamilySyncEndpoint(credentials.endpoint)
+      try { window.localStorage.setItem(familySyncEndpointStorageKey, endpoint) }
+      catch { throw new Error("This browser could not save the local family file URL. Allow local storage, then retry.") }
+      setFamilySyncEndpoint(endpoint)
+      const message = await onFamilySync({ ...credentials, endpoint })
+      setFamilySyncMessage(message)
+    } catch (error) {
+      setFamilySyncError(error instanceof Error ? error.message : "Family sync could not be completed.")
+    } finally {
+      const password = form.elements.namedItem("familyPassword")
+      const passphrase = form.elements.namedItem("familyPassphrase")
+      if (password instanceof HTMLInputElement) password.value = ""
+      if (passphrase instanceof HTMLInputElement) passphrase.value = ""
+    }
+  }
   return <div className="special-panel more-panel"><div className="eyebrow">{t("more").toUpperCase()}</div><h2>{locale === "ko" ? "여행 설정 및 데이터" : "Trip tools & data"}</h2><p>{t("future")}</p>
     <section className="tool-section"><h3>{t("library")}</h3><div className="tool-row"><span>{store.trips.filter((item) => !item.archived).length} trips</span><Button size="sm" onClick={onNew}><Plus size={14} /> {t("newTrip")}</Button></div><div className="tool-actions"><Button variant="outline" onClick={onDuplicate}>{t("duplicate")}</Button><Button variant="outline" onClick={onArchive}><Trash2 size={14} /> {t("archive")}</Button></div></section>
     <section className="tool-section"><h3>{t("theme")}</h3><div className="theme-options">{(["system", "light", "dark"] as const).map((value) => <button key={value} type="button" className={theme === value ? "selected" : ""} onClick={() => onTheme(value)}>{value === "system" ? <Settings2 size={14} /> : value === "light" ? <Sun size={14} /> : <Moon size={14} />}{value}</button>)}</div></section>
@@ -1782,6 +1843,28 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
         <Button type="submit" variant="outline"><Download size={14} /> {locale === "ko" ? "암호화 백업 내보내기" : "Export encrypted backup"}</Button>
       </form>
       <p className="form-note">{locale === "ko" ? "암호문은 이 기기에서 생성됩니다. 암호문은 서버로 전송되지 않습니다. 암호문을 잊으면 백업을 열 수 없습니다." : "Encryption happens on this device; the passphrase is never sent. Keep the passphrase separate: it cannot be recovered if lost."}</p>
+    </section>
+    <section className="tool-section family-sync-section"><h3>{locale === "ko" ? "암호화 가족 동기화" : "Encrypted family sync"}</h3>
+      <p>{locale === "ko" ? "이 브라우저의 여행 자료실을 가족이 관리하는 WebDAV 파일과 동기화합니다. 각 기기에서 같은 파일 URL과 암호문을 사용하세요." : "Sync this browser’s trip library with a family-owned WebDAV file. Use the same file URL and passphrase on each device."}</p>
+      <form className="route-provider-form family-sync-form" onSubmit={(event) => void submitFamilySync(event)}>
+        <label>{locale === "ko" ? "공유 파일 URL" : "Shared file URL"}<input name="familyEndpoint" type="url" inputMode="url" autoComplete="url" required placeholder="https://files.example/family/fieldtrip.enc.json" value={familySyncEndpoint} onChange={(event) => setFamilySyncEndpoint(event.target.value)} /></label>
+        <details className="family-sync-details">
+          <summary>{locale === "ko" ? "WebDAV 로그인 (선택 사항)" : "WebDAV credentials (optional)"}</summary>
+          <div className="family-sync-fields">
+            <label>{locale === "ko" ? "사용자 이름" : "Username"}<input name="familyUsername" type="text" autoComplete="username" /></label>
+            <label>{locale === "ko" ? "암호 · 저장하지 않음" : "Password · not saved"}<input name="familyPassword" type="password" autoComplete="current-password" /></label>
+          </div>
+        </details>
+        <label>{locale === "ko" ? "가족 암호문 (16자 이상)" : "Family passphrase (16+ characters)"}<input name="familyPassphrase" type="password" autoComplete="new-password" required minLength={16} /></label>
+        <p className="form-note">{locale === "ko" ? "암호화는 이 기기에서 진행됩니다. 암호문만 업로드하며 암호문과 로그인 정보는 저장하지 않습니다." : "Encrypted on this device. Only ciphertext is uploaded; Fieldtrip does not save the passphrase or WebDAV password."}</p>
+        <details className="family-sync-details">
+          <summary>{locale === "ko" ? "서버 요구 사항 및 충돌 처리" : "Server requirements & conflicts"}</summary>
+          <p>{locale === "ko" ? "HTTPS endpoint를 사용하세요 (HTTP는 localhost만 허용). 서버는 암호문과 선택한 WebDAV 로그인만 받습니다. 브라우저 CORS GET/PUT, 강한 ETag 노출, 조건부 저장을 허용해야 합니다. 서로 다른 여행의 편집은 합치며, 같은 여행을 양쪽에서 수정하면 변경을 덮어쓰지 않고 동기화를 멈춥니다." : "Use HTTPS (HTTP is allowed only for localhost). The server receives ciphertext and any WebDAV login, never the passphrase. It must allow browser CORS GET/PUT, expose a strong ETag, and support conditional writes. Edits to separate trips combine; if both devices change the same trip, Fieldtrip stops without overwriting either copy."}</p>
+        </details>
+        {familySyncError && <p className="form-error" role="alert">{familySyncError}</p>}
+        {familySyncMessage && <p className="form-note" role="status">{familySyncMessage}</p>}
+        <Button type="submit" disabled={isFamilySyncing}>{isFamilySyncing ? (locale === "ko" ? "동기화 중…" : "Syncing…") : locale === "ko" ? "가족 여행 동기화" : "Sync family trips"}</Button>
+      </form>
     </section>
     <section className="tool-section"><h3>{locale === "ko" ? "오프라인 및 지도" : "Offline & maps"}</h3>
       {offlineMapPack ? <>
