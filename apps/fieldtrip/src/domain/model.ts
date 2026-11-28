@@ -203,6 +203,8 @@ export interface Booking {
   startsAt: string | null
   endsAt: string | null
   provider: string | null
+  sourceUrl?: string | null
+  alternativeUrl?: string | null
   confirmationCode: string | null
   privateNotes: string
   costLineId: string | null

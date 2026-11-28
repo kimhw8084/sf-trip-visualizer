@@ -35,6 +35,8 @@ Unknown is a value, not a badge. When a field has no value and its evidence stat
 
 Booking and cost totals use compact rules and inline empty states; reserve bordered cards for information that benefits from grouping or emphasis. Do not leave large placeholder blocks between empty sections. Mobile Bookings opens as a draggable mid-height sheet, dismisses map chrome that the sheet would obscure, and supports keyboard expansion; Today remains full-height for one-handed execution.
 
+Booking rows keep title, kind, status and provider visible at a glance. Keep private notes and source links behind a native disclosure so they are available without crowding the list; show primary and alternative HTTPS sources as separate actions, and preserve newlines in imported booking instructions. Never promote an imported quote or pre-request candidate to a confirmed reservation.
+
 ## Feedback and motion
 
 Successful changes announce through a short status message at the end of the active content panel. Keep it in normal layout flow after the plan or inspector scroller so compact, expanded, and full-height sheets reserve room for it instead of covering row actions. When an inspector is open, place the message there; otherwise place it in the plan panel. It cannot intercept pointer input and clears after 2.3 seconds. Transitions are brief and state driven; reduced-motion preferences remove them. Empty, loading, unknown, stale, and offline states explain the next useful action without implying data that has not been verified.

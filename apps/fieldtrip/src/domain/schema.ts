@@ -170,6 +170,8 @@ const booking = z.object({
   startsAt: z.string().datetime().nullable(),
   endsAt: z.string().datetime().nullable(),
   provider: z.string().max(240).nullable(),
+  sourceUrl: z.string().url().max(2048).nullable().optional(),
+  alternativeUrl: z.string().url().max(2048).nullable().optional(),
   confirmationCode: z.string().max(1000).nullable(),
   privateNotes: z.string().max(10000),
   costLineId: z.string().max(160).nullable(),

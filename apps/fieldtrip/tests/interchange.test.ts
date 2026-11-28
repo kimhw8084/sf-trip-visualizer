@@ -104,6 +104,20 @@ describe("interchange trip package import", () => {
     expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
   })
 
+  it("exposes reservation URLs and planning details without implying a confirmed booking", () => {
+    const trip = importV11TripZip(packageBytes({
+      "reservations.json": [{ id: "stay-option", pre_request_candidate: "Fixture stay", status: "not_booked", url: "https://booking.example/stay", alternative_url: "http://unsafe.example/stay", required: "Ask about a crib.", deadline: "2027-01-01", target_sales_open: "2026-12-01", quote_ids: ["hotel-q1"] }],
+    }))
+    expect(trip.bookings[0]).toMatchObject({
+      status: "planned", sourceUrl: "https://booking.example/stay", alternativeUrl: null, confirmationCode: null,
+      privateNotes: expect.stringContaining("Ask about a crib."),
+    })
+    expect(trip.bookings[0].privateNotes).toContain("Deadline: 2027-01-01.")
+    expect(trip.bookings[0].privateNotes).toContain("Target sales open: 2026-12-01.")
+    expect(trip.bookings[0].privateNotes).toContain("Quote references: hotel-q1.")
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
+  })
+
   it("rejects packages with an unsupported interchange version", () => {
     expect(() => importV11TripZip(packageBytes({ "trip.json": { schema_version: "future-version" } }))).toThrow(/unsupported trip package version/i)
   })

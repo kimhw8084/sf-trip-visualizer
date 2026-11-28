@@ -898,7 +898,7 @@ test("supported trip ZIP imports privately and branches its conditional alternat
     ],
     "place_guides.json": [{ place_id: "park", onsite: "Synthetic family facility note.", decision: "Synthetic field-guide decision.", status: "fixture source label", source_ids: ["source-1"] }],
     "family.json": { party: { adults: 2, infant_months: 12 }, policy: [] },
-    "reservations.json": [{ id: "hotel-fixture", pre_request_candidate: "Fixture hotel", status: "not_booked" }],
+    "reservations.json": [{ id: "hotel-fixture", pre_request_candidate: "Fixture hotel", status: "not_booked", pre_request_note: "Ask for a crib.", required: "Email the property.", date: "2027-02-02", time: "09:30", price: "1000 JPY", deadline: "2027-01-01", target_sales_open: "2026-12-01", quote_ids: ["hotel-q1"], url: "https://book.example/stay", alternative_url: "https://alt.example/stay" }],
     "alternatives.json": [{ id: "rain-plan", day: "2027-02-01", trigger: "Heavy rain", action: "Choose indoor activities", preserve: ["Museum stop"] }],
   }
   const zipped = zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
@@ -1023,6 +1023,23 @@ test("supported trip ZIP imports privately and branches its conditional alternat
     await page.screenshot({ path: "evidence/screenshots/imported-source-library.png", fullPage: false })
   }
   if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/imported-source-library-mobile.png", fullPage: false })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await activate(page, page.locator(".mobile-nav button").nth(3))
+  const booking = page.locator(".booking-item").first()
+  await expect(booking).toContainText("Fixture hotel")
+  await activate(page, booking.locator("summary"))
+  const bookingDetails = booking.locator(".booking-detail-content")
+  await expect(bookingDetails).toContainText("Ask for a crib.")
+  await expect(bookingDetails).toContainText("Email the property.")
+  await expect(bookingDetails).toContainText("Target sales open: 2026-12-01.")
+  await expect(bookingDetails).toContainText("Quote references: hotel-q1.")
+  await expect(bookingDetails.getByRole("link", { name: /Open booking source|예약 출처 열기/i })).toHaveAttribute("href", "https://book.example/stay")
+  await expect(bookingDetails.getByRole("link", { name: /Open alternative source|대체 출처 열기/i })).toHaveAttribute("href", "https://alt.example/stay")
+  if (testInfo.project.name === "chromium") {
+    const bookingA11y = await new AxeBuilder({ page }).include(".booking-panel").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(bookingA11y.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    await page.screenshot({ path: "evidence/screenshots/imported-booking-detail.png", fullPage: false })
+  }
 })
 
 test.describe("Valhalla route reference provider flow", () => {

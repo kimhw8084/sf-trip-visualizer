@@ -141,11 +141,11 @@
     {
       "id": "TRIP-013",
       "area": "Cost center and reservations",
-      "sourcePaths": ["data/phase7_app_data.json", "src/app_phase7.js", "src/planner.mjs"],
+      "sourcePaths": ["data/phase7_app_data.json", "src/app_phase7.js", "src/planner.mjs", "User-provided private Hokkaido V11 archive: reservations.json, costs.json, hotel_quotes.json (not committed)"],
       "baselineBehavior": "Legacy data has a cost cockpit and booking-related notes; provider confirmation is not authoritative through this app.",
       "decision": "replace",
-      "migration": "Private booking and cost entities support manual entry, status, amount and confirmation code; V11 quote records are imported conservatively and reservations remain unconfirmed. Current legacy cost cockpit has not been transformed into editable line items.",
-      "acceptance": ["tests/private-package.test.ts: local reservation and quote state remains conservative", "tests/e2e/workflows.spec.ts: private package shows aggregate booking count without recording a screenshot", "automated create/edit/export workflow pending"],
+      "migration": "Private booking and cost entities support manual entry, status, amount and confirmation code; V11 reservation source and alternative URLs are HTTPS-validated and shown in a collapsed booking detail with notes, dates, deadlines, sales-open targets, and quote references. Reservation records remain unconfirmed and prices remain observations. Current legacy cost cockpit has not been transformed into editable line items.",
+      "acceptance": ["tests/interchange.test.ts: reservation URLs are HTTPS-only and deadline/sales-open/quote notes persist without confirming a booking", "tests/private-package.test.ts: local reservation and quote state remains conservative", "tests/e2e/workflows.spec.ts: synthetic mobile booking detail preserves notes and source links, with axe and screenshot; private package reconciles aggregate booking count without a screenshot", "automated cost-line create/edit/export workflow pending"],
       "status": "partial"
     },
     {

@@ -1655,7 +1655,16 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
   return <div className="special-panel booking-panel"><div className="eyebrow">{t("private").toUpperCase()}</div><h2>{locale === "ko" ? "예약과 여행 비용" : "Bookings & trip costs"}</h2>
     <div className="cost-total"><span>{t("total")}</span><strong>{totals.length ? totals.map(({ amount, currency }) => <span key={currency}>{money(amount, currency)}</span>) : t("unknown")}</strong><small>{t("unknownCosts")} {unknownCount > 0 && `(${unknownCount})`}</small></div>
     <div className="section-head"><h3>{t("bookings")}</h3><Button size="sm" variant="outline" onClick={onAddBooking}><Plus size={14} /> {t("addBooking")}</Button></div>
-    {!trip.bookings.length ? <div className="booking-empty">{t("noBookings")}</div> : <div className="booking-list">{trip.bookings.map((booking) => <article key={booking.id} className="booking-item"><div className="booking-icon"><WalletCards size={15} /></div><div><strong>{booking.title}</strong><span>{booking.kind} · {booking.status}</span>{booking.provider && <small>{booking.provider}</small>}{booking.confirmationCode && <small className="private-code">{t("bookingCode")}: {booking.confirmationCode}</small>}</div></article>)}</div>}
+    {!trip.bookings.length ? <div className="booking-empty">{t("noBookings")}</div> : <div className="booking-list">{trip.bookings.map((booking) => <article key={booking.id} className="booking-item"><div className="booking-icon"><WalletCards size={15} /></div><details className="booking-details">
+      <summary className="booking-summary"><span><strong>{booking.title}</strong><small>{booking.kind} · {booking.status}{booking.provider ? ` · ${booking.provider}` : ""}</small></span><ChevronDown size={14} aria-hidden="true" /></summary>
+      <div className="booking-detail-content">
+        {(booking.startsAt || booking.endsAt) && <p>{booking.startsAt ?? t("unknown")} – {booking.endsAt ?? t("unknown")}</p>}
+        {booking.sourceUrl && <a href={booking.sourceUrl} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "예약 출처 열기 ↗" : "Open booking source ↗"}</a>}
+        {booking.alternativeUrl && <a href={booking.alternativeUrl} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "대체 출처 열기 ↗" : "Open alternative source ↗"}</a>}
+        {booking.confirmationCode && <small className="private-code">{t("bookingCode")}: {booking.confirmationCode}</small>}
+        {booking.privateNotes && <p className="booking-notes">{booking.privateNotes}</p>}
+      </div>
+    </details></article>)}</div>}
     <div className="section-head cost-head"><h3>{t("cost")}</h3><Button size="sm" variant="outline" onClick={onAddCost}><Plus size={14} /> {t("addCost")}</Button></div>
     {!trip.costs.length ? <div className="booking-empty">{t("noCosts")}</div> : <div className="cost-list">{trip.costs.map((line) => <article key={line.id}><span>{line.label}<small>{line.category} · {line.status} · ×{line.quantity}</small></span><strong>{line.amountMinor === null ? t("unknown") : money(line.amountMinor * line.quantity, line.currency)}</strong></article>)}</div>}
     <p className="form-note">{locale === "ko" ? "출처 가격은 미확인 견적으로 표시되며 확인된 합계에서 제외됩니다. 예약은 제공자가 확인하지 않습니다." : "Source prices remain unconfirmed quotes and are excluded from known totals. Booking states are not provider-confirmed."}</p>

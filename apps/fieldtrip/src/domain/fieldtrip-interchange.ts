@@ -319,9 +319,11 @@ export function importV11TripZip(data: Uint8Array): Trip {
     const rawStatus = str(item.status)
     const status: Booking["status"] = /confirmed/.test(rawStatus) ? "confirmed" : /reserved/.test(rawStatus) ? "reserved" : /cancel/.test(rawStatus) ? "cancelled" : /not_booked|planned/.test(rawStatus) ? "planned" : "unknown"
     const url = https(item.url)
+    const alternativeUrl = https(item.alternative_url)
     const target = [str(item.date), str(item.time)].filter(Boolean).join(" ")
-    const notes = [str(item.pre_request_note), str(item.required), target ? "Target: " + target + "." : "", item.price !== null && item.price !== undefined ? "Source price: " + String(item.price) + "." : "", item.deadline ? "Deadline: " + String(item.deadline) + "." : "", "Imported as a planning record; no booking confirmation was supplied."].filter(Boolean).join("\n").slice(0, 10000)
-    return { id: limit(item.id, 160, "reservation:" + (index + 1)), title: limit(item.pre_request_candidate, 500, limit(item.id, 500, "Reservation " + (index + 1))), kind, status, startsAt: null, endsAt: null, provider: url ? new URL(url).hostname : null, confirmationCode: null, privateNotes: notes, costLineId: null }
+    const quoteIds = list(item.quote_ids, 100).map((value) => value.slice(0, 160))
+    const notes = [str(item.pre_request_note), str(item.required), target ? "Target: " + target + "." : "", item.price !== null && item.price !== undefined ? "Source price: " + String(item.price) + "." : "", item.deadline ? "Deadline: " + String(item.deadline) + "." : "", item.target_sales_open ? "Target sales open: " + String(item.target_sales_open) + "." : "", quoteIds.length ? "Quote references: " + quoteIds.join(", ") + "." : "", "Imported as a planning record; no booking confirmation was supplied."].filter(Boolean).join("\n").slice(0, 10000)
+    return { id: limit(item.id, 160, "reservation:" + (index + 1)), title: limit(item.pre_request_candidate, 500, limit(item.id, 500, "Reservation " + (index + 1))), kind, status, startsAt: null, endsAt: null, provider: url ? new URL(url).hostname : null, sourceUrl: url, alternativeUrl, confirmationCode: null, privateNotes: notes, costLineId: null }
   })
   const rawCost = row(payloads.get("costs.json"))
   return {
