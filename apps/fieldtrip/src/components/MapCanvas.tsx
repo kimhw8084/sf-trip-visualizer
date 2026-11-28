@@ -84,7 +84,38 @@ function routeGeoJson(days: DayPlan[], selectedLegId: string | null, selectedAct
   return { type: "FeatureCollection", features } as FeatureCollection<LineString>
 }
 
-function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, selectedLegId: string | null, selectedActivityId: string | null) {
+function collisionSafeLabelAnchor(map: MapLibreMap | undefined, anchor: [number, number], before: [number, number], after: [number, number], places: Place[], label: string): [number, number] {
+  if (!map) return anchor
+  const center = map.project(anchor)
+  const beforePoint = map.project(before)
+  const afterPoint = map.project(after)
+  const dx = afterPoint.x - beforePoint.x
+  const dy = afterPoint.y - beforePoint.y
+  const length = Math.hypot(dx, dy) || 1
+  const normalX = -dy / length
+  const normalY = dx / length
+  const halfWidth = Math.min(142, Math.max(48, Math.max(...label.split("\n").map((line) => line.length)) * 3.2))
+  const placeOffsets = collisionOffsets(map, places)
+  const markerPoints = places.map((place, index) => {
+    const position = map.project(place.coordinate!)
+    return new MapPoint(position.x + placeOffsets[index][0], position.y + placeOffsets[index][1])
+  })
+  const offsets = [44, -44, 64, -64]
+  const score = (offset: number) => {
+    const x = center.x + normalX * offset
+    const y = center.y + normalY * offset
+    if (!markerPoints.length) return 0
+    return Math.min(...markerPoints.map((marker) => {
+      const gapX = Math.max(0, Math.abs(marker.x - x) - halfWidth)
+      const gapY = Math.max(0, Math.abs(marker.y - y) - 16)
+      return Math.hypot(gapX, gapY) - 22
+    }))
+  }
+  const offset = offsets.reduce((best, candidate) => score(candidate) > score(best) ? candidate : best)
+  return map.unproject(new MapPoint(center.x + normalX * offset, center.y + normalY * offset)).toArray()
+}
+
+function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, selectedLegId: string | null, selectedActivityId: string | null, places: Place[] = []) {
   const features: Feature<GeoJSONPoint>[] = []
   for (const day of days) {
     for (const leg of day.legs) {
@@ -93,7 +124,10 @@ function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, select
       if (!segment?.geometry) continue
       const timing = connectionTiming(day, leg)
       const duration = timing.durationMinutes === null ? "duration unknown" : `${Math.round(timing.durationMinutes)} min`
-      const timingLabel = `depart ${timing.departure ?? "—"} · arrive ${timing.arrival ?? "—"} · ${duration}`
+      const timingLabel = timing.departure && timing.arrival
+        ? `${timing.timingSource === "planned" ? "Plan " : ""}${timing.departure} → ${timing.arrival} · ${duration}`
+        : `depart ${timing.departure ?? "—"} · arrive ${timing.arrival ?? "—"} · ${duration}`
+      const label = `${leg.label}\n${timingLabel}`
       const coordinateIndex = Math.floor((segment.geometry.length - 1) / 2)
       let anchor = segment.geometry[coordinateIndex]
       const lineOffset = (days.indexOf(day) - (days.length - 1) / 2) * 2.5 + (day.legs.indexOf(leg) - (day.legs.length - 1) / 2) * 1.4
@@ -104,10 +138,11 @@ function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, select
         const offsetPoint = map.project(anchor)
         anchor = map.unproject(new MapPoint(offsetPoint.x - ((after.y - before.y) / length) * lineOffset, offsetPoint.y + ((after.x - before.x) / length) * lineOffset)).toArray()
       }
+      anchor = collisionSafeLabelAnchor(map, anchor, segment.geometry[Math.max(0, coordinateIndex - 1)], segment.geometry[Math.min(segment.geometry.length - 1, coordinateIndex + 1)], places, label)
       features.push({
         type: "Feature",
         id: `label:${leg.id}`,
-        properties: { routeId: leg.id, label: `${leg.label}\n${timingLabel}`, color: routePalette[days.indexOf(day) % routePalette.length] },
+        properties: { routeId: leg.id, label, color: routePalette[days.indexOf(day) % routePalette.length] },
         geometry: { type: "Point", coordinates: anchor },
       })
     }
@@ -127,10 +162,13 @@ function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, select
       const arrival = segment.arrival ?? activity.targetEnd
       const duration = segment.durationMinutes === null ? "duration unknown" : `${Math.round(segment.durationMinutes)} min${segment.durationStatus === "estimate" ? " estimate" : ""}`
       const planned = !segment.departure && activity.targetStart ? "Plan " : ""
+      const timingLabel = departure && arrival ? `${planned}${departure} → ${arrival} · ${duration}` : `depart ${planned}${departure ?? "—"} · arrive ${arrival ?? "—"} · ${duration}`
+      const label = `${activity.title}\n${timingLabel}`
+      anchor = collisionSafeLabelAnchor(map, anchor, segment.geometry[Math.max(0, coordinateIndex - 1)], segment.geometry[Math.min(segment.geometry.length - 1, coordinateIndex + 1)], places, label)
       features.push({
         type: "Feature",
         id: `label:activity:${activity.id}`,
-        properties: { routeId: activity.id, label: `${activity.title}\ndepart ${planned}${departure ?? "—"} · arrive ${arrival ?? "—"} · ${duration}`, color: routePalette[days.indexOf(day) % routePalette.length] },
+        properties: { routeId: activity.id, label, color: routePalette[days.indexOf(day) % routePalette.length] },
         geometry: { type: "Point", coordinates: anchor },
       })
     }
@@ -217,6 +255,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const ids = new Set(shownDays.flatMap((shownDay) => shownDay.activities.flatMap((activity) => activity.status !== "skipped" ? [activity.placeId, activity.transport?.fromPlaceId, activity.transport?.toPlaceId].filter((placeId): placeId is string => Boolean(placeId)) : [])))
     return places.filter((place) => ids.has(place.id) && place.coordinate)
   }, [places, shownDays])
+  const activePlacesRef = useRef(activePlaces)
   const selectedActivity = shownDays.flatMap((shownDay) => shownDay.activities).find((activity) => activity.id === selectedActivityId) ?? null
   const selectedPlace = selectedActivity?.placeId ? activePlaces.find((place) => place.id === selectedActivity.placeId) ?? null : null
   const selectedCoordinateEvidence = selectedPlace?.evidence.find((item) => item.field === "coordinate")
@@ -238,6 +277,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
   useEffect(() => { selectedActivityIdRef.current = selectedActivityId }, [selectedActivityId])
   useEffect(() => { coordinatePickingRef.current = coordinatePicking }, [coordinatePicking])
+  useEffect(() => { activePlacesRef.current = activePlaces }, [activePlaces])
   useEffect(() => { geojsonRef.current = geojson }, [geojson])
 
   useEffect(() => {
@@ -261,7 +301,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
           { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
         ]
       : offlineMapPack?.tileType === "raster" || onlineBasemap ? [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }] : []
-    const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId) }
+    const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId, activePlaces) }
     const map = new MapLibreMap({
       container: container.current,
       center: initialCenter(day, places, offlineMapPack),
@@ -278,7 +318,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
         layers: [
           { id: "background", type: "background", paint: { "background-color": dark ? "#17191b" : "#e9e8e3" } },
           ...baseLayers,
-          { id: "route-labels", type: "symbol", source: "route-labels", layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-line-height": 1.2, "text-max-width": 19, "text-padding": 8, "text-variable-anchor": ["top", "bottom", "left", "right"], "text-radial-offset": 1.35, "text-allow-overlap": false, "text-ignore-placement": false, "symbol-avoid-edges": true }, paint: { "text-color": ["get", "color"], "text-halo-color": dark ? "#f5f4ef" : "#ffffff", "text-halo-width": 2.4 } },
+          { id: "route-labels", type: "symbol", source: "route-labels", layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-line-height": 1.25, "text-max-width": 22, "text-padding": 10, "text-anchor": "center", "text-allow-overlap": false, "text-ignore-placement": false, "symbol-avoid-edges": true }, paint: { "text-color": dark ? "#f1f0eb" : "#202326", "text-halo-color": dark ? "#242629" : "#ffffff", "text-halo-width": 3 } },
           { id: "route-casing", type: "line", source: "routes", paint: { "line-color": dark ? "#f0f1ef" : "#ffffff", "line-width": ["case", ["==", ["get", "routeId"], selectedRouteId ?? ""], 9, 7], "line-offset": ["get", "offset"], "line-opacity": 0.86, "line-blur": 0.5 } },
           { id: "route-lines", type: "line", source: "routes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "weight"], "line-offset": ["get", "offset"], "line-opacity": ["case", ["==", ["get", "routeId"], selectedRouteId ?? ""], 1, 0.8] } },
           { id: "route-arrows", type: "symbol", source: "routes", layout: { "symbol-placement": "line", "symbol-spacing": 160, "icon-image": "fieldtrip-arrow", "icon-size": 0.72, "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } },
@@ -290,7 +330,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     map.addControl(new AttributionControl({ compact: true }), "bottom-right")
     const updateOffsetLabels = () => {
       const labels = map.getSource("route-labels") as GeoJSONSource | undefined
-      labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current, selectedActivityIdRef.current))
+      labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current, selectedActivityIdRef.current, activePlacesRef.current))
     }
     const updateViewport = () => {
       const center = map.getCenter()
@@ -369,8 +409,8 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const map = mapRef.current
     if (!map) return
     const source = map.getSource("route-labels") as GeoJSONSource | undefined
-    source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId, selectedActivityId))
-  }, [selectedLegId, selectedActivityId, shownDays])
+    source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId, selectedActivityId, activePlaces))
+  }, [selectedLegId, selectedActivityId, shownDays, activePlaces])
 
   useEffect(() => {
     const map = mapRef.current
@@ -458,7 +498,10 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       map.setPaintProperty("offline-water-labels", "text-color", dark ? "#aeb9bf" : "#667880")
       map.setPaintProperty("offline-water-labels", "text-halo-color", dark ? "#25292b" : "#e5e9e8")
     }
-    if (map.getLayer("route-labels")) map.setPaintProperty("route-labels", "text-halo-color", dark ? "#f5f4ef" : "#ffffff")
+    if (map.getLayer("route-labels")) {
+      map.setPaintProperty("route-labels", "text-color", dark ? "#f1f0eb" : "#202326")
+      map.setPaintProperty("route-labels", "text-halo-color", dark ? "#242629" : "#ffffff")
+    }
     if (map.getLayer("route-casing")) map.setPaintProperty("route-casing", "line-color", dark ? "#f0f1ef" : "#ffffff")
   }, [dark])
 

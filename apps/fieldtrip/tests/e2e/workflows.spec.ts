@@ -148,6 +148,21 @@ function valhallaFixtureZip() {
   return zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
 }
 
+function gtfsFixtureZip() {
+  const tables: Record<string, string> = {
+    "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\na1,Transit fixture,https://transit.example,Asia/Tokyo\n",
+    "stops.txt": ["stop_id,stop_name,stop_lat,stop_lon,platform_code", "origin,Fixture origin,0.001,0.001,1", "middle,Fixture mid-stop,0.004,0.004,2", "destination,Fixture destination,0.009,0.008,3"].join("\n"),
+    "routes.txt": "route_id,route_short_name,route_long_name,route_type\nr1,JR,Fixture rail line,2\n",
+    "trips.txt": "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id\nr1,weekday,t1,Fixture destination,0,s1\n",
+    "stop_times.txt": ["trip_id,arrival_time,departure_time,stop_id,stop_sequence", "t1,09:10:00,09:10:00,origin,1", "t1,09:20:00,09:21:00,middle,2", "t1,09:40:00,09:40:00,destination,3"].join("\n"),
+    "shapes.txt": ["shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence", "s1,0.001,0.001,1", "s1,0.004,0.004,2", "s1,0.008,0.009,3"].join("\n"),
+    "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nweekday,1,1,1,1,1,0,0,20270201,20270228\n",
+    "feed_info.txt": "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version\nTransit fixture,https://transit.example,ja,20270201,20270228,1.0\n",
+    "licenses.txt": "license_id,license_url\nCC BY 4.0,https://creativecommons.org/licenses/by/4.0/\n",
+  }
+  return zipSync(Object.fromEntries(Object.entries(tables).map(([name, value]) => [name, strToU8(value)])))
+}
+
 function crc32(value: Buffer) {
   let crc = 0xffffffff
   for (const byte of value) {
@@ -279,12 +294,14 @@ test("Markdown drafts import locally with route unknowns and editable fixed even
   await expect(page.locator(".activity-card").filter({ hasText: "Synthetic train" })).toContainText("Travel · Unknown")
   await page.locator('[data-activity-id="md-activity-1"] .activity-main').click()
   const fixed = page.getByTestId("fixed-event-editor")
+  await expect(fixed.getByLabel("Why is this fixed?")).toHaveCount(0)
   await fixed.getByRole("checkbox", { name: "Fixed event" }).check()
+  await expect(fixed.getByLabel("Why is this fixed?")).toBeVisible()
   await fixed.getByLabel("Why is this fixed?").fill("Synthetic timed entry")
   await fixed.getByRole("button", { name: "Save fixed event" }).click()
   await expect(fixed.getByRole("checkbox", { name: "Fixed event" })).toBeChecked()
   await expect(page.locator(".scenario-select option:checked")).toHaveText("Working plan")
-  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".inspector-head button"))
+  if ((page.viewportSize()?.width ?? 1440) <= 1020) await activate(page, page.locator(".inspector-head button"))
   await activate(page, page.locator(".date-chip:not(.all-days)").nth(1))
   await expect(page.locator(".activity-card")).toContainText("Synthetic family rest")
   expect(basemapRequestCount(page)).toBe(0)
@@ -353,9 +370,13 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await expect(target).toBeVisible()
   const title = (await target.locator(".activity-copy strong").innerText()).trim()
   await activate(page, target.locator(".activity-main"))
-  await expect(page.getByRole("complementary", { name: "Selected" })).toContainText(title)
-  await expect(page.getByRole("complementary", { name: "Selected" }).locator("dt").filter({ hasText: "Stroller" })).toBeVisible()
-  await expect(page.getByRole("complementary", { name: "Selected" })).toContainText("Unknown")
+  const inspector = page.getByRole("complementary", { name: "Selected" })
+  await expect(inspector).toContainText(title)
+  await expect(inspector.locator("dt").filter({ hasText: "Stroller" })).toBeVisible()
+  await expect(inspector.locator(".access-grid > div").first().locator("dd")).toHaveText("Unknown")
+  await expect(inspector.locator(".access-grid .evidence-pill")).toHaveCount(0)
+  if (await inspector.locator(".opening-hours-section").count()) await expect(inspector.locator(".opening-hours-section .evidence-pill")).toHaveCount(0)
+  await expect(inspector).toContainText("Unknown")
   if ((page.viewportSize()?.width ?? 1440) < 600) {
     await activate(page, page.getByRole("button", { name: "Close" }))
     await expect(page.getByRole("complementary", { name: "Selected" })).toHaveCount(0)
@@ -368,6 +389,10 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await expect.poll(() => page.locator(".map-frame").getAttribute("data-map-center")).toBe(expectedCenter)
   await expect(page.locator(".map-status")).toBeVisible()
   await expect(page.locator(".map-route-tray")).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) <= 1020 && (page.viewportSize()?.width ?? 1440) >= 721) {
+    await activate(page, inspector.locator(".inspector-head button"))
+    await expect(page.locator(".plan-pane")).toBeVisible()
+  }
   await activate(page, page.getByRole("button", { name: "All dates" }))
   await expect(page.getByRole("button", { name: "Trip map" })).toHaveClass(/active/)
   await expect(page.locator(".map-status")).toBeVisible()
@@ -548,7 +573,7 @@ test("fixed optional activities ask before skipping and keep the baseline", asyn
   await activate(page, addDialog.getByRole("button", { name: "Save" }))
   const fixedActivity = page.locator(".activity-card").filter({ hasText: "Synthetic fixed appointment" })
   await expect(fixedActivity).toHaveAttribute("data-status", "planned")
-  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".inspector-head button"))
+  if ((page.viewportSize()?.width ?? 1440) <= 1020) await activate(page, page.locator(".inspector-head button"))
   await expect(fixedActivity).toBeVisible()
   await activate(page, fixedActivity.getByRole("button", { name: "Skip" }))
   await expect(page.getByRole("dialog")).toContainText("fixed event or core experience")
@@ -578,8 +603,9 @@ test("new map locations require sourced paired coordinates and stay unverified",
   await dialog.locator('[name="coordinateSource"]').fill("https://example.org/coordinate-test")
   await activate(page, dialog.getByRole("button", { name: "Save" }))
 
-  await expect(page.locator(".activity-card").filter({ hasText: "Synthetic source pin" })).toBeVisible()
   await expect(page.locator(".inspector")).toContainText("unverified")
+  if ((page.viewportSize()?.width ?? 1440) <= 1020) await activate(page, page.locator(".inspector-head button"))
+  await expect(page.locator(".activity-card").filter({ hasText: "Synthetic source pin" })).toBeVisible()
   await expect(page.locator(".route-row.is-unknown").first()).toBeVisible()
   const savedPlace = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -1067,6 +1093,97 @@ test("route references are explicit, sourced, and separate from schedule facts",
     await expect(page.locator(".map-route-tray")).toContainText("Route reference")
     await expect(page.locator(".map-status")).toContainText("OpenStreetMap · route references")
     await page.screenshot({ path: "evidence/screenshots/valhalla-route-map-desktop.png", fullPage: false })
+  }
+})
+
+test("local GTFS shapes stay on device and attach a dated schedule reference to a scenario", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const externalRequests: string[] = []
+  page.on("request", (request) => {
+    const url = new URL(request.url())
+    if (url.hostname === "transit.example" || url.hostname === "creativecommons.org") externalRequests.push(url.href)
+  })
+  await page.locator('input[aria-label="Import data"]').setInputFiles({ name: "routing-fixture.zip", mimeType: "application/zip", buffer: Buffer.from(valhallaFixtureZip()) })
+  await expect(page.getByRole("heading", { name: "Routing adapter fixture" })).toBeVisible()
+  const languageButton = page.locator(".language-button")
+  if ((await languageButton.innerText()).trim() === "EN") await activate(page, languageButton)
+  await activate(page, page.locator(".mobile-nav button:nth-child(2)"))
+  await activate(page, page.locator(".date-chip:not(.all-days)").first())
+  const activity = page.locator('.activity-card[data-activity-id="synthetic-rail"]')
+  await activate(page, activity.locator(".activity-main"))
+  const inspector = page.getByRole("complementary", { name: "Selected" })
+  await activate(page, inspector.getByText("Match a local GTFS feed", { exact: true }))
+  await inspector.getByLabel("GTFS ZIP").setInputFiles({ name: "local-feed.zip", mimeType: "application/zip", buffer: Buffer.from(gtfsFixtureZip()) })
+  await expect(inspector.getByText("Transit fixture", { exact: true })).toBeVisible()
+  await expect(inspector.getByText(/Read on this device/)).toBeVisible()
+  await inspector.getByLabel("I have permission to retain this feed data and use its route shapes.").check()
+  await activate(page, inspector.getByRole("button", { name: "Find services" }))
+  const addReference = inspector.getByRole("button", { name: "Use JR from Fixture origin to Fixture destination" })
+  await expect(addReference).toBeVisible()
+  await expect(inspector).toContainText("2027-02-01 · Static 09:10–09:40 · not live")
+  await activate(page, addReference)
+  await expect(inspector).toContainText("Static GTFS route shape")
+  await expect(inspector.getByLabel("Why is this fixed?")).toHaveCount(0)
+  await expect(inspector).toContainText("Fixture origin · 1")
+  expect(externalRequests).toEqual([])
+
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectDb) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectDb(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const scenarios = trip.scenarios as Array<Record<string, unknown>>
+    const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
+    const active = scenarios.find((item) => item.id === trip.activeScenarioId)!
+    const findActivity = (scenario: Record<string, unknown>) => (scenario.days as Array<{ activities: Array<Record<string, unknown>> }>).flatMap((day) => day.activities).find((item) => item.id === "synthetic-rail")!
+    const original = findActivity(baseline)
+    const current = findActivity(active)
+    const route = (current.segments as Array<Record<string, unknown>>).find((item) => item.id === "gtfs-route-reference:synthetic-rail")!
+    const evidence = trip.evidence as Array<Record<string, unknown>>
+    const routeEvidence = evidence.find((item) => item.id === (current.evidenceIds as string[]).find((id) => evidence.find((candidate) => candidate.id === id)?.field === "transport_geometry"))!
+    const licenseEvidence = evidence.find((item) => (current.evidenceIds as string[]).includes(String(item.id)) && item.field === "transport_geometry_license")!
+    return {
+      baselineQuality: (original.transport as Record<string, unknown>).geometryQuality,
+      routeQuality: route.geometryQuality,
+      geometryPoints: (route.geometry as unknown[]).length,
+      departure: route.departure,
+      arrival: route.arrival,
+      durationMinutes: route.durationMinutes,
+      durationStatus: route.durationStatus,
+      serviceStatus: (current.transport as Record<string, unknown>).serviceStatus,
+      boardAt: (current.transport as Record<string, unknown>).boardAt,
+      sourceUrl: route.sourceUrl,
+      sourceEvidence: routeEvidence?.status,
+      sourceValidity: routeEvidence?.validUntil,
+      licenseEvidence: licenseEvidence?.status,
+      immutableBaseline: baseline.id !== active.id && baseline.immutable === true,
+    }
+  })
+  expect(stored).toMatchObject({
+    baselineQuality: "unknown", routeQuality: "reference", geometryPoints: 3,
+    departure: "09:10", arrival: "09:40", durationMinutes: 30, durationStatus: "verified",
+    serviceStatus: "verified", boardAt: "Fixture origin · 1", sourceUrl: "https://transit.example/",
+    sourceEvidence: "verified", sourceValidity: "2027-02-28T12:00:00.000Z", licenseEvidence: "unverified", immutableBaseline: true,
+  })
+  await page.locator(".mobile-nav button").nth(0).click()
+  await expect(page.locator(".map-route-tray")).toContainText("Route reference")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(accessibility.violations.map((violation) => violation.id), JSON.stringify(accessibility.violations, null, 2)).toEqual([])
+  if (testInfo.project.name === "chromium") {
+    await expect(page.locator(".toast-message")).toHaveCount(0)
+    await page.screenshot({ path: "evidence/screenshots/gtfs-route-reference-mobile.png", fullPage: false })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.locator(".map-route-tray")).toContainText("Route reference")
+    await page.screenshot({ path: "evidence/screenshots/gtfs-route-reference-desktop.png", fullPage: false })
   }
 })
 })
@@ -1664,13 +1781,20 @@ test("theme, Korean labels and local offline shell remain usable", async ({ page
   await page.screenshot({ path: `evidence/screenshots/${testInfo.project.name}-dark-ko.png`, fullPage: false })
 })
 
-test("tablet layout keeps the map and plan inside the viewport", async ({ page, isMobile }) => {
+test("tablet detail mode gives the map room and restores the plan on close", async ({ page, isMobile }) => {
   if (page.viewportSize()?.width !== 810 || isMobile) test.skip()
   await expect(page.getByRole("button", { name: "Trip map" })).toBeVisible()
   await expect(page.locator(".date-strip")).toBeVisible()
   await expect(page.locator(".map-status")).toBeVisible({ timeout: 15_000 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
   await page.screenshot({ path: "evidence/screenshots/tablet-810-layout.png", fullPage: false })
+  await activate(page, page.locator(".activity-main").first())
+  await expect(page.locator(".inspector")).toBeVisible()
+  await expect(page.locator(".plan-pane")).toBeHidden()
+  expect((await page.locator(".map-region").boundingBox())?.width ?? 0).toBeGreaterThan(700)
+  await page.screenshot({ path: "evidence/screenshots/tablet-810-inspector.png", fullPage: false })
+  await activate(page, page.locator(".inspector-head button"))
+  await expect(page.locator(".plan-pane")).toBeVisible()
 })
 
 test("mobile sheet exposes one-handed Today actions without horizontal overflow", async ({ page, isMobile }) => {

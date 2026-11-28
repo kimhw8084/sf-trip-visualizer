@@ -27,6 +27,12 @@ Actions remain available in the row, with a 40px mobile target. Today actions us
 
 Place pins use a 44px target around a small day-colored mark. When nearby pins would overlap, the hit targets move apart and thin leader lines keep each mark tied to its map coordinate. The place inspector can start point selection; the user previews the map tap or current map center before saving it as an estimate. An estimate never verifies the place or identifies an entrance. Only a sourced, dated edit can become verified. Loading online tiles remains a separate, disclosed action; a local offline pack sends no map requests.
 
+Selected route labels use a compact time range and duration in neutral high-contrast text. Offset the label away from the route's actual displaced place-hit targets, and let map-label collision rules suppress it when the map is too dense; the route tray keeps the full Depart/Arrive wording and reference state. On tablet widths, opening a place inspector gives the map the full workspace and floats a fixed-width inspector over its right edge; closing it restores the plan and map split. Do not leave a sliver of map between three compressed columns.
+
+An empty reason is not content: omit it instead of showing a placeholder sentence. Keep the fixed-stop control visible, but reveal its required reason only after it is selected or when an existing fixed stop is being edited. A single route segment opens as “Route evidence” with its date, departure, arrival, boarding and exit facts together; omit the second copy of those fields elsewhere in the inspector. Multi-segment journeys keep their ordered breakdown. Use hairline rules for disclosures instead of enclosing every evidence group in a rounded card.
+
+Unknown is a value, not a badge. When a field has no value and its evidence state is unknown, show “Unknown” once. Keep a status pill when it adds information, such as a sourced value that is stale or estimated.
+
 Booking and cost totals use compact rules and inline empty states; reserve bordered cards for information that benefits from grouping or emphasis. Do not leave large placeholder blocks between empty sections. Mobile Bookings opens as a draggable mid-height sheet, dismisses map chrome that the sheet would obscure, and supports keyboard expansion; Today remains full-height for one-handed execution.
 
 ## Feedback and motion
@@ -35,4 +41,4 @@ Successful changes announce through a short, non-blocking status message. It can
 
 ## Regression evidence
 
-`tests/e2e/workflows.spec.ts` checks the type scale, route continuity, title legibility, flat row treatment, touch target dimensions, mobile header overflow, and keyboard sheet resizing. Playwright screenshot baselines cover the synthetic plan, selected keyboard-focused stop, map-point selection, mobile map-point editor, booking list, and booking form. Keep test fixtures synthetic. Never place a private itinerary, booking, photo, or coordinate in committed screenshots or visual baselines.
+`tests/e2e/workflows.spec.ts` checks the type scale, route continuity, title legibility, flat row treatment, touch target dimensions, mobile header overflow, keyboard sheet resizing, and local GTFS route disclosure. Playwright screenshot baselines cover the synthetic plan, selected keyboard-focused stop, map-point selection, mobile map-point editor, booking list, booking form, and local GTFS route evidence. Keep test fixtures synthetic. Never place a private itinerary, booking, photo, or coordinate in committed screenshots or visual baselines.

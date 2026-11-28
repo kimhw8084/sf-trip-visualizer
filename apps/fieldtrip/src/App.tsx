@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
+import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
 import {
   ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun, Footprints,
   Compass, Download, Flag, Heart, MapPin, Moon, MoreHorizontal, Plus, RotateCcw,
@@ -11,6 +11,7 @@ import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
 import { importV11TripZip } from "@/domain/fieldtrip-interchange"
+import { findGtfsRouteCandidates, parseGtfsScheduleZip, type GtfsFeed, type GtfsRouteCandidate, type GtfsFeedSummary } from "@/domain/gtfs"
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
 import { preparePrivatePhoto } from "@/domain/private-photo"
 import { decryptPrivateBackup, encryptPrivateBackup, isEncryptedBackup } from "@/domain/private-backup"
@@ -33,6 +34,7 @@ type FamilyAccessField = keyof Place["familyAccess"]
 type FamilyAccessInput = { value: string; status: EvidenceStatus; sourceUrl: string; checkedOn: string; validUntil: string }
 type RouteLookupState = { targetId: string; status: "loading" | "error"; message: string } | null
 type RouteReferenceTarget = { kind: "leg"; leg: RouteLeg } | { kind: "activity"; activity: Activity }
+type GtfsRouteSource = { sourceUrl: string; licenseName: string; licenseUrl: string; attribution: string; fileSha256: string; summary: GtfsFeedSummary }
 
 const routeProviderStorageKey = "fieldtrip.valhalla-endpoint"
 
@@ -619,6 +621,83 @@ export default function App() {
     } finally {
       window.clearTimeout(timeout)
     }
+  }
+
+  const saveGtfsRouteReference = (dayId: string, activityId: string, candidate: GtfsRouteCandidate, source: GtfsRouteSource) => {
+    if (!store || !activeTrip) return false
+    let feedUrl: URL
+    let licenseUrl: URL
+    try {
+      feedUrl = new URL(source.sourceUrl)
+      licenseUrl = new URL(source.licenseUrl)
+    } catch { return false }
+    if (feedUrl.protocol !== "https:" || licenseUrl.protocol !== "https:" || !source.licenseName.trim() || !source.attribution.trim() || !/^[a-f0-9]{64}$/.test(source.fileSha256) || candidate.geometry.length < 2) return false
+
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (!trip) return false
+    let working = trip.scenarios.find((item) => item.id === trip.activeScenarioId)
+    if (!working) return false
+    if (working.immutable) {
+      working = createScenario(trip, "Working plan")
+      trip.scenarios.push(working)
+      trip.activeScenarioId = working.id
+    }
+    const day = working.days.find((item) => item.id === dayId)
+    const activity = day?.activities.find((item) => item.id === activityId)
+    if (!activity?.transport) return false
+
+    const checkedAt = new Date().toISOString()
+    const coveredService = candidate.feedCoverage === "covered" && candidate.serviceState === "active"
+    const fixedSchedule = coveredService && !candidate.frequencyBased
+    const sourceStatus: EvidenceStatus = coveredService ? "verified" : candidate.feedCoverage === "outside" ? "stale" : "unverified"
+    const feedSourceName = `${candidate.routeName} · ${source.summary.publisherName}`.slice(0, 240)
+    const pathEvidenceId = `gtfs-path:${id()}`
+    const licenseEvidenceId = `gtfs-license:${id()}`
+    const validity = source.summary.endDate ? `${source.summary.endDate}T12:00:00.000Z` : null
+    const pathEvidence: Evidence = {
+      id: pathEvidenceId, field: "transport_geometry", sourceUrl: feedUrl.href, sourceName: feedSourceName,
+      observedAt: checkedAt, validUntil: validity, status: sourceStatus,
+      note: `GTFS static shape reference matched to ${candidate.originName} → ${candidate.destinationName}. Travel date: ${candidate.date}; feed service: ${candidate.serviceState}; feed coverage: ${candidate.feedCoverage}. This does not indicate live operation. SHA-256: ${source.fileSha256}. Attribution: ${source.attribution.trim()}. License: ${source.licenseName.trim()} (${licenseUrl.href}).`,
+    }
+    const licenseEvidence: Evidence = {
+      id: licenseEvidenceId, field: "transport_geometry_license", sourceUrl: licenseUrl.href, sourceName: source.licenseName.trim().slice(0, 240),
+      observedAt: checkedAt, validUntil: null, status: "unverified",
+      note: `The person importing this local feed confirmed permission to retain and use it. Attribution: ${source.attribution.trim()}. Feed source: ${feedUrl.href}. SHA-256: ${source.fileSha256}.`,
+    }
+    const referenceId = `gtfs-route-reference:${activityId}`
+    const reference: Segment = {
+      id: referenceId, kind: "ride", mode: activity.transport.mode,
+      fromPlaceId: activity.transport.fromPlaceId, toPlaceId: activity.transport.toPlaceId,
+      departure: fixedSchedule ? candidate.departure : null,
+      arrival: fixedSchedule ? candidate.arrival : null,
+      durationMinutes: fixedSchedule ? candidate.durationMinutes : null,
+      durationStatus: fixedSchedule && candidate.durationMinutes !== null ? "verified" : "unknown",
+      distanceKm: candidate.distanceKm, geometry: candidate.geometry, geometryQuality: "reference",
+      boardAt: candidate.originPlatform ? `${candidate.originName} · ${candidate.originPlatform}` : candidate.originName,
+      exitAt: candidate.destinationPlatform ? `${candidate.destinationName} · ${candidate.destinationPlatform}` : candidate.destinationName,
+      operatorPolicy: null, sourceUrl: feedUrl.href, sourceName: feedSourceName,
+      note: `Static GTFS route shape for ${candidate.date}; stop match confirmed locally. ${!coveredService ? "Schedule not applied because feed coverage or service calendar does not confirm this travel date." : candidate.frequencyBased ? "Frequency-based service applies to this date; fixed departure times were not inferred. This is not live." : "Published schedule for this date; not live."} Operator rules, family access, fares and real-time status remain unknown. ${source.licenseName.trim()} · ${source.attribution.trim()}.`,
+    }
+    const previous = activity.segments?.find((item) => item.id === referenceId) ?? null
+    activity.segments = [...(activity.segments ?? []).filter((item) => item.id !== referenceId && item.id !== `valhalla-route:${activityId}`), reference]
+    activity.transport.geometryQuality = "reference"
+    activity.transport.sourceUrl = feedUrl.href
+    activity.transport.sourceName = feedSourceName
+    activity.transport.serviceStatus = sourceStatus
+    activity.transport.boardAt = reference.boardAt
+    activity.transport.exitAt = reference.exitAt
+    activity.evidenceIds = [...(activity.evidenceIds ?? []), pathEvidenceId, licenseEvidenceId]
+    trip.evidence.push(pathEvidence, licenseEvidence)
+    working.edits.push({
+      id: id(), action: "evidence", activityId,
+      before: previous ? { geometryQuality: previous.geometryQuality, sourceUrl: previous.sourceUrl } : null,
+      after: { geometryQuality: "reference", sourceUrl: feedUrl.href, serviceStatus: sourceStatus, feedHash: source.fileSha256 },
+      at: checkedAt, reason: "Added a locally matched static GTFS route and schedule reference.",
+    })
+    commit(next)
+    announce(coveredService ? "Transit shape and published schedule saved in this scenario. Live status is unknown." : "Transit shape saved as a reference. Schedule remains unknown for this date.")
+    return true
   }
 
   const undo = async () => {
@@ -1387,7 +1466,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -1619,7 +1698,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixed, onSaveOpeningHours, onSavePlaceCoordinate, onBeginCoordinatePick, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onBeginCoordinatePick: (placeId: string) => void; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
+function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, onSetFixed, onSaveOpeningHours, onSavePlaceCoordinate, onBeginCoordinatePick, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onSaveGtfsRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; dayId: string; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onBeginCoordinatePick: (placeId: string) => void; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onSaveGtfsRouteReference: (dayId: string, activityId: string, candidate: GtfsRouteCandidate, source: GtfsRouteSource) => boolean; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -1832,16 +1911,16 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
     }
   }
   return <div className="inspector-body">
-    <p className="inspector-reason">{activity.reason || (locale === "ko" ? "방문 이유가 기록되지 않았습니다." : "No visit reason has been recorded.")}</p>
+    {activity.reason && <p className="inspector-reason">{activity.reason}</p>}
     <form className="fixed-event-editor" data-testid="fixed-event-editor" onSubmit={handleFixedSubmit}>
-      <label className="check-field"><input type="checkbox" aria-label={locale === "ko" ? "고정 일정" : "Fixed event"} checked={fixedChecked} onChange={(event) => { setFixedChecked(event.currentTarget.checked); setFixedError("") }} />{locale === "ko" ? "고정 일정" : "Fixed event"}</label>
-      <label>{locale === "ko" ? "고정 이유" : "Why is this fixed?"}<input aria-label={locale === "ko" ? "고정 이유" : "Why is this fixed?"} value={fixedReason} onChange={(event) => { setFixedReason(event.target.value); setFixedError("") }} maxLength={1000} placeholder={locale === "ko" ? "예: 예약된 셔틀" : "e.g. Reserved shuttle"} /></label>
+      <label className="check-field"><input type="checkbox" aria-label={locale === "ko" ? "고정 일정" : "Fixed event"} checked={fixedChecked} onChange={(event) => { setFixedChecked(event.currentTarget.checked); setFixedError("") }} />{locale === "ko" ? "일정 보호" : "Protect this stop"}</label>
+      {(fixedChecked || activity.fixed) && <label>{locale === "ko" ? "고정 이유" : "Why is this fixed?"}<input aria-label={locale === "ko" ? "고정 이유" : "Why is this fixed?"} value={fixedReason} onChange={(event) => { setFixedReason(event.target.value); setFixedError("") }} maxLength={1000} placeholder={locale === "ko" ? "예: 예약된 셔틀" : "e.g. Reserved shuttle"} /></label>}
       {fixedError && <p className="form-error" role="alert">{fixedError}</p>}
       {(fixedChecked !== activity.fixed || fixedReason !== (activity.fixedReason ?? "")) && <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "고정 일정 저장" : "Save fixed event"}</Button>}
     </form>
     <dl className="inspector-facts"><div><dt>{t("date")}</dt><dd>{itineraryTime(activity, locale)}</dd></div><div><dt>{activity.transport ? t("duration") : t("dwell")}</dt><dd>{activity.durationMinutes === null ? t("unknown") : `${activity.durationMinutes} min`}</dd></div><div><dt>{t("priority")}</dt><dd>{statusLabel(activity, locale)}{activity.fixed ? ` · ${t("fixed")}` : ""}</dd></div>{!activity.transport && <div><dt>{t("weather")}</dt><dd><CloudSun size={13} /> {weatherLookup?.status === "forecast" ? weatherCondition(weatherLookup.value.weatherCode, locale) : t("unknown")}</dd></div>}</dl>
     {activity.segments && activity.segments.length > 0 && <details className="transport-reference" open={activity.segments.length <= 2}>
-      <summary>{locale === "ko" ? `이동 단계 · ${activity.segments.length}` : `Travel breakdown · ${activity.segments.length}`}</summary>
+      <summary>{activity.segments.length === 1 ? (locale === "ko" ? "경로 근거" : "Route evidence") : locale === "ko" ? `이동 단계 · ${activity.segments.length}` : `Travel breakdown · ${activity.segments.length}`}</summary>
       <ol className="transport-subsegments">{activity.segments.map((segment) => {
         const fromName = segment.fromPlaceId ? trip.places.find((item) => item.id === segment.fromPlaceId)?.name : null
         const toName = segment.toPlaceId ? trip.places.find((item) => item.id === segment.toPlaceId)?.name : null
@@ -1849,13 +1928,15 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
         return <li key={segment.id}>
           <div><strong>{modeNames[segment.mode]} · {segmentKinds[segment.kind]}</strong>{endpoints && <span>{endpoints}</span>}</div>
           <small>{segment.durationMinutes === null ? (locale === "ko" ? "소요 시간 미확인" : "Duration unknown") : `${segment.durationMinutes} min`} · {segment.geometryQuality === "unknown" ? (locale === "ko" ? "경로 형태 미확인" : "Geometry unknown") : segment.geometryQuality}</small>
+          <dl className="transport-subsegment-facts"><div><dt>{locale === "ko" ? "출발" : "Depart"}</dt><dd>{segment.departure ?? t("unknown")}</dd></div><div><dt>{locale === "ko" ? "도착" : "Arrive"}</dt><dd>{segment.arrival ?? t("unknown")}</dd></div>{segment.kind === "ride" && <><div><dt>{locale === "ko" ? "승차" : "Board"}</dt><dd>{segment.boardAt ?? t("unknown")}</dd></div><div><dt>{locale === "ko" ? "하차" : "Exit"}</dt><dd>{segment.exitAt ?? t("unknown")}</dd></div></>}</dl>
           {segment.sourceUrl && <a href={segment.sourceUrl} target="_blank" rel="noopener noreferrer">{segment.sourceName ?? (locale === "ko" ? "경로 출처" : "Route source")} ↗</a>}
+          {segment.operatorPolicy && <p>{segment.operatorPolicy}</p>}
           {segment.note && <p>{segment.note}</p>}
         </li>
       })}</ol>
     </details>}
     {place && <section className="inspector-section place-coordinate-section">
-      <div className="opening-hours-heading coordinate-heading"><h3>{locale === "ko" ? "지도 점과 출처" : "Map point & source"}</h3><div className="coordinate-heading-actions"><span className={`evidence-pill ${coordinateStatus}`} role="status" aria-live="polite">{coordinateStatus}</span><Button type="button" size="sm" variant="outline" onClick={() => onBeginCoordinatePick(place.id)}><MapPin size={14} />{locale === "ko" ? "지도에서 선택" : "Pick on map"}</Button></div></div>
+      <div className="opening-hours-heading coordinate-heading"><h3>{locale === "ko" ? "지도 점과 출처" : "Map point & source"}</h3><div className="coordinate-heading-actions">{(place.coordinate || coordinateStatus !== "unknown") && <span className={`evidence-pill ${coordinateStatus}`} role="status" aria-live="polite">{coordinateStatus}</span>}<Button type="button" size="sm" variant="outline" onClick={() => onBeginCoordinatePick(place.id)}><MapPin size={14} />{locale === "ko" ? "지도에서 선택" : "Pick on map"}</Button></div></div>
       <p className="coordinate-summary">{place.coordinate ? `${place.coordinate[0].toFixed(5)}, ${place.coordinate[1].toFixed(5)} · ${place.coordinateKind === "venue_entrance" ? (locale === "ko" ? "장소 입구" : "venue entrance") : place.coordinateKind === "facility_proxy" ? (locale === "ko" ? "시설 지점" : "facility point") : place.coordinateKind === "representative_point" ? (locale === "ko" ? "대표 지점" : "representative point") : t("unknown")}` : t("unknown")}</p>
       <details className="place-coordinate-editor">
         <summary>{locale === "ko" ? "좌표 유형과 근거 편집" : "Edit coordinate type and evidence"}</summary>
@@ -1871,14 +1952,7 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
         </form>
       </details>
     </section>}
-    {activity.transport ? <div className="inspector-section"><h3>{locale === "ko" ? "이동 구간" : "Travel segment"}</h3><dl className="inspector-facts">
-      <div><dt>{locale === "ko" ? "출발" : "From"}</dt><dd>{origin?.name ?? t("unknown")}</dd></div>
-      <div><dt>{locale === "ko" ? "도착" : "To"}</dt><dd>{place?.name ?? t("unknown")}</dd></div>
-      <div><dt>{locale === "ko" ? "수단" : "Mode"}</dt><dd>{activity.transport.mode}</dd></div>
-      <div><dt>{locale === "ko" ? "승차 위치" : "Board at"}</dt><dd>{activity.transport.boardAt ?? t("unknown")}</dd></div>
-      <div><dt>{locale === "ko" ? "하차 위치" : "Exit at"}</dt><dd>{activity.transport.exitAt ?? t("unknown")}</dd></div>
-      <div><dt>{locale === "ko" ? "경로 선" : "Route line"}</dt><dd>{activity.transport.geometryQuality === "unknown" ? t("unknown") : activity.transport.geometryQuality}</dd></div>
-    </dl>
+    {activity.transport ? <>
     {(activity.transport.departureOptions?.length || activity.transport.arrivalOptions?.length || activity.transport.boardingCutoffMinutes !== null && activity.transport.boardingCutoffMinutes !== undefined) && <details className="transport-reference">
       <summary>{locale === "ko" ? "가져온 운행 참고 · 실시간 아님" : "Imported service reference · not live"} <span className={`evidence-pill ${activity.transport.serviceStatus ?? "unknown"}`}>{activity.transport.serviceStatus ?? t("unknown")}</span></summary>
       <div className="transport-schedule-options">
@@ -1887,12 +1961,13 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
         {activity.transport.arrivalOptions && activity.transport.arrivalOptions.length > 0 && <p><strong>{locale === "ko" ? "도착 참고" : "Arrival references"}</strong><span>{activity.transport.arrivalOptions.join(" · ")}</span></p>}
       </div>
     </details>}
-    {activity.transport.operatorPolicy && <p>{activity.transport.operatorPolicy}</p>}
-    {activity.transport.sourceUrl && <a href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
+    {activity.transport.operatorPolicy && !activity.segments?.some((segment) => segment.operatorPolicy) && <p className="transport-policy-note">{activity.transport.operatorPolicy}</p>}
+    {activity.transport.sourceUrl && !activity.segments?.some((segment) => segment.sourceUrl) && <a className="transport-source-link" href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
     <RouteReferenceControls key={`${activity.id}:${activity.transport.mode}`} target={{ kind: "activity", activity }} locale={locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup} fromCoordinate={origin?.coordinate ?? null} toCoordinate={transportDestination?.coordinate ?? null} onRequestRouteReference={onRequestRouteReference} onOpenRouteSettings={onOpenRouteSettings} />
-    </div> : <>
+    <TransitFeedImporter activity={activity} date={visitDate} locale={locale} fromCoordinate={origin?.coordinate ?? null} toCoordinate={transportDestination?.coordinate ?? null} onApply={(candidate, source) => onSaveGtfsRouteReference(dayId, activity.id, candidate, source)} />
+    </> : <>
       <section className="inspector-section opening-hours-section">
-        <div className="opening-hours-heading"><h3>{locale === "ko" ? "운영 시간" : "Opening hours"}</h3><span className={`evidence-pill ${openingStatus}`}>{openingStatus}</span></div>
+        <div className="opening-hours-heading"><h3>{locale === "ko" ? "운영 시간" : "Opening hours"}</h3>{openingStatus !== "unknown" && <span className={`evidence-pill ${openingStatus}`}>{openingStatus}</span>}</div>
         <p>{activity.openingWindow?.opens && activity.openingWindow.closes ? `${activity.openingWindow.opens}–${activity.openingWindow.closes}` : t("unknown")}{openingEvidence?.observedAt ? ` · ${locale === "ko" ? "확인" : "checked"} ${openingEvidence.observedAt.slice(0, 10)}` : ""}</p>
         <details className="opening-hours-editor"><summary>{locale === "ko" ? "시간 및 출처 편집" : "Edit hours and source"}</summary>
           <form className="opening-hours-form" onSubmit={handleOpeningHoursSubmit}>
@@ -1918,7 +1993,7 @@ function ActivityInspector({ trip, activity, place, visitDate, locale, onSetFixe
         const value = place?.familyAccess[field]
         const evidence = place?.evidence.find((item) => item.field === `familyAccess.${field}`)
         const status = evidence?.validUntil && visitDate > evidence.validUntil.slice(0, 10) ? "stale" : evidence?.status ?? (value ? "unverified" : "unknown")
-        return <div key={field}><dt>{t(fieldLabel[field])}</dt><dd>{value || t("unknown")} <span className={`evidence-pill ${status}`}>{status}</span></dd></div>
+        return <div key={field}><dt>{t(fieldLabel[field])}</dt><dd>{value || t("unknown")}{(value || status !== "unknown") && <> <span className={`evidence-pill ${status}`}>{status}</span></>}</dd></div>
       })}</dl>
         {place && <details className="family-access-editor"><summary>{locale === "ko" ? "가족 접근 정보 및 출처 편집" : "Edit family access facts and sources"}</summary>
           <form className="opening-hours-form family-access-form" onSubmit={handleFamilyAccessSubmit}>
@@ -2017,6 +2092,138 @@ function RouteReferenceControls({ target, locale, routeProviderEndpoint, routeLo
     {(!fromCoordinate || !toCoordinate) && <small>{locale === "ko" ? "출발지와 도착지 모두 지도 좌표가 필요합니다." : "Both stops need map coordinates."}</small>}
     {routeLookup && <p className={routeLookup.status === "error" ? "form-error" : "route-request-status"} role={routeLookup.status === "error" ? "alert" : "status"}>{routeLookup.message}</p>}
   </section>
+}
+
+function TransitFeedImporter({ activity, date, locale, fromCoordinate, toCoordinate, onApply }: { activity: Activity; date: string; locale: Locale; fromCoordinate: Place["coordinate"]; toCoordinate: Place["coordinate"]; onApply: (candidate: GtfsRouteCandidate, source: GtfsRouteSource) => boolean }) {
+  const mode = activity.transport?.mode
+  const [feed, setFeed] = useState<GtfsFeed | null>(null)
+  const [fileSha256, setFileSha256] = useState("")
+  const [sourceUrl, setSourceUrl] = useState("")
+  const [licenseName, setLicenseName] = useState("")
+  const [licenseUrl, setLicenseUrl] = useState("")
+  const [attribution, setAttribution] = useState("")
+  const [permissionConfirmed, setPermissionConfirmed] = useState(false)
+  const [candidates, setCandidates] = useState<GtfsRouteCandidate[]>([])
+  const [error, setError] = useState("")
+  const [status, setStatus] = useState("")
+  const [isParsing, setIsParsing] = useState(false)
+  const [isMatching, setIsMatching] = useState(false)
+
+  if (!mode || !["rail", "metro", "bus", "shuttle", "ropeway", "ferry"].includes(mode)) return null
+
+  const handleFeedFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0]
+    setFeed(null)
+    setFileSha256("")
+    setCandidates([])
+    setError("")
+    setStatus("")
+    if (!file) return
+    setIsParsing(true)
+    try {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+      const [parsed, hash] = await Promise.all([
+        file.arrayBuffer().then((buffer) => parseGtfsScheduleZip(new Uint8Array(buffer))),
+        sha256Blob(file),
+      ])
+      setFeed(parsed)
+      setFileSha256(hash)
+      setSourceUrl(parsed.summary.publisherUrl?.startsWith("https://") ? parsed.summary.publisherUrl : "")
+      setLicenseName(parsed.summary.licenseNames[0] ?? "")
+      setLicenseUrl(parsed.summary.licenseUrls[0] ?? "")
+      setAttribution(parsed.summary.publisherName)
+      setStatus(locale === "ko"
+        ? `이 기기에서 확인했습니다 · 정류장 ${parsed.summary.stopCount} · 노선 ${parsed.summary.routeCount} · 운행 ${parsed.summary.tripCount} · 경로 형태 ${parsed.summary.shapeCount}`
+        : `Read on this device · ${parsed.summary.stopCount} stops · ${parsed.summary.routeCount} routes · ${parsed.summary.tripCount} trips · ${parsed.summary.shapeCount} shapes`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : locale === "ko" ? "GTFS 파일을 읽지 못했습니다." : "Could not read this GTFS file.")
+    } finally {
+      setIsParsing(false)
+    }
+  }
+
+  const findMatches = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError("")
+    setCandidates([])
+    if (!feed || !fromCoordinate || !toCoordinate) {
+      setError(locale === "ko" ? "출발지와 도착지의 지도 점을 먼저 확인하세요." : "Add map points for both endpoints before matching stops.")
+      return
+    }
+    let feedSource: URL
+    let licenseSource: URL
+    try {
+      feedSource = new URL(sourceUrl)
+      licenseSource = new URL(licenseUrl)
+    } catch {
+      setError(locale === "ko" ? "HTTPS 데이터 출처와 라이선스 URL을 입력하세요." : "Enter an HTTPS feed source and license URL.")
+      return
+    }
+    if (feedSource.protocol !== "https:" || licenseSource.protocol !== "https:" || !licenseName.trim() || !attribution.trim() || !permissionConfirmed) {
+      setError(locale === "ko" ? "HTTPS 출처, 라이선스, 표시 문구와 사용 권한 확인이 필요합니다." : "Provide HTTPS source and license URLs, a license name and attribution, and confirm permission to use the feed.")
+      return
+    }
+    setIsMatching(true)
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+    try {
+      const targetMode = mode === "shuttle" ? "bus" : mode
+      const found = findGtfsRouteCandidates(feed, { mode: targetMode, from: fromCoordinate, to: toCoordinate, date, targetTime: activity.targetStart })
+      setCandidates(found)
+      setStatus(found.length
+        ? (locale === "ko" ? `${found.length}개 출발·도착 정류장 조합을 찾았습니다. 거리와 날짜를 확인하세요.` : `${found.length} ordered stop matches. Check endpoint distances and feed dates.`)
+        : (locale === "ko" ? "2km 이내에서 출발 후 도착하는 경로가 없습니다." : "No ordered route matched stops within 2 km of both map points."))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : locale === "ko" ? "정류장 조합을 찾지 못했습니다." : "Could not match the stops.")
+    } finally {
+      setIsMatching(false)
+    }
+  }
+
+  const applyCandidate = (candidate: GtfsRouteCandidate) => {
+    if (!feed || !fileSha256) return
+    const saved = onApply(candidate, { sourceUrl, licenseName: licenseName.trim(), licenseUrl, attribution: attribution.trim(), fileSha256, summary: feed.summary })
+    if (!saved) setError(locale === "ko" ? "경로를 저장하지 못했습니다. 출처 URL과 선택한 여행을 확인하세요." : "Could not save this reference. Check the HTTPS source and current trip selection.")
+  }
+
+  const range = feed?.summary.startDate && feed.summary.endDate ? `${feed.summary.startDate} – ${feed.summary.endDate}` : locale === "ko" ? "기간 미확인" : "date range unknown"
+  const routeModeLabels: Partial<Record<TransportMode, string>> = locale === "ko"
+    ? { rail: "철도", metro: "지하철", bus: "버스", shuttle: "셔틀", ropeway: "로프웨이", ferry: "페리" }
+    : { rail: "Rail", metro: "Metro", bus: "Bus", shuttle: "Shuttle", ropeway: "Ropeway", ferry: "Ferry" }
+  return <details className="gtfs-route-importer">
+    <summary>{locale === "ko" ? "오프라인 GTFS 시간표에서 찾기" : "Match a local GTFS feed"}</summary>
+    <p className="gtfs-route-note">{locale === "ko" ? "ZIP은 이 기기에서만 읽습니다. 좌표 근처의 정류장 조합을 제안합니다. 정류장 이름과 거리 확인 후 저장하세요. 자동 네트워크 요청은 없습니다." : "The ZIP stays on this device. Nearby stops are suggestions: check each stop name and distance before saving. No network request is made."}</p>
+    <form className="gtfs-route-form" onSubmit={(event) => void findMatches(event)}>
+      <label>{locale === "ko" ? "GTFS ZIP" : "GTFS ZIP"}<input aria-label="GTFS ZIP" type="file" accept=".zip,application/zip" required onChange={(event) => void handleFeedFile(event)} /></label>
+      {feed && <div className="gtfs-feed-summary" role="status"><strong>{feed.summary.publisherName}</strong><span>{locale === "ko" ? "운행 데이터 기간" : "Feed dates"}: {range}{feed.summary.version ? ` · v${feed.summary.version}` : ""}</span></div>}
+      <label>{locale === "ko" ? "피드 원본 URL (HTTPS)" : "Feed source URL (HTTPS)"}<input aria-label="Feed source URL (HTTPS)" type="url" inputMode="url" maxLength={2048} placeholder="https://operator.example/gtfs.zip" value={sourceUrl} required onChange={(event) => setSourceUrl(event.target.value)} /></label>
+      <div className="gtfs-route-grid"><label>{locale === "ko" ? "라이선스 이름" : "License name"}<input aria-label="License name" maxLength={160} placeholder="CC BY 4.0" value={licenseName} required onChange={(event) => setLicenseName(event.target.value)} /></label><label>{locale === "ko" ? "라이선스 URL (HTTPS)" : "License URL (HTTPS)"}<input aria-label="License URL (HTTPS)" type="url" inputMode="url" maxLength={2048} placeholder="https://…" value={licenseUrl} required onChange={(event) => setLicenseUrl(event.target.value)} /></label></div>
+      <label>{locale === "ko" ? "지도에 표시할 출처 문구" : "Attribution to show with the route"}<input aria-label="Route attribution" maxLength={1000} value={attribution} required onChange={(event) => setAttribution(event.target.value)} /></label>
+      <label className="check-field"><input type="checkbox" required checked={permissionConfirmed} onChange={(event) => setPermissionConfirmed(event.target.checked)} />{locale === "ko" ? "이 피드를 저장하고 경로 참조로 사용할 권한이 있음을 확인합니다." : "I have permission to retain this feed data and use its route shapes."}</label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {status && <p className="gtfs-route-status" role="status">{status}</p>}
+      <Button type="submit" size="sm" variant="outline" disabled={!feed || isParsing || isMatching || !fromCoordinate || !toCoordinate}>{isParsing ? (locale === "ko" ? "이 기기에서 읽는 중…" : "Reading on this device…") : isMatching ? (locale === "ko" ? "정류장 대조 중…" : "Matching stops…") : locale === "ko" ? "운행 찾기" : "Find services"}</Button>
+    </form>
+    {candidates.length > 0 && <ol className="gtfs-candidate-list">{candidates.map((candidate) => {
+      const validSchedule = candidate.feedCoverage === "covered" && candidate.serviceState === "active" && !candidate.frequencyBased
+      const scheduleState = validSchedule
+        ? (locale === "ko" ? `${candidate.date} · 시간표 ${candidate.departure ?? "—"}–${candidate.arrival ?? "—"} · 실시간 아님` : `${candidate.date} · Static ${candidate.departure ?? "—"}–${candidate.arrival ?? "—"} · not live`)
+        : candidate.feedCoverage === "outside"
+          ? (locale === "ko" ? `${candidate.date} · 피드 기간 밖 · 경로 형태만 참고` : `${candidate.date} · travel date outside feed validity · shape only`)
+          : candidate.serviceState === "inactive"
+            ? (locale === "ko" ? `${candidate.date} · 운행 없음 · 경로 형태만 참고` : `${candidate.date} · no service · shape only`)
+            : candidate.frequencyBased && candidate.feedCoverage === "covered" && candidate.serviceState === "active"
+              ? (locale === "ko" ? `${candidate.date} · 운행 간격 서비스 · 고정 출발 시각 미확인` : `${candidate.date} · frequency service · fixed departure times unavailable`)
+            : (locale === "ko" ? `${candidate.date} · 시간표 상태 미확인 · 경로 형태만 참고` : `${candidate.date} · schedule status unknown · shape only`)
+      const routeMode = candidate.routeMode ? routeModeLabels[candidate.routeMode] ?? candidate.routeMode : locale === "ko" ? "수단 미확인" : "Mode unknown"
+      const saveLabel = locale === "ko" ? `${candidate.routeName} ${candidate.originName}에서 ${candidate.destinationName}까지 경로 참고 저장` : `Use ${candidate.routeName} from ${candidate.originName} to ${candidate.destinationName}`
+      return <li key={candidate.id}>
+        <div className="gtfs-candidate-heading"><strong>{candidate.routeName}{candidate.headsign ? ` · ${candidate.headsign}` : ""}</strong><span>{routeMode} · {candidate.distanceKm.toFixed(1)} km</span></div>
+        <div className="gtfs-candidate-stops"><span>{candidate.originName}{candidate.originPlatform ? ` · ${candidate.originPlatform}` : ""} <small>{candidate.originDistanceMeters} m</small></span><span aria-hidden="true">→</span><span>{candidate.destinationName}{candidate.destinationPlatform ? ` · ${candidate.destinationPlatform}` : ""} <small>{candidate.destinationDistanceMeters} m</small></span></div>
+        <small>{scheduleState}{candidate.durationMinutes !== null ? ` · ${candidate.durationMinutes} min` : ""}</small>
+        <Button type="button" size="sm" variant="outline" aria-label={saveLabel} onClick={() => applyCandidate(candidate)}>{locale === "ko" ? "이 경로 참조 저장" : "Use this route reference"}</Button>
+      </li>
+    })}</ol>}
+  </details>
 }
 
 function LegInspector({ trip, leg, locale, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; leg: RouteLeg; locale: Locale; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
