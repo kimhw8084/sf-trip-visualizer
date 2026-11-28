@@ -272,7 +272,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
   await page.goto("/")
   const isV4ReferenceAttachment = testInfo.title.includes("attaches the private V11 sources to the V4 planning draft")
-  const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library to a clean family device")
+  const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library")
   if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment && !isSapporoFamilyTransfer) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button:nth-child(5)").click()
@@ -1493,7 +1493,7 @@ test.describe("private local acceptance (package path only)", () => {
     expect(basemapRequestCount(page)).toBe(0)
   })
 
-  test("syncs the Sapporo trip library to a clean family device as one encrypted snapshot", async ({ page, browser }) => {
+  test("syncs and exports the Sapporo trip library to clean family devices with encrypted transfers", async ({ page, browser }) => {
     test.skip(!privatePackagePath || !privateHokkaidoV4Path, "Requires the local private Hokkaido V4 and V11 source paths.")
     const source = readFileSync(privateHokkaidoV4Path!, "utf8")
     const preview = inspectMarkdownItinerary(source)
@@ -1542,6 +1542,7 @@ test.describe("private local acceptance (package path only)", () => {
     const endpoint = `http://127.0.0.1:${address.port}/family/fieldtrip.enc.json`
     const passphrase = "sapporo-family-sync-private-test-only"
     let familyContext: Awaited<ReturnType<typeof browser.newContext>> | null = null
+    let backupContext: Awaited<ReturnType<typeof browser.newContext>> | null = null
 
     try {
       await page.locator('input[aria-label="Import data"]').setInputFiles(privateHokkaidoV4Path!)
@@ -1600,8 +1601,48 @@ test.describe("private local acceptance (package path only)", () => {
       expect(received.hash).toBe(original.hash)
       expect(familyBasemapRequests).toBe(0)
       expect(putCount).toBe(1)
+
+      const backupForm = page.locator(".more-panel .encrypted-backup-form")
+      await backupForm.locator('input[name="passphrase"]').fill(passphrase)
+      await backupForm.locator('input[name="confirmation"]').fill(passphrase)
+      const [backupDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        activate(page, backupForm.locator('button[type="submit"]')),
+      ])
+      expect(backupDownload.suggestedFilename()).toMatch(/\.fieldtrip\.enc\.json$/)
+      const backupPath = await backupDownload.path()
+      expect(backupPath).not.toBeNull()
+      const portableEnvelope = readFileSync(backupPath!, "utf8")
+      expect(portableEnvelope).not.toContain(source)
+      expect(portableEnvelope).not.toContain(passphrase)
+      expect(JSON.parse(portableEnvelope).format).toBe("fieldtrip-encrypted-backup")
+
+      backupContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" })
+      const backupPage = await backupContext.newPage()
+      let backupBasemapRequests = 0
+      backupPage.on("request", (request) => {
+        if (request.url().startsWith("https://tile.openstreetmap.org/")) backupBasemapRequests += 1
+      })
+      await backupPage.route("https://tile.openstreetmap.org/**", (route) => route.abort())
+      await backupPage.goto(new URL(page.url()).origin)
+      await expect(backupPage.getByRole("heading", { name: "New trip" })).toBeVisible()
+      await backupPage.locator('input[aria-label="Import data"]').setInputFiles({
+        name: "sapporo-family.fieldtrip.enc.json",
+        mimeType: "application/vnd.fieldtrip.encrypted+json",
+        buffer: Buffer.from(portableEnvelope, "utf8"),
+      })
+      const backupDialog = backupPage.getByRole("dialog", { name: "Open encrypted backup" })
+      await expect(backupDialog).toBeVisible()
+      await backupDialog.getByLabel("Backup passphrase").fill(passphrase)
+      await activate(backupPage, backupDialog.getByRole("button", { name: "Decrypt & import" }))
+      await expect(backupPage.getByRole("status").filter({ hasText: "Encrypted private backup decrypted and imported on this device." })).toBeVisible()
+      const backupReceived = await privateStoreSnapshot(backupPage)
+      expect(backupReceived.summary).toEqual(original.summary)
+      expect(backupReceived.hash).toBe(original.hash)
+      expect(backupBasemapRequests).toBe(0)
     } finally {
       await familyContext?.close()
+      await backupContext?.close()
       await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()))
     }
   })
