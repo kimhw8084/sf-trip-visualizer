@@ -372,6 +372,93 @@ test("map, timeline and inspector stay linked; unknowns are stated", async ({ pa
   await page.screenshot({ path, fullPage: false })
 })
 
+test("timeline design stays legible, connected, and touch-ready", async ({ page }, testInfo) => {
+  await expect(page.locator(".map-status")).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.plan-actions button[aria-label="Review changes"]')).toHaveText("Changes")
+  expect(await page.locator(".plan-title-row h1").evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe("2")
+  const typeSizes = await page.evaluate(() => {
+    const size = (selector: string) => Number.parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize)
+    return {
+      microToken: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ft-type-micro")),
+      activityTime: size(".activity-time"),
+      activityMeta: size(".activity-meta"),
+      routeMeta: size(".route-row small"),
+    }
+  })
+  expect(typeSizes).toEqual({ microToken: 10, activityTime: 11, activityMeta: 10, routeMeta: 10 })
+  await expect(page.locator(".route-row").first()).toBeVisible()
+  expect(await page.locator(".activity-card").first().evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
+  const activityActions = page.locator(".activity-actions").first()
+  const actionBounds = await activityActions.locator("button").first().boundingBox()
+  expect(actionBounds?.height).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 1440) < 600 ? 40 : 34)
+
+  await page.evaluate(() => document.fonts.ready)
+  if (testInfo.project.name === "chromium") {
+    await page.screenshot({ path: "evidence/screenshots/design-review-desktop.png", fullPage: false })
+    await expect(page.locator(".plan-pane")).toHaveScreenshot("fieldtrip-plan-desktop.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+    const firstActivity = page.locator(".activity-main").first()
+    await firstActivity.focus()
+    await firstActivity.press("Enter")
+    await expect(firstActivity).toHaveAttribute("aria-expanded", "true")
+    expect(await firstActivity.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid")
+    await expect(page.locator(".activity-card.is-selected")).toHaveScreenshot("fieldtrip-selected-stop-keyboard.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+  }
+  if (testInfo.project.name === "mobile-webkit") {
+    const originalViewport = page.viewportSize() ?? { width: 390, height: 844 }
+    await expect(page.getByRole("button", { name: "fieldtrip", exact: true })).toBeVisible()
+    expect((await page.locator(".trip-select-wrap").boundingBox())?.width ?? 0).toBeGreaterThan(220)
+    await page.setViewportSize({ width: 320, height: 700 })
+    expect(await page.locator(".topbar").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect((await page.locator(".trip-select-wrap").boundingBox())?.width ?? 0).toBeGreaterThan(150)
+    await page.setViewportSize(originalViewport)
+    await page.screenshot({ path: "evidence/screenshots/design-review-mobile.png", fullPage: false })
+    await expect(page.locator(".plan-pane")).toHaveScreenshot("fieldtrip-plan-mobile.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+    await page.locator(".activity-main").first().click()
+    const coordinateEditor = page.locator(".inspector .place-coordinate-editor")
+    await coordinateEditor.locator("summary").click()
+    const coordinateField = await coordinateEditor.locator('input[name="coordinateLongitude"]').evaluate((element) => ({ fontSize: getComputedStyle(element).fontSize, minHeight: getComputedStyle(element).minHeight }))
+    expect(coordinateField).toEqual({ fontSize: "16px", minHeight: "44px" })
+    await expect(coordinateEditor).toHaveScreenshot("fieldtrip-map-point-editor-mobile.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+    await page.getByRole("button", { name: "Close", exact: true }).click()
+    await page.getByRole("button", { name: "Today", exact: true }).click()
+    const todayAction = await page.locator(".today-actions button").first().boundingBox()
+    expect(todayAction?.height).toBeGreaterThanOrEqual(44)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+    await page.getByRole("button", { name: "Bookings", exact: true }).click()
+    await expect(page.getByRole("heading", { name: "Bookings & trip costs" })).toBeVisible()
+    await expect(page.locator(".map-top-controls")).toBeHidden()
+    await expect(page.locator(".map-provider-note")).toBeHidden()
+    await expect(page.locator(".map-focus-button")).toBeHidden()
+    await expect(page.locator(".map-status")).toBeHidden()
+    await expect(page.locator(".save-status")).toHaveCSS("display", "none")
+    expect(await page.locator(".topbar").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await page.locator(".booking-empty").first().evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(40)
+    expect(await page.locator(".cost-total").evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
+    await page.screenshot({ path: "evidence/screenshots/design-review-mobile-bookings.png", fullPage: false })
+    await expect(page.locator(".booking-panel")).toHaveScreenshot("fieldtrip-bookings-mobile.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+    const bookingSheet = page.locator(".plan-pane").first()
+    const expandedBookingHeight = (await bookingSheet.boundingBox())?.height ?? 0
+    expect(expandedBookingHeight).toBeGreaterThan((page.viewportSize()?.height ?? 844) * 0.4)
+    expect(expandedBookingHeight).toBeLessThan((page.viewportSize()?.height ?? 844) * 0.55)
+    await page.getByRole("button", { name: "Add booking" }).click()
+    const bookingDialog = page.getByRole("dialog")
+    const bookingTitle = await bookingDialog.locator('input[name="title"]').evaluate((element) => ({ fontSize: getComputedStyle(element).fontSize, minHeight: getComputedStyle(element).minHeight }))
+    expect(bookingTitle).toEqual({ fontSize: "16px", minHeight: "44px" })
+    await page.screenshot({ path: "evidence/screenshots/design-review-mobile-booking-form.png", fullPage: false })
+    await expect(bookingDialog).toHaveScreenshot("fieldtrip-booking-form-mobile.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    const sheetGrip = page.getByRole("separator", { name: "Drag to resize itinerary sheet" })
+    await sheetGrip.focus()
+    await sheetGrip.press("ArrowUp")
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "full")
+    await expect.poll(async () => (await bookingSheet.boundingBox())?.height ?? 0).toBeGreaterThan((page.viewportSize()?.height ?? 844) * 0.8)
+    await sheetGrip.press("ArrowDown")
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
+    await expect.poll(async () => (await bookingSheet.boundingBox())?.height ?? 0).toBeLessThan((page.viewportSize()?.height ?? 844) * 0.4)
+  }
+})
+
 test("online map tiles stay off until the user opts in", async ({ page }) => {
   await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests")
   await expect(page.locator("#map-provider-note")).toContainText("visible map area")
@@ -1094,7 +1181,12 @@ test.describe("private local acceptance (package path only)", () => {
     await expect(editor.locator('[name="coordinateKind"]')).toHaveValue(target!.pointType!)
     await expect(editor.locator('[name="coordinateStatus"]')).toHaveValue("estimate")
     await expect(editor).toContainText(/Representative and facility points are not venue entrances|대표 지점과 시설 지점은 장소 입구가 아닙니다/)
-    if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-point-editor-private.png", fullPage: false })
+    expect(await editor.locator("label").first().evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(10)
+    expect(await editor.locator('input[name="coordinateLongitude"]').evaluate((element) => ({ fontSize: getComputedStyle(element).fontSize, minHeight: getComputedStyle(element).minHeight }))).toEqual({ fontSize: "16px", minHeight: "44px" })
+    if (testInfo.project.name === "chromium") {
+      await expect(page.locator(".toast-message")).toHaveCount(0)
+      await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-point-editor-private.png", fullPage: false })
+    }
     expect(basemapRequestCount(page)).toBe(0)
   })
 

@@ -22,6 +22,8 @@ npm run preview     # serve the last production build locally
 
 `package-lock.json` pins the dependency tree; install with `npm ci`. The official shadcn CLI initialized this app with the Nova preset, Radix base, neutral palette, and Lucide icons. Configuration is in `components.json`.
 
+The enduring density, hierarchy, touch, focus, motion and screenshot rules are documented in [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) and enforced where practical by Playwright visual and interaction checks.
+
 ## Data and privacy
 
 - Trips, scenarios, bookings, costs, field notes, and the optional map pack live in local IndexedDB.

@@ -186,8 +186,8 @@
       "sourcePaths": ["src/map_first.css", "src/app_phase7.css", "src/map_shell_template.html", "scripts/qa_map_first.py"],
       "baselineBehavior": "Legacy includes mobile map-first layouts and a day strip; a prior audit showed the strip could overflow horizontally at narrow widths.",
       "decision": "replace",
-      "migration": "Responsive React layout has a draggable bottom sheet, mobile navigation and Today actions; one-device WebKit mobile automation is included.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: mobile Today and no horizontal overflow", "Playwright mobile-webkit run"],
+      "migration": "Responsive React layout has a keyboard- and pointer-resizable bottom sheet, mobile navigation and one-handed Today actions. Mobile Bookings opens at a content-sized mid-height with unobscured map chrome; the trip selector prioritizes the family itinerary name at 320px and 390px widths.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: mobile Today, 320px/390px header fit, Bookings sheet resize, and no horizontal overflow", "five-project Playwright mobile-webkit run", "DESIGN_SYSTEM.md"],
       "status": "implemented pending cross-device/manual review"
     },
     {
@@ -196,8 +196,8 @@
       "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "apps/fieldtrip/components.json", "apps/fieldtrip/src/index.css"],
       "baselineBehavior": "Legacy has several separate visual systems, light/dark map treatments and English/Korean content.",
       "decision": "replace",
-      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, theme provider and EN/KO labels.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: Korean labels and dark theme", "Chromium/Firefox/WebKit WCAG checks"],
+      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, a shared compact type scale, dark/light/system theme, EN/KO labels, flat connected itinerary rows, visible keyboard focus, responsive controls, and brief reduced-motion-aware feedback.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: Korean labels, dark theme, keyboard focus, legible trip titles, route continuity, touch targets, and mobile header fit", "five-project Playwright screenshot baselines", "Chromium/Firefox/WebKit WCAG checks", "DESIGN_SYSTEM.md"],
       "status": "implemented"
     },
     {
@@ -258,8 +258,8 @@
       "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "scripts/qa_map_first.py", "tests/e2e/workflows.spec.ts"],
       "baselineBehavior": "Legacy has separate desktop/mobile visual systems, English/Korean labels and automated map-first layout/accessibility checks; there is no single shared design system.",
       "decision": "replace",
-      "migration": "The candidate uses one neutral Nova-token system, EN/KO UI, responsive layouts and automated axe checks in Chromium, Firefox and WebKit. Manual VoiceOver, text zoom, reduced-motion and physical iPhone review are not complete.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: three engine accessibility checks, mobile Today overflow and screenshots", "manual device and assistive-technology review pending"],
+      "migration": "The candidate uses one neutral Nova-token system, EN/KO UI, responsive desktop/tablet/mobile compositions and automated axe checks in Chromium, Firefox and WebKit. Actual screenshot inspection now drives a shared 10/11/12px secondary type scale, two-line trip title, compact mobile identity header, connected flat timeline rows, clearer local-cost summary/empty states, and resizable one-handed sheets. Manual VoiceOver, text zoom, reduced-motion and physical iPhone review are not complete.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: three-engine accessibility, 320px/390px mobile header, Today, timeline, keyboard focus, mobile sheet resize, booking form targets, and screenshot baselines", "evidence/screenshots/design-review-desktop.png", "evidence/screenshots/design-review-mobile.png", "evidence/screenshots/design-review-mobile-bookings.png", "evidence/screenshots/design-review-mobile-booking-form.png", "DESIGN_SYSTEM.md", "manual device and assistive-technology review pending"],
       "status": "partial"
     },
     {

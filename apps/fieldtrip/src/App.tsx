@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react"
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun,
+  ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CloudSun, Footprints,
   Compass, Download, Flag, Heart, MapPin, Moon, MoreHorizontal, Plus, RotateCcw,
   Search, Settings2, Sun, Trash2, Undo2, Upload, WalletCards, X,
 } from "lucide-react"
@@ -261,7 +261,7 @@ export default function App() {
   const announce = (message: string) => {
     setToast(message)
     window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(""), 3200)
+    toastTimer.current = window.setTimeout(() => setToast(""), 2300)
   }
 
   const queueUndoPersistence = (operation: () => Promise<void>) => {
@@ -1181,21 +1181,20 @@ export default function App() {
 
   return <div className={`app-shell ${isDark ? "is-dark" : ""}`} data-section={section} data-sheet={sheet}>
     <header className="topbar">
-      <button type="button" className="brand" onClick={() => { setSection("plan"); setSelectedActivityId(null) }}><span className="brand-mark" aria-hidden="true">f.</span><span>fieldtrip</span></button>
+      <button type="button" className="brand" onClick={() => { setSection("plan"); setSelectedActivityId(null) }}><span className="brand-mark" aria-hidden="true">f.</span><span className="brand-wordmark">fieldtrip</span></button>
       <div className="trip-select-wrap">
         <select aria-label={t("library")} value={activeTrip.id} onChange={(event) => selectTrip(event.target.value)}>
           {tripOptions.map((trip) => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
         </select>
         <ChevronDown size={14} aria-hidden="true" />
       </div>
-      <div className="topbar-context"><span>{activeTrip.name}</span><small>{activeTrip.timezone}</small></div>
       <div className="topbar-actions">
         <button type="button" className="icon-button hide-mobile" aria-label="Undo last change" title="Undo" onClick={undo}><Undo2 size={16} /></button>
         <button type="button" className="icon-button" aria-label={t("theme")} title={t("theme")} onClick={() => setTheme(theme === "system" ? "light" : theme === "light" ? "dark" : "system")}>
           {theme === "dark" ? <Moon size={16} /> : theme === "light" ? <Sun size={16} /> : <Settings2 size={16} />}
         </button>
         <button type="button" className="language-button" aria-label={`${t("language")} · ${activeTrip.locale === "en" ? "KO" : "EN"}`} onClick={() => updateTrip((trip) => { trip.locale = trip.locale === "en" ? "ko" : "en" }, false)}>{activeTrip.locale === "en" ? "KO" : "EN"}</button>
-        <span className="save-status">{!isOnline ? <span className="offline-label">{t("offline")}</span> : isSaving ? "Saving…" : t("private")}</span>
+        <span className="save-status" data-state={!isOnline ? "offline" : isSaving ? "saving" : "saved"}>{!isOnline ? <span className="offline-label">{t("offline")}</span> : isSaving ? "Saving…" : t("private")}</span>
       </div>
     </header>
 
@@ -1246,8 +1245,8 @@ export default function App() {
             <div className="plan-actions">
               <Button className="desktop-today" size="sm" variant="outline" onClick={() => setSection("today")}><Compass size={14} /> {t("today")}</Button>
               <Button size="sm" variant="outline" onClick={() => { setModal("scenario"); setModalError("") }}><Flag size={14} /> {t("branch")}</Button>
-              <Button size="sm" variant="outline" onClick={undo}><Undo2 size={14} /> Undo</Button>
-              <Button size="sm" variant="outline" onClick={() => setDiffOpen((value) => !value)}><span className="diff-dot" /> {t("reviewChanges")}</Button>
+              <Button className="undo-action" size="sm" variant="outline" onClick={undo}><Undo2 size={14} /> Undo</Button>
+              <Button size="sm" variant="outline" aria-label={t("reviewChanges")} onClick={() => setDiffOpen((value) => !value)}><span className="diff-dot" /> {activeTrip.locale === "ko" ? "변경" : "Changes"}</Button>
             </div>
             </>}
             {diffOpen && <section className="diff-panel" aria-label={t("reviewChanges")}>
@@ -1285,7 +1284,7 @@ export default function App() {
                     leg?.id === selectedLegId && "is-selected",
                     leg?.reconnectRequired && "is-unknown",
                   ].filter(Boolean).join(" ")} data-leg-id={leg?.id} type="button" onClick={() => { setSelectedLegId(leg?.id ?? null); setSelectedActivityId(activity.id); setInspectorOpen(true) }}>
-                    <span className="route-glyph" aria-hidden="true">{segment?.kind === "walk" ? "⌁" : "↗"}</span>
+                    <span className="route-glyph" aria-hidden="true">{leg?.segments.some((item) => item.kind === "walk") ? <Footprints size={16} strokeWidth={1.8} /> : <ArrowUpRight size={16} strokeWidth={1.8} />}</span>
                     <span><strong>{leg?.segments.map((item) => `${item.mode} · ${item.kind}`).join(" + ") || "unknown · transfer"}</strong><small>{routeTiming?.departure && routeTiming.arrival ? `${routeTiming.timingSource === "planned" ? "Plan " : ""}${routeTiming.departure} → ${routeTiming.arrival}` : `${segment?.departure ?? "—"} → ${segment?.arrival ?? "—"}`} · {routeTiming?.durationMinutes === null || !routeTiming ? t("unknown") : `${Math.round(routeTiming.durationMinutes)} min ${leg?.segments.some((item) => item.durationStatus === "estimate") ? "ref" : ""}`}</small></span>
                     <span className="route-evidence">{leg?.reconnectRequired ? t("routeUnknown") : segment?.geometryQuality === "reference" ? "Route ref" : t("unsourced")}</span>
                   </button>}
@@ -1350,7 +1349,7 @@ export default function App() {
         <button type="button" className={section === "map" ? "active" : ""} onClick={() => { setSection("map"); setSheet("compact") }}><MapPin size={17} /><span>{t("map")}</span></button>
         <button type="button" className={section === "plan" ? "active" : ""} onClick={() => { setSection("plan"); setSheet("expanded") }}><CalendarDays size={17} /><span>{t("plan")}</span></button>
         <button type="button" className={section === "today" ? "active" : ""} onClick={() => { setSection("today"); setSheet("full") } }><Compass size={17} /><span>{t("today")}</span></button>
-        <button type="button" className={section === "bookings" ? "active" : ""} onClick={() => { setSection("bookings"); setSheet("full") }}><WalletCards size={17} /><span>{t("bookings")}</span></button>
+        <button type="button" className={section === "bookings" ? "active" : ""} onClick={() => { setSection("bookings"); setSheet("expanded") }}><WalletCards size={17} /><span>{t("bookings")}</span></button>
         <button type="button" className={section === "more" ? "active" : ""} onClick={() => { setSection("more"); setSheet("full") }}><MoreHorizontal size={17} /><span>{t("more")}</span></button>
       </nav>
     </div>
@@ -1486,12 +1485,12 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
     const digits = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
     return new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US", { style: "currency", currency, maximumFractionDigits: digits }).format(amount / 10 ** digits)
   }
-  return <div className="special-panel booking-panel"><div className="eyebrow">{t("bookings").toUpperCase()} · {t("private")}</div><h2>{locale === "ko" ? "예약과 여행 비용" : "Bookings & trip costs"}</h2>
+  return <div className="special-panel booking-panel"><div className="eyebrow">{t("private").toUpperCase()}</div><h2>{locale === "ko" ? "예약과 여행 비용" : "Bookings & trip costs"}</h2>
     <div className="cost-total"><span>{t("total")}</span><strong>{totals.length ? totals.map(({ amount, currency }) => <span key={currency}>{money(amount, currency)}</span>) : t("unknown")}</strong><small>{t("unknownCosts")} {unknownCount > 0 && `(${unknownCount})`}</small></div>
     <div className="section-head"><h3>{t("bookings")}</h3><Button size="sm" variant="outline" onClick={onAddBooking}><Plus size={14} /> {t("addBooking")}</Button></div>
-    {!trip.bookings.length ? <div className="empty-state">{t("noBookings")}</div> : <div className="booking-list">{trip.bookings.map((booking) => <article key={booking.id} className="booking-item"><div className="booking-icon"><WalletCards size={15} /></div><div><strong>{booking.title}</strong><span>{booking.kind} · {booking.status}</span>{booking.provider && <small>{booking.provider}</small>}{booking.confirmationCode && <small className="private-code">{t("bookingCode")}: {booking.confirmationCode}</small>}</div></article>)}</div>}
+    {!trip.bookings.length ? <div className="booking-empty">{t("noBookings")}</div> : <div className="booking-list">{trip.bookings.map((booking) => <article key={booking.id} className="booking-item"><div className="booking-icon"><WalletCards size={15} /></div><div><strong>{booking.title}</strong><span>{booking.kind} · {booking.status}</span>{booking.provider && <small>{booking.provider}</small>}{booking.confirmationCode && <small className="private-code">{t("bookingCode")}: {booking.confirmationCode}</small>}</div></article>)}</div>}
     <div className="section-head cost-head"><h3>{t("cost")}</h3><Button size="sm" variant="outline" onClick={onAddCost}><Plus size={14} /> {t("addCost")}</Button></div>
-    {!trip.costs.length ? <div className="empty-state">{t("noCosts")}</div> : <div className="cost-list">{trip.costs.map((line) => <article key={line.id}><span>{line.label}<small>{line.category} · {line.status} · ×{line.quantity}</small></span><strong>{line.amountMinor === null ? t("unknown") : money(line.amountMinor * line.quantity, line.currency)}</strong></article>)}</div>}
+    {!trip.costs.length ? <div className="booking-empty">{t("noCosts")}</div> : <div className="cost-list">{trip.costs.map((line) => <article key={line.id}><span>{line.label}<small>{line.category} · {line.status} · ×{line.quantity}</small></span><strong>{line.amountMinor === null ? t("unknown") : money(line.amountMinor * line.quantity, line.currency)}</strong></article>)}</div>}
     <p className="form-note">{locale === "ko" ? "출처 가격은 미확인 견적으로 표시되며 확인된 합계에서 제외됩니다. 예약은 제공자가 확인하지 않습니다." : "Source prices remain unconfirmed quotes and are excluded from known totals. Booking states are not provider-confirmed."}</p>
   </div>
 }
