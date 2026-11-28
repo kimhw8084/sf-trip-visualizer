@@ -971,12 +971,17 @@ test("family sync uploads an encrypted snapshot through an explicit conditional 
     expect(authorizationHeader).toBe(`Basic ${Buffer.from("family-user:webdav-secret").toString("base64")}`)
     await expect(form.getByLabel("Password · not saved")).toHaveValue("")
     await expect(form.getByLabel("Family passphrase (16+ characters)")).toHaveValue("")
+    await form.getByLabel("Shared file URL").fill("https://files.example/family/fieldtrip.enc.json")
+    await activate(page, credentialsDisclosure.locator("summary"))
+    await expect(credentialsDisclosure).not.toHaveAttribute("open", "")
+    await expect(form.getByRole("button", { name: "Sync family trips" })).toHaveCSS("opacity", "1")
     const familySyncA11y = await new AxeBuilder({ page }).include(".family-sync-section").analyze()
     expect(familySyncA11y.violations).toEqual([])
     if (["chromium", "mobile-webkit"].includes(testInfo.project.name)) {
       const screenshotPath = process.env.FIELDTRIP_PRIVATE_PACKAGE
         ? `/tmp/fieldtrip-family-sync-${testInfo.project.name}.png`
         : `evidence/screenshots/family-sync-${testInfo.project.name === "chromium" ? "desktop" : "mobile"}.png`
+      await page.locator(".family-sync-section").scrollIntoViewIfNeeded()
       await page.screenshot({ path: screenshotPath, fullPage: false })
     }
   } finally {
