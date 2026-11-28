@@ -14,13 +14,18 @@ The compact type scale is shared across desktop and mobile:
 
 Body copy starts at 13px. Keep titles distinct through weight, spacing, and size rather than shrinking their surrounding information. Text below 10px is reserved for non-reading decoration such as dot dimensions, never for user-facing labels or evidence.
 
-Trip names in the plan heading may use two lines before truncating. On mobile, keep the Fieldtrip mark as the home affordance and let the trip selector take the available header width. Keep privacy and saved/offline state visible where it informs the current workflow; on narrow mobile headers, the steady-state local-save label yields space to the trip name and controls, while saving and offline states remain visible.
+The trip name is the plan's single identity heading; do not prefix it with a generic family-plan eyebrow. It may use two lines before truncating. On mobile, keep the Fieldtrip mark as the home affordance and let the trip selector take the available header width. Keep privacy and saved/offline state visible where it informs the current workflow; on narrow mobile headers, the steady-state local-save label yields space to the trip name and controls, while saving and offline states remain visible.
+
+On a trip with no places, show the primary add/import action in the plan pane. Leave the map surface quiet; do not repeat the empty-state instruction over it.
+Use singular day counts for one-day trips. Hide scenario selection until at least one activity exists and omit an all-dates map toggle when a trip has only one date.
 
 ## Itinerary sequence
 
 The day plan is one connected sequence. Activities use flat rows and hairline separators; route transitions sit on a continuous inset rule. A selected row gets a quiet surface and a high-contrast leading rule. Skipped items recede without disappearing. Avoid wrapping every stop and leg in its own rounded container.
 
 Actions remain available in the row, with a 40px mobile target. Today actions use at least 44px. Map scope and provider controls keep a 34px minimum on touch layouts. Mobile text-entry fields use 16px type and 44px height to avoid Safari focus zoom and improve touch accuracy. The sheet grip has a 24px touch area. Keyboard focus stays visible, and selected state is not conveyed by color alone.
+
+Place pins use a 44px target around a small day-colored mark. When nearby pins would overlap, the hit targets move apart and thin leader lines keep each mark tied to its map coordinate. The place inspector can start point selection; the user previews the map tap or current map center before saving it as an estimate. An estimate never verifies the place or identifies an entrance. Only a sourced, dated edit can become verified. Loading online tiles remains a separate, disclosed action; a local offline pack sends no map requests.
 
 Booking and cost totals use compact rules and inline empty states; reserve bordered cards for information that benefits from grouping or emphasis. Do not leave large placeholder blocks between empty sections. Mobile Bookings opens as a draggable mid-height sheet, dismisses map chrome that the sheet would obscure, and supports keyboard expansion; Today remains full-height for one-handed execution.
 
@@ -30,4 +35,4 @@ Successful changes announce through a short, non-blocking status message. It can
 
 ## Regression evidence
 
-`tests/e2e/workflows.spec.ts` checks the type scale, route continuity, title legibility, flat row treatment, touch target dimensions, mobile header overflow, and keyboard sheet resizing. Playwright screenshot baselines cover the synthetic plan, selected keyboard-focused stop, mobile map-point editor, booking list, and booking form. Keep test fixtures synthetic. Never place a private itinerary, booking, photo, or coordinate in committed screenshots or visual baselines.
+`tests/e2e/workflows.spec.ts` checks the type scale, route continuity, title legibility, flat row treatment, touch target dimensions, mobile header overflow, and keyboard sheet resizing. Playwright screenshot baselines cover the synthetic plan, selected keyboard-focused stop, map-point selection, mobile map-point editor, booking list, and booking form. Keep test fixtures synthetic. Never place a private itinerary, booking, photo, or coordinate in committed screenshots or visual baselines.

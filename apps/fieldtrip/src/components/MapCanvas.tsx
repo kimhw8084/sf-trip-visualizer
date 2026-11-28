@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { LocateFixed } from "lucide-react"
-import { addProtocol, AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Point as MapPoint, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from "maplibre-gl"
+import { addProtocol, AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Point as MapPoint, setWorkerUrl, type GeoJSONSource, type MapMouseEvent, type StyleSpecification } from "maplibre-gl"
 import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { PMTiles, Protocol } from "pmtiles"
 import type { Feature, FeatureCollection, LineString, Point as GeoJSONPoint } from "geojson"
@@ -20,8 +20,12 @@ type Props = {
   locale: Locale
   offlineMapPack: OfflineMapPack | null
   onlineBasemap: boolean
+  coordinatePicking: boolean
+  previewCoordinate: [number, number] | null
   onSelectActivity: (id: string) => void
   onSelectLeg: (id: string) => void
+  onPickCoordinate: (coordinate: [number, number]) => void
+  onMapCenterChange: (coordinate: [number, number]) => void
 }
 
 const OSM_ATTRIBUTION = "© OpenStreetMap contributors"
@@ -165,12 +169,46 @@ function initialCenter(day: DayPlan, places: Place[], offlineMapPack: OfflineMap
   ]
 }
 
-export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, onSelectActivity, onSelectLeg }: Props) {
+function collisionOffsets(map: MapLibreMap, places: Place[]): [number, number][] {
+  const positions = places.map((place) => map.project(place.coordinate!))
+  const visited = new Set<number>()
+  const offsets = places.map((): [number, number] => [0, 0])
+  const clearance = 56
+  for (let index = 0; index < places.length; index += 1) {
+    if (visited.has(index)) continue
+    const group = [index]
+    visited.add(index)
+    for (let cursor = 0; cursor < group.length; cursor += 1) {
+      const member = group[cursor]
+      for (let candidate = 0; candidate < places.length; candidate += 1) {
+        if (visited.has(candidate)) continue
+        if (positions[member].dist(positions[candidate]) < clearance) {
+          visited.add(candidate)
+          group.push(candidate)
+        }
+      }
+    }
+    if (group.length < 2) continue
+    const center = group.reduce((sum, member) => ({ x: sum.x + positions[member].x / group.length, y: sum.y + positions[member].y / group.length }), { x: 0, y: 0 })
+    const radius = Math.max(clearance / 2, clearance / (2 * Math.sin(Math.PI / group.length)))
+    group.forEach((member, ringIndex) => {
+      const angle = -Math.PI / 2 + (2 * Math.PI * ringIndex) / group.length
+      const destinationX = center.x + Math.cos(angle) * radius
+      const destinationY = center.y + Math.sin(angle) * radius
+      offsets[member] = [Math.round(destinationX - positions[member].x), Math.round(destinationY - positions[member].y)]
+    })
+  }
+  return offsets
+}
+
+export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
+  const previewMarkerRef = useRef<Marker | null>(null)
   const selectedLegIdRef = useRef(selectedLegId)
   const selectedActivityIdRef = useRef(selectedActivityId)
+  const coordinatePickingRef = useRef(coordinatePicking)
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
   const [mapViewport, setMapViewport] = useState<{ center: string; zoom: string }>({ center: "", zoom: "" })
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
@@ -199,6 +237,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
   useEffect(() => { selectedActivityIdRef.current = selectedActivityId }, [selectedActivityId])
+  useEffect(() => { coordinatePickingRef.current = coordinatePicking }, [coordinatePicking])
   useEffect(() => { geojsonRef.current = geojson }, [geojson])
 
   useEffect(() => {
@@ -256,6 +295,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const updateViewport = () => {
       const center = map.getCenter()
       setMapViewport({ center: `${center.lng.toFixed(5)},${center.lat.toFixed(5)}`, zoom: map.getZoom().toFixed(2) })
+      onMapCenterChange([center.lng, center.lat])
     }
     map.on("load", () => {
       map.addImage("fieldtrip-arrow", makeArrowImage(), { pixelRatio: 2 })
@@ -271,6 +311,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
       else setStatus((current) => current === "ready" ? current : "error")
     })
     map.on("click", "route-lines", (event) => {
+      if (coordinatePickingRef.current) return
       const properties = event.features?.[0]?.properties
       if (typeof properties?.legId === "string") onSelectLeg(properties.legId)
       else if (typeof properties?.activityId === "string") onSelectActivity(properties.activityId)
@@ -285,6 +326,37 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     // Map creation owns a stable instance. Data and callbacks update in separate effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const handleMapClick = (event: MapMouseEvent) => {
+      if (coordinatePicking) onPickCoordinate([event.lngLat.lng, event.lngLat.lat])
+    }
+    const canvas = map.getCanvas()
+    map.on("click", handleMapClick)
+    canvas.style.cursor = coordinatePicking ? "crosshair" : ""
+    return () => {
+      map.off("click", handleMapClick)
+      canvas.style.cursor = ""
+    }
+  }, [coordinatePicking, onPickCoordinate])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    previewMarkerRef.current?.remove()
+    previewMarkerRef.current = null
+    if (!previewCoordinate || !coordinatePicking) return
+    const markerElement = document.createElement("div")
+    markerElement.className = "map-pick-preview-marker"
+    markerElement.setAttribute("aria-hidden", "true")
+    previewMarkerRef.current = new Marker({ element: markerElement, anchor: "bottom" }).setLngLat(previewCoordinate).addTo(map)
+    return () => {
+      previewMarkerRef.current?.remove()
+      previewMarkerRef.current = null
+    }
+  }, [coordinatePicking, previewCoordinate])
 
   useEffect(() => {
     const map = mapRef.current
@@ -324,19 +396,33 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const map = mapRef.current
     if (!map) return
     markerRefs.current.forEach((marker) => marker.remove())
+    const offsets = collisionOffsets(map, activePlaces)
     markerRefs.current = activePlaces.map((place, index) => {
       const element = document.createElement("button")
       element.type = "button"
-      element.className = `map-place-dot${place.id === day.activities.find((activity) => activity.id === selectedActivityId)?.placeId ? " is-selected" : ""}`
+      element.className = "map-place-hit"
       element.setAttribute("aria-label", `${index + 1}. ${place.name}`)
       element.title = place.name
+      const [offsetX, offsetY] = offsets[index]
+      const leaderX = -offsetX
+      const leaderY = -offsetY
+      element.style.setProperty("--leader-x", `${leaderX}px`)
+      element.style.setProperty("--leader-y", `${leaderY}px`)
+      element.style.setProperty("--leader-length", `${Math.hypot(leaderX, leaderY)}px`)
+      element.style.setProperty("--leader-angle", `${Math.atan2(leaderY, leaderX)}rad`)
+      const point = document.createElement("span")
+      point.className = `map-place-dot${place.id === day.activities.find((activity) => activity.id === selectedActivityId)?.placeId ? " is-selected" : ""}`
+      const placeDayIndex = shownDays.findIndex((shownDay) => shownDay.activities.some((activity) => activity.placeId === place.id))
+      point.style.setProperty("--day-accent", routePalette[Math.max(0, placeDayIndex) % routePalette.length])
+      point.setAttribute("aria-hidden", "true")
+      element.append(point)
       element.addEventListener("click", () => {
         const activity = shownDays.flatMap((shownDay) => shownDay.activities).find((item) => item.placeId === place.id && item.status !== "skipped")
         if (activity) onSelectActivity(activity.id)
       })
-      return new Marker({ element, anchor: "center" }).setLngLat(place.coordinate!).addTo(map)
+      return new Marker({ element, anchor: "center", offset: new MapPoint(offsetX, offsetY) }).setLngLat(place.coordinate!).addTo(map)
     })
-  }, [activePlaces, day.activities, onSelectActivity, selectedActivityId, shownDays])
+  }, [activePlaces, day.activities, mapViewport.zoom, onSelectActivity, selectedActivityId, shownDays])
 
   useEffect(() => {
     const map = mapRef.current

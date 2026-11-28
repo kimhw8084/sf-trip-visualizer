@@ -231,9 +231,12 @@ test.beforeEach(async ({ page }, testInfo) => {
 test("fresh install starts with a neutral empty trip", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "New trip" })).toBeVisible()
   await expect(page.getByTestId("empty-itinerary")).toContainText("Add a first stop or import a plan you already have")
+  await expect(page.locator(".plan-heading p")).toContainText("1 day · America/Chicago")
+  await expect(page.locator(".scenario-select")).toHaveCount(0)
+  await expect(page.locator(".date-chip.all-days")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Add first stop" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Import itinerary" })).toBeVisible()
-  await expect(page.locator(".map-empty-note")).toContainText("Places will appear here when you add them")
+  await expect(page.locator(".map-empty-note")).toHaveCount(0)
   await expect(page.locator(".time-scrubber")).toHaveCount(0)
   await expect(page.locator(".map-route-tray")).toHaveCount(0)
   await expect(page.locator(".activity-card")).toHaveCount(0)
@@ -659,6 +662,34 @@ test("verified entrance points need dated HTTPS evidence and keep the map focus 
   await expect(inspector.locator(".place-coordinate-section .evidence-pill")).toHaveText("stale")
   await expect(mapFocus).toHaveAttribute("data-focus-zoom", "13.5")
   await expect(mapFocus).toHaveAttribute("title", "Focus point with stale source evidence")
+})
+
+test("mobile map point picking keeps estimates explicit and place targets collision-safe", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.unroute("https://tile.openstreetmap.org/**")
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: syntheticRasterTile() }))
+  await activate(page, page.locator(".activity-card .activity-main").first())
+  const inspector = page.locator(".inspector")
+  await activate(page, inspector.getByRole("button", { name: "Pick on map" }))
+  const pickBanner = page.getByRole("region", { name: "Pick a map point" })
+  await activate(page, pickBanner.getByRole("button", { name: "Load online map" }))
+  await expect.poll(async () => page.locator(".map-frame").getAttribute("data-map-center")).toMatch(/,/)
+  await expect(pickBanner.getByRole("button", { name: "Choose map center" })).toBeVisible()
+  await expect(pickBanner).toContainText("Tap the map")
+  if (testInfo.project.name === "chromium") await expect(pickBanner).toHaveScreenshot("fieldtrip-map-pick-banner-mobile.png", { animations: "disabled", maxDiffPixelRatio: 0.01 })
+  const canvas = page.locator(".maplibregl-canvas")
+  const canvasBox = await canvas.boundingBox()
+  expect(canvasBox).not.toBeNull()
+  await canvas.click({ position: { x: Math.round(canvasBox!.width / 2) + 24, y: Math.round(canvasBox!.height * 0.4) } })
+  await expect(pickBanner).toContainText("Estimated representative point · entrance not confirmed")
+  await expect(page.locator(".map-pick-preview-marker")).toBeVisible()
+  await expect(pickBanner.getByRole("button", { name: "Save estimate" })).toBeVisible()
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/map-point-pick-mobile.png", fullPage: false })
+  await activate(page, pickBanner.getByRole("button", { name: "Save estimate" }))
+  await expect(page.locator(".place-coordinate-section .evidence-pill")).toHaveText("estimate")
+  await expect(page.locator(".map-place-hit").first()).toHaveCSS("width", "44px")
 })
 
 test("private place photos require a rights declaration and stay inside the local backup", async ({ page }, testInfo) => {
@@ -1272,6 +1303,99 @@ test.describe("private local acceptance (package path only)", () => {
     })
     expect(editState).toMatchObject({ addedActivity: true, baselineActivityCount: 133, activeActivityCount: 134, unknownReconnection: true })
     expect(editState.addedPlace).toMatchObject({ evidence: [expect.objectContaining({ field: "coordinate", status: "unverified", sourceUrl: sourcedStop.sourceUrl })] })
+  })
+
+  test("Hokkaido map point picking saves an estimate without claiming a verified entrance", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || !localMapPackPath, "Requires the private Hokkaido package and its local regional map pack.")
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator(".mobile-nav button").nth(4).click()
+    await page.locator('input[name="mapPack"]').setInputFiles(resolve(localMapPackPath!))
+    await page.locator('input[name="attribution"]').fill("© OpenStreetMap contributors · Protomaps Basemap · ESA WorldCover (CC BY 4.0)")
+    await page.locator('input[name="licenseUrl"]').fill("https://github.com/protomaps/basemaps/blob/main/LICENSE_DATA.md")
+    await page.locator('input[name="licensed"]').check()
+    await page.locator(".map-pack-form button[type=submit]").click()
+    await expect(page.getByText("Offline regional map · route references", { exact: true })).toBeVisible({ timeout: 90_000 })
+    const languageButton = page.locator(".language-button")
+    if ((await languageButton.innerText()).trim() === "EN") await activate(page, languageButton)
+
+    const target = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      for (const [dayIndex, day] of (baseline.days as Array<{ activities: Array<{ id: string; status: string; placeId: string | null; transport?: unknown }> }>).entries()) {
+        const activity = day.activities.find((item) => item.status === "planned" && !item.transport && item.placeId)
+        if (activity) return { dayIndex, activityId: activity.id }
+      }
+      return null
+    })
+    expect(target).not.toBeNull()
+    if (!target) return
+
+    await page.locator(".mobile-nav button").nth(1).click()
+    await activate(page, page.locator(".date-chip:not(.all-days)").nth(target.dayIndex))
+    await activate(page, page.locator(`.activity-card[data-activity-id="${target.activityId}"] .activity-main`))
+    const inspector = page.locator(".inspector")
+    await activate(page, inspector.getByRole("button", { name: "Pick on map" }))
+    const pickBanner = page.getByRole("region", { name: "Pick a map point" })
+    await expect(pickBanner).toContainText("Tap the map")
+    const canvas = page.locator(".maplibregl-canvas")
+    const canvasBox = await canvas.boundingBox()
+    expect(canvasBox).not.toBeNull()
+    await canvas.click({ position: { x: Math.round(canvasBox!.width / 2) + 32, y: Math.round(canvasBox!.height * 0.43) } })
+    await expect(pickBanner).toContainText("Estimated representative point · entrance not confirmed")
+    await expect(pickBanner.locator("output")).toBeVisible()
+    await expect(page.locator(".map-pick-preview-marker")).toBeVisible()
+    await activate(page, pickBanner.getByRole("button", { name: "Choose again" }))
+    await expect(page.locator(".map-pick-preview-marker")).toHaveCount(0)
+    await canvas.focus()
+    await page.keyboard.press("ArrowRight")
+    const mapCenterButton = pickBanner.getByRole("button", { name: "Choose map center" })
+    await mapCenterButton.focus()
+    await page.keyboard.press("Enter")
+    await expect(pickBanner.locator("output")).toBeVisible()
+    const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(accessibility.violations.map((violation) => violation.id)).toEqual([])
+    if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-pick-private.png", fullPage: false })
+    await activate(page, pickBanner.getByRole("button", { name: "Save estimate" }))
+    await expect(page.locator(".inspector")).toBeVisible()
+    await expect(page.locator(".place-coordinate-section .evidence-pill")).toHaveText("estimate")
+    if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-estimate-private.png", fullPage: false })
+    const saved = await page.evaluate(async (activityId) => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const scenarios = trip.scenarios as Array<Record<string, unknown>>
+      const activity = scenarios.flatMap((item) => item.days as Array<{ activities: Array<{ id: string; placeId: string | null }> }>).flatMap((day) => day.activities).find((item) => item.id === activityId)!
+      const place = (trip.places as Array<{ id: string; coordinate: [number, number] | null; coordinateKind: string; evidence: Array<{ field: string; status: string; sourceUrl: string | null; note: string }> }>).find((item) => item.id === activity.placeId)!
+      const evidence = place.evidence.find((item) => item.field === "coordinate")!
+      return { hasCoordinate: place.coordinate !== null, pointKind: place.coordinateKind, status: evidence.status, sourceUrl: evidence.sourceUrl, note: evidence.note }
+    }, target.activityId)
+    expect(saved.hasCoordinate).toBe(true)
+    expect(saved.pointKind).toBe("representative_point")
+    expect(saved.status).toBe("estimate")
+    expect(saved.sourceUrl).toBeNull()
+    expect(saved.note).toContain("not confirmed as an entrance")
+    expect(basemapRequestCount(page)).toBe(0)
   })
 
   test("Today shows an imported boarding cutoff as non-live guidance", async ({ page }) => {
