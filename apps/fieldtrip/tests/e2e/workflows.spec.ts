@@ -108,6 +108,38 @@ async function localActivityStatus(page: Page, activityId: string) {
   }, activityId)
 }
 
+async function privateStoreSnapshot(page: Page) {
+  const json = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    return JSON.stringify(store)
+  })
+  const store = JSON.parse(json) as { trips: Array<Record<string, unknown>> }
+  const summary = store.trips.map((trip) => {
+    const scenarios = trip.scenarios as Array<{ id: string; immutable?: boolean; days: Array<{ activities: unknown[] }> }>
+    const baseline = scenarios.find((scenario) => scenario.id === trip.baseScenarioId)
+    const days = baseline?.days ?? []
+    return {
+      dayCount: days.length,
+      activityCount: days.reduce((sum, day) => sum + day.activities.length, 0),
+      placeCount: (trip.places as unknown[]).length,
+      bookingCount: (trip.bookings as unknown[]).length,
+      sourceBundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0,
+      baselineImmutable: baseline?.immutable === true,
+    }
+  }).sort((left, right) => left.activityCount - right.activityCount || left.placeCount - right.placeCount)
+  return { json, hash: createHash("sha256").update(json).digest("hex"), summary }
+}
+
 function varint(value: number) {
   const bytes: number[] = []
   while (value > 127) { bytes.push((value & 127) | 128); value >>>= 7 }
@@ -240,7 +272,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
   await page.goto("/")
   const isV4ReferenceAttachment = testInfo.title.includes("attaches the private V11 sources to the V4 planning draft")
-  if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment) {
+  const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library to a clean family device")
+  if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment && !isSapporoFamilyTransfer) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button:nth-child(5)").click()
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath))
@@ -249,6 +282,7 @@ test.beforeEach(async ({ page }, testInfo) => {
     return
   }
   if (testInfo.title === "fresh install starts with a neutral empty trip") return
+  if (isSapporoFamilyTransfer) return
   await seedPortlandFamilyTrip(page)
   await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
 })
@@ -1457,6 +1491,119 @@ test.describe("private local acceptance (package path only)", () => {
       tripCount: before.tripCount,
     })
     expect(basemapRequestCount(page)).toBe(0)
+  })
+
+  test("syncs the Sapporo trip library to a clean family device as one encrypted snapshot", async ({ page, browser }) => {
+    test.skip(!privatePackagePath || !privateHokkaidoV4Path, "Requires the local private Hokkaido V4 and V11 source paths.")
+    const source = readFileSync(privateHokkaidoV4Path!, "utf8")
+    const preview = inspectMarkdownItinerary(source)
+    const startDate = hokkaidoAcceptanceStartDate(preview)
+    test.skip(!startDate, "The private V4 fixture needs a test-only date anchor.")
+
+    const methods: string[] = []
+    let encryptedFile: string | null = null
+    let entityTag: string | null = null
+    let putCount = 0
+    const server = createServer((request, response) => {
+      methods.push(request.method ?? "")
+      response.setHeader("Access-Control-Allow-Origin", request.headers.origin ?? "*")
+      response.setHeader("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+      response.setHeader("Access-Control-Allow-Headers", request.headers["access-control-request-headers"] ?? "content-type, if-match, if-none-match")
+      response.setHeader("Access-Control-Expose-Headers", "ETag")
+      response.setHeader("Access-Control-Allow-Private-Network", "true")
+      response.setHeader("Vary", "Origin")
+      if (request.method === "OPTIONS") { response.writeHead(204).end(); return }
+      if (request.method === "GET") {
+        if (!encryptedFile || !entityTag) { response.writeHead(404).end(); return }
+        response.setHeader("ETag", entityTag)
+        response.setHeader("Content-Type", "application/vnd.fieldtrip.encrypted+json")
+        response.writeHead(200).end(encryptedFile)
+        return
+      }
+      if (request.method !== "PUT") { response.writeHead(405).end(); return }
+      const isCreate = request.headers["if-none-match"] === "*" && !encryptedFile
+      const isUpdate = Boolean(encryptedFile && entityTag && request.headers["if-match"] === entityTag)
+      if (!isCreate && !isUpdate) { response.writeHead(412).end(); return }
+      const chunks: Buffer[] = []
+      request.on("data", (chunk: Buffer) => chunks.push(chunk))
+      request.on("end", () => {
+        encryptedFile = Buffer.concat(chunks).toString("utf8")
+        putCount += 1
+        entityTag = `"sapporo-family-${putCount}"`
+        response.setHeader("ETag", entityTag)
+        response.writeHead(204).end()
+      })
+    })
+    await new Promise<void>((resolveListen, rejectListen) => {
+      server.once("error", rejectListen)
+      server.listen(0, "127.0.0.1", resolveListen)
+    })
+    const address = server.address() as AddressInfo
+    const endpoint = `http://127.0.0.1:${address.port}/family/fieldtrip.enc.json`
+    const passphrase = "sapporo-family-sync-private-test-only"
+    let familyContext: Awaited<ReturnType<typeof browser.newContext>> | null = null
+
+    try {
+      await page.locator('input[aria-label="Import data"]').setInputFiles(privateHokkaidoV4Path!)
+      await expect(page.getByRole("heading", { name: "Review itinerary draft" })).toBeVisible()
+      await page.getByLabel("Trip start date").fill(startDate)
+      await page.getByLabel("Time zone").fill(preview.suggestedTimezone ?? "Asia/Tokyo")
+      await page.getByRole("button", { name: "Import draft" }).click()
+      await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
+
+      if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
+      else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+      await page.getByRole("button", { name: "Attach reference ZIP" }).click()
+      await page.locator('input[aria-label="Attach reference package"]').setInputFiles(resolve(privatePackagePath!))
+      await expect(page.locator(".toast-message")).toContainText("Attached")
+      await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
+      await expect(page.locator(".toast-message")).toContainText("Trip package imported privately on this device.")
+
+      const original = await privateStoreSnapshot(page)
+      expect(original.summary).toHaveLength(2)
+      expect(original.summary.some((trip) => trip.sourceBundleCount === 1 && trip.baselineImmutable)).toBe(true)
+      expect(original.summary.some((trip) => trip.activityCount === 133 && trip.placeCount === 65 && trip.bookingCount === 13)).toBe(true)
+      expect(basemapRequestCount(page)).toBe(0)
+
+      if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
+      else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+      const sourceDeviceForm = page.locator(".family-sync-form")
+      await sourceDeviceForm.locator('input[name="familyEndpoint"]').fill(endpoint)
+      await sourceDeviceForm.locator('input[name="familyPassphrase"]').fill(passphrase)
+      await activate(page, sourceDeviceForm.locator('button[type="submit"]'))
+      await expect(sourceDeviceForm.getByRole("status")).toHaveText("Created the encrypted family copy.")
+      expect(methods).toContain("GET")
+      expect(methods).toContain("PUT")
+      expect(putCount).toBe(1)
+      expect(encryptedFile).not.toBeNull()
+      expect(encryptedFile?.includes(source)).toBe(false)
+      expect(encryptedFile?.includes(passphrase)).toBe(false)
+      expect(JSON.parse(encryptedFile!).format).toBe("fieldtrip-encrypted-backup")
+
+      familyContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" })
+      const familyPage = await familyContext.newPage()
+      let familyBasemapRequests = 0
+      familyPage.on("request", (request) => {
+        if (request.url().startsWith("https://tile.openstreetmap.org/")) familyBasemapRequests += 1
+      })
+      await familyPage.route("https://tile.openstreetmap.org/**", (route) => route.abort())
+      await familyPage.goto(new URL(page.url()).origin)
+      await expect(familyPage.getByRole("heading", { name: "New trip" })).toBeVisible()
+      await activate(familyPage, familyPage.getByRole("button", { name: "Trip library actions" }))
+      const receivingDeviceForm = familyPage.locator(".family-sync-form")
+      await receivingDeviceForm.locator('input[name="familyEndpoint"]').fill(endpoint)
+      await receivingDeviceForm.locator('input[name="familyPassphrase"]').fill(passphrase)
+      await activate(familyPage, receivingDeviceForm.locator('button[type="submit"]'))
+      await expect(receivingDeviceForm.getByRole("status")).toHaveText("Downloaded the encrypted family copy.")
+      const received = await privateStoreSnapshot(familyPage)
+      expect(received.summary).toEqual(original.summary)
+      expect(received.hash).toBe(original.hash)
+      expect(familyBasemapRequests).toBe(0)
+      expect(putCount).toBe(1)
+    } finally {
+      await familyContext?.close()
+      await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()))
+    }
   })
 
   test("keeps Hokkaido weather unknown until a permitted local-date forecast is requested", async ({ page }) => {
