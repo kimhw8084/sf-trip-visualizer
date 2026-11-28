@@ -128,6 +128,9 @@ a { color: inherit; }
 .map-frame, .map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-loading { position: absolute; left: 15px; top: 60px; z-index: 2; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--soft-text); font-size: var(--ft-type-control); }
 .map-status { position: absolute; left: 14px; bottom: 14px; z-index: 3; display: flex; align-items: center; gap: 7px; max-width: 290px; padding: 6px 9px; border: 1px solid rgb(0 0 0 / 8%); border-radius: 6px; background: var(--panel); color: var(--soft-text); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); font-size: var(--ft-type-control); }
+.map-pack-alert { position: absolute; top: 54px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 8px; max-width: min(520px, calc(100% - 28px)); padding: 7px 8px 7px 10px; border: 1px solid var(--line); border-left: 3px solid var(--foreground); border-radius: 6px; background: var(--panel); box-shadow: 0 2px 9px rgb(0 0 0 / 9%); }
+.map-pack-alert span { flex: 1; font-size: var(--ft-type-caption); line-height: 1.35; }
+.map-pack-alert button { min-height: 34px; white-space: nowrap; }
 .map-focus-button { position: absolute; top: 100px; left: 14px; z-index: 4; display: inline-flex; min-height: 36px; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--foreground); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); font-size: var(--ft-type-control); cursor: pointer; }
 .map-focus-button:hover { background: var(--panel-muted); }
 .map-focus-button:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
@@ -457,6 +460,9 @@ a { color: inherit; }
 .form-note { margin: 7px 0; color: var(--soft-text); font-size: var(--ft-type-caption)!important; }
 .tool-section { padding: 13px 0; border-bottom: 1px solid var(--line); }
 .tool-section p { margin: 6px 0; color: var(--soft-text); font-size: var(--ft-type-caption); overflow-wrap: anywhere; }
+.map-pack-warning { display: grid; gap: 5px; margin: 8px 0 10px; padding: 10px; border: 1px solid var(--line); border-left: 3px solid var(--foreground); background: var(--panel-muted); }
+.map-pack-warning strong { font-size: var(--ft-type-control); font-weight: 640; }
+.map-pack-warning span, .map-pack-warning p { margin: 0; color: var(--soft-text); font-size: var(--ft-type-caption); overflow-wrap: anywhere; }
 .route-provider-form { display: flex; flex-direction: column; gap: 7px; }
 .route-provider-form .form-note { line-height: 1.5; }
 .package-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -482,8 +488,8 @@ a { color: inherit; }
 .theme-options button.selected { border-color: var(--foreground); background: var(--panel-muted); }
 
 .mobile-nav { display: none; }
-.toast-message { position: fixed; left: 50%; bottom: 22px; z-index: 50; max-width: calc(100vw - 24px); transform: translateX(-50%); padding: 9px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--foreground); color: var(--background); box-shadow: 0 5px 20px rgb(0 0 0 / 15%); font-size: var(--ft-type-caption); pointer-events: none; animation: toast-enter 160ms ease-out both; }
-@keyframes toast-enter { from { opacity: 0; transform: translate(-50%, 5px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.toast-message { width: fit-content; max-width: calc(100% - 24px); flex: 0 0 auto; margin: 8px auto 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--foreground); color: var(--background); box-shadow: 0 3px 12px rgb(0 0 0 / 12%); font-size: var(--ft-type-caption); pointer-events: none; animation: toast-enter 160ms ease-out both; }
+@keyframes toast-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .modal-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: rgb(15 16 18 / 44%); }
 .dialog { width: min(440px, 100%); max-height: min(88dvh, 760px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 50px rgb(0 0 0 / 19%); }
 .dialog-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 12px 15px; border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -584,6 +590,9 @@ a { color: inherit; }
   .map-status-pills { flex-direction: column; align-items: flex-end; gap: 4px; }
   .map-provider-pill, .route-day-legend { min-height: 34px; padding-inline: 7px; font-size: var(--ft-type-micro); }
   .map-provider-note { top: 45px; left: 10px; max-width: min(230px, calc(100% - 20px)); padding: 5px 7px; font-size: var(--ft-type-micro); }
+  .map-pack-alert { top: 86px; left: 10px; right: 10px; max-width: none; flex-wrap: wrap; }
+  .map-pack-alert span { flex-basis: 100%; }
+  .map-pack-alert button { flex: 1; }
   .map-route-tray { bottom: calc(var(--sheet-height, 58dvh) + 14px); left: 10px; width: min(310px, calc(100% - 20px)); max-height: 25%; padding: 6px; }
   .app-shell[data-section="map"][data-sheet="compact"] .map-route-tray { bottom: calc(29dvh + 12px); }
   .app-shell[data-section="plan"][data-sheet="expanded"] .map-route-tray, .app-shell[data-section="plan"][data-sheet="full"] .map-route-tray { display: none; }
@@ -628,7 +637,7 @@ a { color: inherit; }
   .inspector .icon-button { min-width: 40px; height: 40px; }
   .inspector form button, .modal-actions button, .tool-section form button { min-height: 44px; height: auto; }
   .tool-row button, .tool-actions button, .theme-options button { min-height: 40px; height: auto; }
-  .toast-message { bottom: calc(68px + env(safe-area-inset-bottom)); font-size: var(--ft-type-caption); }
+  .toast-message { max-width: calc(100% - 28px); margin: 6px auto 8px; padding: 7px 10px; font-size: var(--ft-type-caption); }
   .modal-backdrop { align-items: end; padding: 0; }
   .dialog { width: 100%; max-height: calc(94dvh - env(safe-area-inset-top)); border-radius: 12px 12px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .dialog-head { padding: 11px 14px; }

@@ -1,13 +1,16 @@
 import type { RangeResponse, Source } from "pmtiles"
 import { database, offlineMapChunkSize, type OfflineMapPack } from "@/lib/database"
+import { sha256Bytes } from "@/lib/hash"
 
 /** Reads local PMTiles ranges from small IndexedDB ArrayBuffer chunks. */
 export class IndexedDbPackSource implements Source {
   private readonly chunkCache = new Map<number, Uint8Array>()
   private readonly pack: OfflineMapPack
+  private readonly onCorruption?: (message: string) => void
 
-  constructor(pack: OfflineMapPack) {
+  constructor(pack: OfflineMapPack, onCorruption?: (message: string) => void) {
     this.pack = pack
+    this.onCorruption = onCorruption
   }
 
   getKey() {
@@ -22,8 +25,17 @@ export class IndexedDbPackSource implements Source {
       return cached
     }
     const chunk = await database.mapChunks.get([this.pack.sha256, index])
-    if (!chunk) throw new Error(`Offline map data is incomplete at chunk ${index}. Remove this pack and install it again.`)
+    const fail = (message: string): never => {
+      this.onCorruption?.(message)
+      throw new Error(message)
+    }
+    if (!chunk) return fail("Offline map data is incomplete. The itinerary is intact; remove or reinstall the map pack.")
     const data = new Uint8Array(chunk.data)
+    const expectedLength = Math.min(offlineMapChunkSize, this.pack.sizeBytes - index * offlineMapChunkSize)
+    if (expectedLength <= 0 || data.byteLength !== expectedLength) return fail("Offline map data has an invalid chunk size. The itinerary is intact; remove or reinstall the map pack.")
+    if (this.pack.integrityVersion === 1 && (!chunk.sha256 || sha256Bytes(data) !== chunk.sha256)) {
+      return fail("Offline map data failed its SHA-256 check. The itinerary is intact; remove or reinstall the map pack.")
+    }
     this.chunkCache.set(index, data)
     if (this.chunkCache.size > 4) this.chunkCache.delete(this.chunkCache.keys().next().value!)
     return data

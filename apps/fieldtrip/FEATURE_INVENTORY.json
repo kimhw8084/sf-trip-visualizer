@@ -245,11 +245,11 @@
     {
       "id": "TRIP-023",
       "area": "Data integrity, browser security and failure recovery",
-      "sourcePaths": ["tests/test_security_privacy.py", "tests/test_maplibre_security.py", "tests/test_chg232_regression_recovery.py", "src/planner.mjs", "src/lib/database.ts", "src/domain/private-backup.ts", "tests/private-backup.test.ts"],
+      "sourcePaths": ["tests/test_security_privacy.py", "tests/test_maplibre_security.py", "tests/test_chg232_regression_recovery.py", "src/planner.mjs", "src/lib/database.ts", "src/lib/offline-pmtiles.ts", "src/domain/private-backup.ts", "tests/private-backup.test.ts", "tests/e2e/workflows.spec.ts"],
       "baselineBehavior": "Legacy release includes static rights/privacy/security checks, backup validation and recovery contracts.",
       "decision": "improve",
-      "migration": "Candidate validates store imports with Zod, stores trip data in IndexedDB, caches the same-origin app shell, and supports versioned local PBKDF2-SHA-256/AES-256-GCM backup export/import with schema validation after decryption. IndexedDB remains unencrypted; encrypted sync, cross-tab conflict resolution and recovery UX are pending.",
-      "acceptance": ["tests/domain.test.ts: store validation", "tests/private-backup.test.ts: encrypted round trip, wrong passphrase, tamper and parameter rejection", "tests/e2e/workflows.spec.ts: on-device encrypted backup export/import, browser privacy and accessibility paths", "offline and multi-tab recovery tests pending"],
+      "migration": "Candidate validates store imports with Zod, stores trip data in IndexedDB, caches the same-origin app shell, checks offline map chunks with SHA-256, verifies/migrates legacy packs, and exposes map repair/removal without deleting the itinerary. Versioned local PBKDF2-SHA-256/AES-256-GCM backup export/import validates data after decryption. IndexedDB remains unencrypted; encrypted sync, cross-tab conflict resolution and database-wide recovery remain pending.",
+      "acceptance": ["tests/domain.test.ts: store validation", "tests/private-backup.test.ts: encrypted round trip, wrong passphrase, tamper and parameter rejection", "tests/e2e/workflows.spec.ts: on-device encrypted backup, map corruption recovery, browser privacy and accessibility paths", "multi-tab and database-wide recovery tests pending"],
       "status": "partial"
     },
     {

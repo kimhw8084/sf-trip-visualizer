@@ -22,6 +22,7 @@ type Props = {
   onlineBasemap: boolean
   coordinatePicking: boolean
   previewCoordinate: [number, number] | null
+  onOfflinePackError: (pack: OfflineMapPack, message: string) => void
   onSelectActivity: (id: string) => void
   onSelectLeg: (id: string) => void
   onPickCoordinate: (coordinate: [number, number]) => void
@@ -32,12 +33,12 @@ const OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 let offlineProtocol: Protocol | null = null
 setWorkerUrl(mapWorkerUrl)
 
-function installProtocol(pack: OfflineMapPack) {
+function installProtocol(pack: OfflineMapPack, onCorruption: (message: string) => void) {
   if (!offlineProtocol) {
     offlineProtocol = new Protocol()
     addProtocol("pmtiles", offlineProtocol.tile)
   }
-  offlineProtocol.add(new PMTiles(new IndexedDbPackSource(pack)))
+  offlineProtocol.add(new PMTiles(new IndexedDbPackSource(pack, onCorruption)))
 }
 
 const routePalette = ["#51708b", "#9c624f", "#707a55", "#826d99", "#a08045", "#4b8584", "#a45d76", "#6e77a5", "#86704a", "#4d7780", "#9a6557"]
@@ -239,7 +240,7 @@ function collisionOffsets(map: MapLibreMap, places: Place[]): [number, number][]
   return offsets
 }
 
-export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange }: Props) {
+export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onOfflinePackError, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
@@ -283,7 +284,12 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
   useEffect(() => {
     if (!container.current || mapRef.current) return
     setStatus("loading")
-    if (offlineMapPack) installProtocol(offlineMapPack)
+    let packErrorReported = false
+    if (offlineMapPack) installProtocol(offlineMapPack, (message) => {
+      if (packErrorReported) return
+      packErrorReported = true
+      onOfflinePackError(offlineMapPack, message)
+    })
     const baseSource: StyleSpecification["sources"][string] | null = offlineMapPack
       ? { type: offlineMapPack.tileType, url: `pmtiles://${offlineMapPack.fileName}`, bounds: offlineMapPack.bounds, attribution: offlineMapPack.attribution, minzoom: offlineMapPack.minZoom, maxzoom: offlineMapPack.maxZoom }
       : onlineBasemap ? { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: OSM_ATTRIBUTION, maxzoom: 19 } : null

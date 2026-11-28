@@ -319,6 +319,7 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
   await page.getByRole("button", { name: "Import draft" }).click()
   await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
   await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+  await expect(page.locator(".map-status")).toHaveText("Local map · no basemap requests", { timeout: 30_000 })
   await expect(page.getByTestId("map-no-sourced-geometry")).toContainText("Names alone do not create pins")
   const facts = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -535,6 +536,13 @@ test("opening hours require evidence and save into a branch without changing the
   await activate(page, editor.getByRole("button", { name: "Save hours" }))
   await expect(inspector.locator(".opening-hours-section .evidence-pill")).toHaveText("verified")
   await expect(inspector.locator(".opening-hours-section")).toContainText("09:00–17:00")
+  const toast = inspector.locator(".toast-message")
+  await expect(toast).toBeVisible()
+  const [toastRect, inspectorBodyRect] = await Promise.all([
+    toast.evaluate((node) => node.getBoundingClientRect().toJSON()),
+    inspector.locator(".inspector-body").evaluate((node) => node.getBoundingClientRect().toJSON()),
+  ])
+  expect(toastRect.top).toBeGreaterThanOrEqual(inspectorBodyRect.bottom - 1)
   await expect(page.locator(".scenario-select option", { hasText: "Working plan" })).toHaveCount(1)
   await activate(page, inspector.getByRole("button", { name: "Close" }))
   await activate(page, page.getByRole("button", { name: "Review changes" }))
@@ -556,6 +564,16 @@ test("scenario skip keeps the baseline and inserts an unknown reconnection", asy
   if (await dialog.count()) await activate(page, dialog.getByRole("button").last())
   await expect(page.locator(".route-row.is-unknown").first()).toBeVisible()
   await expect(page.getByText(/route geometry is marked unknown|unknown/i).first()).toBeVisible()
+  const toast = page.locator(".toast-message")
+  await expect(toast).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) <= 720) {
+    const [toastRect, sheetRect] = await Promise.all([
+      toast.evaluate((node) => node.getBoundingClientRect().toJSON()),
+      page.locator(".plan-body").evaluate((node) => node.getBoundingClientRect().toJSON()),
+    ])
+    expect(toastRect.top).toBeGreaterThanOrEqual(sheetRect.bottom - 1)
+  }
+  await expect(toast).toHaveText("Plan updated. Reconnected route stays unknown.")
   await page.screenshot({ path: `evidence/screenshots/${testInfo.project.name}-scenario.png`, fullPage: false })
   await page.locator(".scenario-select").selectOption({ label: "Maximum plan" })
   await expect(page.locator('.activity-card[data-status="planned"]').first()).toBeVisible()
@@ -1930,6 +1948,91 @@ test("licensed local PMTiles pack works without network requests", async ({ page
     await page.setViewportSize({ width: 810, height: 1080 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   }
+})
+
+test("a damaged offline map can be removed without losing the trip", async ({ page }, testInfo) => {
+  if (!["chromium", "mobile-webkit"].includes(testInfo.project.name)) test.skip()
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
+  const activityCountBefore = await page.locator(".timeline-group").count()
+  if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "More", exact: true }))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await page.locator('input[name="mapPack"]').setInputFiles({ name: "synthetic-recovery-fixture.pmtiles", mimeType: "application/vnd.pmtiles", buffer: minimalRasterPack() })
+  await page.locator('input[name="attribution"]').fill("Synthetic test fixture")
+  await page.locator('input[name="licenseUrl"]').fill("https://example.com/test-fixture")
+  const permissionCheckbox = page.locator('input[name="licensed"]')
+  if (page.context().browser()?.browserType().name() === "webkit") {
+    await permissionCheckbox.focus()
+    await permissionCheckbox.press("Space")
+  } else await permissionCheckbox.check()
+  await activate(page, page.getByRole("button", { name: "Install offline map" }))
+  await expect(page.getByText("Offline map stored on this device", { exact: true })).toBeVisible({ timeout: 30_000 })
+
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    await new Promise<void>((resolveWrite, rejectWrite) => {
+      const tx = db.transaction(["mapPacks", "mapChunks"], "readwrite")
+      const packRequest = tx.objectStore("mapPacks").get("active")
+      packRequest.onsuccess = () => {
+        const pack = packRequest.result as { sha256: string }
+        const chunks = tx.objectStore("mapChunks")
+        const chunkRequest = chunks.get([pack.sha256, 0])
+        chunkRequest.onsuccess = () => {
+          const chunk = chunkRequest.result as { packHash: string; index: number; data: ArrayBuffer; sha256: string }
+          const damaged = new Uint8Array(chunk.data.slice(0))
+          damaged[0] ^= 0xff
+          chunks.put({ ...chunk, data: damaged.buffer })
+        }
+      }
+      tx.oncomplete = () => resolveWrite()
+      tx.onerror = () => rejectWrite(tx.error)
+      tx.onabort = () => rejectWrite(tx.error)
+    })
+    db.close()
+  })
+
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
+  const recoveryAlert = page.getByTestId("offline-map-recovery")
+  await expect(recoveryAlert).toBeVisible({ timeout: 30_000 })
+  await expect(recoveryAlert).toContainText("Offline map needs repair")
+  await expect(page.getByTestId("offline-map-recovery-details")).toHaveCount(0)
+  await expect(page.locator(".timeline-group")).toHaveCount(activityCountBefore)
+  await expect.poll(async () => await page.locator(".map-status").textContent()).not.toBe("Loading map")
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/offline-map-recovery-desktop.png", fullPage: false })
+  if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/offline-map-recovery-mobile.png", fullPage: false })
+
+  await activate(page, recoveryAlert.getByRole("button", { name: "Repair", exact: true }))
+  const recoveryDetails = page.getByTestId("offline-map-recovery-details")
+  await expect(recoveryDetails).toBeVisible()
+  await expect(recoveryDetails).toContainText(/\d+ KB/)
+  await expect.poll(() => recoveryDetails.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return rect.top >= 0 && rect.bottom <= window.innerHeight
+  })).toBe(true)
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/offline-map-repair-details-desktop.png", fullPage: false })
+  if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/offline-map-repair-details-mobile.png", fullPage: false })
+  await activate(page, recoveryDetails.getByRole("button", { name: "Remove damaged map", exact: true }))
+  await expect(recoveryDetails).toHaveCount(0)
+  await expect(page.getByText("Offline itinerary · no regional map pack", { exact: true })).toBeVisible()
+  const activeTripName = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<{ activeTripId: string; trips: Array<{ id: string; name: string }> }>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    return store.trips.find((trip) => trip.id === store.activeTripId)?.name ?? null
+  })
+  expect(activeTripName).toBe("Portland family weekend · test fixture")
 })
 
 test("primary screens meet automated WCAG 2.2 AA checks", async ({ page }) => {

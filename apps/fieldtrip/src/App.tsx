@@ -18,7 +18,7 @@ import { decryptPrivateBackup, encryptPrivateBackup, isEncryptedBackup } from "@
 import { createConditionalScenario, createScenario, diffFromBaseline, moveActivity, setActivityFixed, setActivityStatus } from "@/domain/scenarios"
 import { appStoreSchema } from "@/domain/schema"
 import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPlan, Evidence, EvidenceStatus, Place, PlaceCoordinateKind, RouteLeg, Scenario, Segment, SegmentKind, TransportMode, Trip, TripPhoto } from "@/domain/model"
-import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
+import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, OfflineMapPackIntegrityError, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
@@ -157,6 +157,11 @@ function escapeAttribution(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;")
 }
 
+function formatMapPackSize(sizeBytes: number) {
+  if (sizeBytes < 1_048_576) return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`
+  return `${(sizeBytes / 1_048_576).toFixed(1)} MB`
+}
+
 export default function App() {
   const { theme, setTheme } = useTheme()
   const [store, setStore] = useState<AppStore | null>(null)
@@ -184,6 +189,7 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [isSaving, setIsSaving] = useState(false)
   const [offlineMapPack, setOfflineMapPack] = useState<OfflineMapPack | null>(null)
+  const [damagedOfflineMapPack, setDamagedOfflineMapPack] = useState<OfflineMapPack | null>(null)
   const [mapPackStatus, setMapPackStatus] = useState("")
   const [isInstallingMapPack, setIsInstallingMapPack] = useState(false)
   const [search, setSearch] = useState("")
@@ -207,7 +213,17 @@ export default function App() {
       undoStack.current = await loadUndoHistory().catch(() => [])
       setStore(initialStore)
     }).catch((error: unknown) => setBootError(error instanceof Error ? error.message : "Unable to load local trip data."))
-    loadOfflineMapPack().then(setOfflineMapPack).catch(() => undefined)
+    loadOfflineMapPack().then((pack) => {
+      setOfflineMapPack(pack)
+    }).catch((error: unknown) => {
+      setOfflineMapPack(null)
+      if (error instanceof OfflineMapPackIntegrityError) {
+        setDamagedOfflineMapPack(error.pack)
+        setMapPackStatus(error.message)
+      } else {
+        setMapPackStatus("Saved offline map data could not be opened. Reinstall the map pack; your itinerary is intact.")
+      }
+    })
     const onOnline = () => setIsOnline(true)
     const onOffline = () => setIsOnline(false)
     window.addEventListener("online", onOnline)
@@ -221,6 +237,17 @@ export default function App() {
       window.clearTimeout(toastTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (section !== "more" || !damagedOfflineMapPack) return
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-testid="offline-map-recovery-details"]')?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "center",
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [section, damagedOfflineMapPack])
 
   const activeTrip = store?.trips.find((trip) => trip.id === store.activeTripId) ?? null
   const scenario = activeTrip?.scenarios.find((item) => item.id === activeTrip.activeScenarioId) ?? null
@@ -769,7 +796,7 @@ export default function App() {
   }
 
   const applyActivityStatus = (activity: Activity, status: Activity["status"], allowProtectedSkip = false) => {
-    changeScenario((working) => setActivityStatus(working, activity.id, status, status === "skipped" ? "Skipped from the itinerary." : status === "done" ? "Marked complete in Today mode." : "Restored to the plan.", { allowProtectedSkip }), status === "done" ? "Progress saved on this device." : "Itinerary updated. Reconnected route geometry is marked unknown.")
+    changeScenario((working) => setActivityStatus(working, activity.id, status, status === "skipped" ? "Skipped from the itinerary." : status === "done" ? "Marked complete in Today mode." : "Restored to the plan.", { allowProtectedSkip }), status === "done" ? "Progress saved on this device." : "Plan updated. Reconnected route stays unknown.")
     setPendingSkip(null)
     setModal(null)
   }
@@ -1187,11 +1214,12 @@ export default function App() {
         id: "active", fileName: `fieldtrip-${sha256.slice(0, 16)}.pmtiles`, originalName: file.name.slice(0, 240),
         sizeBytes: file.size, sha256, tileType, bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
         center: [header.centerLon, header.centerLat], minZoom: header.minZoom, maxZoom: header.maxZoom,
-        attribution: escapeAttribution(attribution), licenseUrl, installedAt: new Date().toISOString(),
+        attribution: escapeAttribution(attribution), licenseUrl, installedAt: new Date().toISOString(), integrityVersion: 1,
       }
       setMapPackStatus("Saving offline map pack on this device…")
       await saveOfflineMapPack(pack, file, (percent) => setMapPackStatus(`Saving offline map pack · ${percent}%`))
       setOfflineMapPack(pack)
+      setDamagedOfflineMapPack(null)
       setMapPackStatus("Offline map pack installed on this device.")
       announce("Offline map pack installed on this device.")
       formElement.reset()
@@ -1207,7 +1235,15 @@ export default function App() {
   const uninstallOfflineMapPack = async () => {
     await removeOfflineMapPack()
     setOfflineMapPack(null)
+    setDamagedOfflineMapPack(null)
+    setMapPackStatus("")
     announce("Offline map pack removed from this device.")
+  }
+
+  const reportOfflineMapPackError = (pack: OfflineMapPack, message: string) => {
+    setOfflineMapPack((current) => current?.sha256 === pack.sha256 ? null : current)
+    setDamagedOfflineMapPack(pack)
+    setMapPackStatus(message)
   }
 
   const duplicateTrip = () => {
@@ -1436,11 +1472,13 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
+            : <MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} />}
+        {!hasSelection && toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
-        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} coordinatePicking={Boolean(coordinatePickPlaceId && (offlineMapPack || onlineBasemap))} previewCoordinate={pendingMapCoordinate} onPickCoordinate={(coordinate) => setPendingMapCoordinate(coordinate)} onMapCenterChange={setMapCenter} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null); setInspectorOpen(true) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId); setInspectorOpen(true) }} /></Suspense>
+        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} coordinatePicking={Boolean(coordinatePickPlaceId && (offlineMapPack || onlineBasemap))} previewCoordinate={pendingMapCoordinate} onOfflinePackError={reportOfflineMapPackError} onPickCoordinate={(coordinate) => setPendingMapCoordinate(coordinate)} onMapCenterChange={setMapCenter} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null); setInspectorOpen(true) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId); setInspectorOpen(true) }} /></Suspense>
+        {damagedOfflineMapPack && (section === "map" || section === "plan") && <div className="map-pack-alert" role="alert" data-testid="offline-map-recovery"><span>{activeTrip.locale === "ko" ? "오프라인 지도를 복구해야 합니다. 여행 일정은 계속 사용할 수 있습니다." : "Offline map needs repair. Your itinerary remains available."}</span><Button size="sm" variant="outline" onClick={() => setSection("more")}>{activeTrip.locale === "ko" ? "복구" : "Repair"}</Button><Button size="sm" variant="outline" onClick={() => void uninstallOfflineMapPack()}>{activeTrip.locale === "ko" ? "지도 제거" : "Remove map"}</Button></div>}
         {coordinatePickPlaceId && <section className="map-pick-banner" role="region" aria-label={activeTrip.locale === "ko" ? "지도 점 선택" : "Pick a map point"}>
           <div className="map-pick-copy"><strong>{pendingMapCoordinate ? (activeTrip.locale === "ko" ? "이 점을 저장할까요?" : "Save this point?") : (activeTrip.locale === "ko" ? "지도에서 점 선택" : "Choose a point on the map")}</strong><span>{pendingMapCoordinate ? (activeTrip.locale === "ko" ? "추정 대표 지점 · 장소 입구 확인 안 됨" : "Estimated representative point · entrance not confirmed") : offlineMapPack || onlineBasemap ? (activeTrip.locale === "ko" ? "눌러 위치를 선택하거나 지도 중심 사용을 누르세요. 저장 시 추정치로 표시됩니다." : "Tap the map, or choose its center with the button. The point is saved as an estimate.") : (activeTrip.locale === "ko" ? "오프라인 팩을 설치하거나 온라인 지도를 불러오세요. 온라인 지도는 보이는 영역을 OSM에 요청하며 일정은 기기에 남습니다." : "Install an offline pack or load an online map. Online tiles share the visible map area with OSM; trip details stay on this device.")}</span>
             {pendingMapCoordinate && <output>{Math.abs(pendingMapCoordinate[1]).toFixed(5)}° {pendingMapCoordinate[1] >= 0 ? "N" : "S"} · {Math.abs(pendingMapCoordinate[0]).toFixed(5)}° {pendingMapCoordinate[0] >= 0 ? "E" : "W"}</output>}
@@ -1467,6 +1505,7 @@ export default function App() {
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
         {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onOpenRouteSettings={() => { setSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>}
 
       <nav className="mobile-nav" aria-label="Main navigation">
@@ -1478,7 +1517,6 @@ export default function App() {
       </nav>
     </div>
 
-    {toast && <div className="toast-message" role="status">{toast}</div>}
     <input ref={importRef} className="visually-hidden" type="file" aria-label={t("import")} accept="application/json,.json,application/zip,.zip,text/markdown,.md,.markdown,.fieldtrip.enc.json,.ftbackup" onChange={(event) => void importBackup(event.currentTarget.files?.[0])} />
     {modal && <ModalShell title={modal === "trip" ? t("newTrip") : modal === "activity" ? t("addActivity") : modal === "replace" ? (activeTrip.locale === "ko" ? "활동 대체" : "Replace activity") : modal === "cost" ? t("addCost") : modal === "booking" ? t("addBooking") : modal === "scenario" ? t("createScenario") : modal === "alternative" ? (activeTrip.locale === "ko" ? "대안 시나리오 만들기" : "Explore alternative") : modal === "markdown" ? (activeTrip.locale === "ko" ? "일정 초안 검토" : "Review itinerary draft") : modal === "encrypted-backup" ? (activeTrip.locale === "ko" ? "암호화 백업 열기" : "Open encrypted backup") : t("confirmSkip")} onClose={() => { setModal(null); setPendingSkip(null); setPendingReplace(null); setPendingAlternative(null); setPendingMarkdownImport(null); setPendingEncryptedBackup(null); setModalError("") }}>
       {modal === "encrypted-backup" && <form className="modal-form" onSubmit={(event) => void handleEncryptedBackupImport(event)} data-testid="encrypted-backup-import-form">
@@ -1619,7 +1657,7 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
   </div>
 }
 
-function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
+function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack, mapPackStatus, isInstallingMapPack, onInstallMapPack, onRemoveMapPack, onNew, onDuplicate, onArchive, onExport, onExportEncrypted, onImport, onPrint, onTheme, theme, routeProviderEndpoint, onSaveRouteProviderEndpoint, onExploreAlternative }: { trip: Trip; store: AppStore; locale: Locale; offlineMapPack: OfflineMapPack | null; damagedOfflineMapPack: OfflineMapPack | null; mapPackStatus: string; isInstallingMapPack: boolean; onInstallMapPack: (event: FormEvent<HTMLFormElement>) => void; onRemoveMapPack: () => void; onNew: () => void; onDuplicate: () => void; onArchive: () => void; onExport: () => void; onExportEncrypted: (passphrase: string) => void; onImport: () => void; onPrint: () => void; onTheme: (theme: "light" | "dark" | "system") => void; theme: "light" | "dark" | "system"; routeProviderEndpoint: string; onSaveRouteProviderEndpoint: (endpoint: string) => string | null; onExploreAlternative: (plan: ConditionalPlan) => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const [routeEndpointInput, setRouteEndpointInput] = useState(routeProviderEndpoint)
   const [routeEndpointError, setRouteEndpointError] = useState("")
@@ -1654,13 +1692,14 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
     </section>
     <section className="tool-section"><h3>{locale === "ko" ? "오프라인 및 지도" : "Offline & maps"}</h3>
       {offlineMapPack ? <>
-        <p>{offlineMapPack.originalName} · {(offlineMapPack.sizeBytes / 1_048_576).toFixed(1)} MB · {offlineMapPack.tileType} · {offlineMapPack.minZoom}–{offlineMapPack.maxZoom} zoom</p>
+        <p>{offlineMapPack.originalName} · {formatMapPackSize(offlineMapPack.sizeBytes)} · {offlineMapPack.tileType} · {offlineMapPack.minZoom}–{offlineMapPack.maxZoom} zoom</p>
         <p>{offlineMapPack.attribution.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'")}</p>
         <p>SHA-256 · {offlineMapPack.sha256}</p>
         <p><a href={offlineMapPack.licenseUrl} target="_blank" rel="noopener noreferrer">License or provider terms ↗</a></p>
         <span className="evidence-pill">{locale === "ko" ? "이 기기에 저장된 오프라인 지도" : "Offline map stored on this device"}</span>
         <div className="tool-actions"><Button variant="outline" onClick={onRemoveMapPack}>{locale === "ko" ? "팩 제거" : "Remove map pack"}</Button></div>
       </> : <>
+        {damagedOfflineMapPack && <div className="map-pack-warning" role="alert" data-testid="offline-map-recovery-details"><strong>{locale === "ko" ? "오프라인 지도를 복구해야 합니다" : "Offline map needs repair"}</strong><span>{damagedOfflineMapPack.originalName} · {formatMapPackSize(damagedOfflineMapPack.sizeBytes)}</span><p>{mapPackStatus || (locale === "ko" ? "지도 데이터를 확인할 수 없습니다. 여행 일정은 그대로 보존됩니다." : "The saved map data could not be verified. Your itinerary is intact.")}</p><Button size="sm" variant="outline" onClick={onRemoveMapPack}>{locale === "ko" ? "손상된 지도 제거" : "Remove damaged map"}</Button></div>}
         <p>{locale === "ko" ? "PMTiles 형식의 허가된 지역 팩을 기기에 직접 설치할 수 있습니다. 지도 파일은 업로드되지 않습니다." : "Install a PMTiles regional pack that permits offline use. The file stays on this device and is never uploaded."}</p>
         <form className="modal-form map-pack-form" onSubmit={onInstallMapPack}>
           <label>{locale === "ko" ? "PMTiles 파일 (최대 200 MB)" : "PMTiles file (up to 200 MB)"}<input type="file" name="mapPack" accept=".pmtiles,application/vnd.pmtiles" required /></label>
@@ -1670,7 +1709,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, mapPackStatus, isInsta
           <p className="form-note">{locale === "ko" ? "PMTiles 파일은 IndexedDB에 저장되며 SHA-256·중심 타일을 확인합니다. 벡터 팩은 Protomaps earth/water/roads 레이어가 필요합니다." : "The file is saved in IndexedDB and checked by SHA-256 and a readable center tile. Vector packs need Protomaps earth/water/roads layers."}</p>
           <Button type="submit" variant="outline" disabled={isInstallingMapPack}>{isInstallingMapPack ? (locale === "ko" ? "확인 중…" : "Verifying…") : locale === "ko" ? "오프라인 팩 설치" : "Install offline map"}</Button>
         </form>
-        {mapPackStatus && <p className="form-note map-pack-status" role="status">{mapPackStatus}</p>}
+        {mapPackStatus && !damagedOfflineMapPack && <p className="form-note map-pack-status" role="status">{mapPackStatus}</p>}
         <span className="evidence-pill">{locale === "ko" ? "오프라인 일정 · 지역 지도 팩 없음" : "Offline itinerary · no regional map pack"}</span>
       </>}
     </section>
