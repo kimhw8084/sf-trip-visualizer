@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
+import { calculateDay } from "../src/domain/schedule"
 import {
   importMarkdownItinerary,
   inspectMarkdownItinerary,
@@ -74,6 +75,11 @@ describe("private Hokkaido V4.0 acceptance fixture", () => {
             window.end !== null
         )
       ).toBe(true)
+      const dayThreeReadiness = calculateDay(baseline.days[2])
+      expect(dayThreeReadiness.issues.some((issue) => issue.code === "planned_window_buffer_unknown" && issue.severity === "unknown" && Number(issue.message) > 0)).toBe(true)
+      expect(dayThreeReadiness.issues.some((issue) => issue.code === "route_unknown" && issue.severity === "unknown")).toBe(true)
+      expect(dayThreeReadiness.issues.some((issue) => issue.code === "last_departure_unknown" && issue.severity === "unknown")).toBe(true)
+      expect(dayThreeReadiness.issues.some((issue) => issue.severity === "blocking")).toBe(false)
       expect(trip.places).toEqual([])
       expect(trip.bookings).toEqual([])
       expect(trip.costs).toEqual([])

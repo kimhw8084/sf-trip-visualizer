@@ -4,7 +4,6 @@ import type { Locale } from "./labels"
 const copy: Record<string, Record<Locale, string>> = {
   transport_endpoint_mismatch: { en: "Transport endpoints do not connect to the preceding place.", ko: "교통 구간의 출발점과 이전 장소가 연결되지 않습니다." },
   route_unknown: { en: "Travel time or route is unknown.", ko: "이동 시간 또는 경로를 알 수 없습니다." },
-  missing_leg: { en: "No route record connects to this activity.", ko: "이 활동으로 이어지는 경로 기록이 없습니다." },
   reconnect_required: { en: "A replacement route needs evidence.", ko: "새로 연결할 경로에 근거가 필요합니다." },
   fixed_anchor_late: { en: "This activity would arrive after its fixed time.", ko: "이 활동은 고정 시간보다 늦게 도착할 수 있습니다." },
   time_not_verified: { en: "Planned time needs verification.", ko: "예정 시간을 확인해야 합니다." },
@@ -25,6 +24,13 @@ export function scheduleIssueMessage(issue: ScheduleIssue, day: DayPlan, locale:
   const name = activity && locale === "ko" ? activity.localTitle || activity.title : activity?.title
   const prefix = name ? `${name}: ` : ""
   let message = copy[issue.code]?.[locale] ?? issue.message
+
+  if (issue.code === "planned_window_buffer_unknown") {
+    const count = Number(issue.message)
+    return locale === "ko"
+      ? `예정 시간대 ${count}개 전환이 맞닿거나 겹칩니다. 이동·회복 여유가 기록되지 않아 이동 및 체류 가능성은 미확인입니다.`
+      : `${count} planned window transitions touch or overlap. No transfer or recovery buffer is recorded, so travel and dwell feasibility remain unknown.`
+  }
 
   if (issue.code === "transport_endpoint_mismatch") {
     const from = issue.message.match(/^(.+) does not connect to the source endpoint/)?.[1]

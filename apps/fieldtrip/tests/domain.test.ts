@@ -232,7 +232,19 @@ describe("scenario re-planning", () => {
     const result = calculateDay(day([activity("a"), activity("b")]))
     expect(result.rows[1].travelMinutes).toBeNull()
     expect(result.rows[1].timingKnown).toBe(false)
-    expect(result.issues.some((issue) => issue.code === "missing_leg" && issue.severity === "blocking")).toBe(true)
+    expect(result.issues.some((issue) => issue.code === "route_unknown" && issue.severity === "unknown")).toBe(true)
+    expect(result.issues.some((issue) => issue.severity === "blocking")).toBe(false)
+  })
+
+  it("flags touching planned windows as unbuffered without claiming they are impossible", () => {
+    const plan = day([
+      activity("from", { targetStart: "09:00", targetEnd: "10:00", timeStatus: "planned" }),
+      activity("to", { targetStart: "10:00", targetEnd: "11:00", timeStatus: "planned" }),
+    ])
+    const result = calculateDay(plan)
+    const issue = result.issues.find((item) => item.code === "planned_window_buffer_unknown")
+    expect(issue).toMatchObject({ severity: "unknown", message: "1" })
+    expect(scheduleIssueMessage(issue!, plan, "en")).toContain("No transfer or recovery buffer is recorded")
   })
 
   it("checks sourced opening hours, keeps missing evidence unknown, and handles overnight visits", () => {

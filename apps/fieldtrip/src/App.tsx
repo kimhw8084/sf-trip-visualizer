@@ -223,7 +223,11 @@ export default function App() {
   const activeDateIndex = Math.max(0, days.findIndex((day) => day.id === selectedDay?.id))
   const shownDays = mapAllDates ? days : []
   const schedule = selectedDay ? calculateDay(selectedDay) : { rows: [], issues: [] }
-  const readinessIssues = [...schedule.issues].sort((left, right) => ({ blocking: 0, unknown: 1, warning: 2 }[left.severity] - { blocking: 0, unknown: 1, warning: 2 }[right.severity]))
+  const readinessFocusOrder: Record<string, number> = { planned_window_buffer_unknown: 0, last_departure_unknown: 1, last_departure_unverified: 1, transport_endpoint_mismatch: 2, reconnect_required: 2, route_unknown: 3 }
+  const readinessIssues = [...schedule.issues].sort((left, right) => {
+    const severityOrder = { blocking: 0, unknown: 1, warning: 2 }[left.severity] - { blocking: 0, unknown: 1, warning: 2 }[right.severity]
+    return severityOrder || (readinessFocusOrder[left.code] ?? 10) - (readinessFocusOrder[right.code] ?? 10)
+  })
   const readinessCounts = {
     blocking: schedule.issues.filter((issue) => issue.severity === "blocking").length,
     unknown: schedule.issues.filter((issue) => issue.severity === "unknown").length,

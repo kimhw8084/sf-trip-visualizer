@@ -328,6 +328,11 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
     }
   })
   expect(facts).toMatchObject({ immutable: true, days: 5, activities: preview.activityCount, unverified: true, flexibleP0: true, protectedNap: true, sourcePreserved: true })
+  await activate(page, page.locator(".date-chip:not(.all-days)").nth(2))
+  await activate(page, page.locator(".readiness-panel summary"))
+  await expect(page.locator(".readiness-counts")).toContainText("0 blocking")
+  await expect(page.locator(".readiness-panel li").first()).toContainText(/planned window transitions touch or overlap/i)
+  await expect(page.locator(".readiness-panel")).toContainText(/travel and dwell feasibility remain unknown/i)
   expect(basemapRequestCount(page)).toBe(0)
 })
 

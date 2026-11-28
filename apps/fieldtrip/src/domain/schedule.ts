@@ -68,7 +68,7 @@ export function nextTravelCheck(day: DayPlan, activity: Activity): "geometry_unk
   if (activity.transport?.geometryQuality === "unknown") return "geometry_unknown"
   if (activity.transport?.geometryQuality === "reference") return "geometry_reference"
   const routeIssues = calculateDay(day).issues.filter((issue) => issue.activityId === activity.id)
-  if (routeIssues.some((issue) => ["transport_endpoint_mismatch", "route_unknown", "missing_leg", "reconnect_required"].includes(issue.code))) {
+  if (routeIssues.some((issue) => ["transport_endpoint_mismatch", "route_unknown", "reconnect_required"].includes(issue.code))) {
     return "connection_unknown"
   }
   return null
@@ -94,6 +94,7 @@ export function calculateDay(day: DayPlan): DaySchedule {
   const rows = []
   let cursor = day.startTime
   let previous: Activity | null = null
+  let unbufferedWindowTransitions = 0
 
   for (const activity of day.activities) {
     if (activity.status === "skipped") continue
@@ -122,15 +123,16 @@ export function calculateDay(day: DayPlan): DaySchedule {
         code: "route_unknown",
         message: `${previous?.title} → ${activity.title}: travel time or route is unknown.`,
       })
+      const previousEnd = minutes(previous?.targetEnd ?? null)
+      const nextStart = minutes(activity.targetStart)
+      if (previousEnd !== null && nextStart !== null && nextStart <= previousEnd) unbufferedWindowTransitions += 1
       cursor = null
     } else if (cursor && knownTravel !== null) {
       cursor = addMinutes(cursor, knownTravel)
     }
     if (cursor && activity.delayMinutes > 0) cursor = addMinutes(cursor, activity.delayMinutes)
 
-    if (!leg && needsTravel && !coveredByTransport) {
-      issues.push({ id: `gap:${activity.id}`, activityId: activity.id, severity: "blocking", code: "missing_leg", message: `No route record connects to ${activity.title}.` })
-    } else if (leg?.reconnectRequired) {
+    if (leg?.reconnectRequired) {
       issues.push({ id: `reconnect:${leg.id}`, activityId: activity.id, severity: "blocking", code: "reconnect_required", message: `A new route from ${previous?.title} to ${activity.title} needs evidence.` })
     }
 
@@ -165,6 +167,16 @@ export function calculateDay(day: DayPlan): DaySchedule {
     if (openingIssue) issues.push({ id: `opening:${activity.id}`, activityId: activity.id, ...openingIssue })
     cursor = departure
     previous = activity
+  }
+
+  if (unbufferedWindowTransitions > 0) {
+    issues.push({
+      id: `window-buffer:${day.id}`,
+      activityId: null,
+      severity: "unknown",
+      code: "planned_window_buffer_unknown",
+      message: String(unbufferedWindowTransitions),
+    })
   }
 
   for (const window of day.protectedWindows) {
