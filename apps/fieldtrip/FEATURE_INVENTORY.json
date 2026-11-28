@@ -276,14 +276,14 @@
   "qualification": {
     "upstreamFast": "PASS at b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
     "legacyPlannerJavaScript": "19 passed",
-    "candidateTestedCommit": "9ef238dece66f35bf1feca355a4027275f6ad2a2",
-    "candidateTestedTree": "c8a4692c2d7aa83d127234d96ef9d12ed0519cc6",
-    "privateScenarioTestedCommit": "9ef238dece66f35bf1feca355a4027275f6ad2a2",
-    "privateScenarioTestedTree": "c8a4692c2d7aa83d127234d96ef9d12ed0519cc6",
-    "candidateUnit": "52 passed and 2 environment-gated skips. npm run typecheck, npm run lint, npm run build, and the unit suite pass at 9ef238dece66f35bf1feca355a4027275f6ad2a2.",
-    "candidateBrowser": "138 passed and 27 intentional project/path skips in the five-project suite with private V4 Markdown, private V11 ZIP, and verified Hokkaido maxzoom-14 map pack paths enabled; five V4 imports across the browser matrix, 35 private V11 acceptance flows, one Chromium Hokkaido offline-pack flow, two SF legacy-regression pack flows, and five browser encrypted-backup flows pass at 9ef238dece66f35bf1feca355a4027275f6ad2a2.",
-    "candidatePerformance": "At 9ef238dece66f35bf1feca355a4027275f6ad2a2, seven fresh contexts per browser measured Chromium desktop app/map ready p50/p95 113/202 and 921/928 ms, and iPhone 13 WebKit emulation 110/127 and 925/942 ms; map chunks transfer 299,243/299,488 B, total JavaScript 668,984/985,403 B; source JSON is evidence/performance-smoke-9ef238d-2026-11-28.json.",
-    "candidateDesignReview": "At 9ef238dece66f35bf1feca355a4027275f6ad2a2, the rendered app was inspected at desktop, tablet, 390px and 320px widths. Synthetic screenshot and regression evidence covers first-run empty state, the plan, map-point selection, keyboard-focused row, Today, mobile map-point editor, and booking list/form. Automated axe checks pass across Chromium, Firefox, desktop WebKit and mobile WebKit; manual VoiceOver and physical-device checks remain pending. See DESIGN_SYSTEM.md.",
+    "candidateTestedCommit": "8c8ae8806f96b391d3abc30d431c5e2443a19077",
+    "candidateTestedTree": "83be6740a849418ddb5c5bdc00950fdf8b3a0582",
+    "privateScenarioTestedCommit": "8c8ae8806f96b391d3abc30d431c5e2443a19077",
+    "privateScenarioTestedTree": "83be6740a849418ddb5c5bdc00950fdf8b3a0582",
+    "candidateUnit": "60 passed and 2 environment-gated skips. npm run typecheck, npm run lint, npm run build, and the unit suite pass at 8c8ae8806f96b391d3abc30d431c5e2443a19077.",
+    "candidateBrowser": "145 passed and 30 intentional project/path skips in the five-project suite with private V4 Markdown, private V11 ZIP, and local Hokkaido validation-crop paths enabled; five V4 imports across the browser matrix, 35 private V11 acceptance flows, one Chromium Hokkaido offline-crop flow, two SF legacy-regression pack flows, and five browser encrypted-backup flows pass at 8c8ae8806f96b391d3abc30d431c5e2443a19077. Synthetic booking-detail disclosure, source links, notes, and axe checks also pass across the five projects.",
+    "candidatePerformance": "At 8c8ae8806f96b391d3abc30d431c5e2443a19077, seven fresh contexts per browser measured Chromium desktop app/map ready p50/p95 112/177 and 911/914 ms, and iPhone 13 WebKit emulation 112/120 and 915/926 ms; map chunks transfer 299,762/300,008 B, total JavaScript 678,843/995,278 B; source JSON is evidence/performance-smoke-8c8ae88-2026-11-28.json.",
+    "candidateDesignReview": "At 8c8ae8806f96b391d3abc30d431c5e2443a19077, the rendered app was inspected at desktop, tablet, 390px and 320px widths. Synthetic screenshot and regression evidence covers first-run empty state, the plan, map-point selection, keyboard-focused row, Today, mobile map-point editor, imported source library, and expanded booking notes/source links. Automated axe checks pass across Chromium, Firefox, desktop WebKit and mobile WebKit; manual VoiceOver and physical-device checks remain pending. See DESIGN_SYSTEM.md.",
     "legacyFullQualification": "FAIL/UNVERIFIED because qualification requires a clean checkout; current codex branch contains the new candidate. Do not interpret as a clean legacy-main regression result.",
     "candidateQ1toQ8": "Not all gates are met; details are enumerated in the migration report."
   }
