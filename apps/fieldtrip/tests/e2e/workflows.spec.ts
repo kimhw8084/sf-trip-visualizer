@@ -2319,8 +2319,10 @@ test.describe("private local acceptance (package path only)", () => {
         await activate(page, dateChips.nth(index))
         await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
       }
+      await page.locator(".mobile-nav button").nth(0).click()
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
+      await expect(page.locator(".map-route-tray")).toBeVisible()
       await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
-      await expect(page.getByTestId("map-route-geometry-status")).toBeVisible()
     } finally {
       await context.setOffline(false)
     }
@@ -2556,7 +2558,7 @@ test("licensed local PMTiles pack works without network requests", async ({ page
     await activate(page, page.getByRole("button", { name: "Trip map" }))
     await expect(page.getByRole("button", { name: "Trip map" })).toHaveClass(/active/)
     await activate(page, page.locator(".date-chip:not(.all-days)").nth(4))
-    await expect(page.locator(".map-tray-title small")).toContainText("4 sourced lines")
+    await expect(page.getByTestId("map-route-geometry-status")).toHaveText("4 of 4 connections have geometry")
     await activate(page, page.locator(".route-tray-row").first())
     await expect(page.locator(".route-tray-row.active")).toHaveCount(1)
     await page.waitForTimeout(600)
