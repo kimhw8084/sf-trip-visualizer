@@ -11,7 +11,7 @@ import { useTheme } from "@/components/theme-provider"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
-import { attachHokkaidoReferencePackage, importHokkaidoTripZip } from "@/domain/fieldtrip-interchange"
+import { attachHokkaidoReferencePackage, importHokkaidoTripZip, MAX_TRIP_PACKAGE_BYTES } from "@/domain/fieldtrip-interchange"
 import { findGtfsRouteCandidates, parseGtfsScheduleZip, type GtfsFeed, type GtfsRouteCandidate, type GtfsFeedSummary } from "@/domain/gtfs"
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
 import { preparePrivatePhoto } from "@/domain/private-photo"
@@ -1229,7 +1229,9 @@ export default function App() {
   const importBackup = async (file?: File) => {
     if (!file || !store) return
     const encryptedFile = /\.(?:fieldtrip\.enc\.json|ftbackup)$/i.test(file.name)
-    if (file.size > (encryptedFile ? 15_000_000 : 10_000_000)) { announce(`Import stopped: file exceeds the ${encryptedFile ? "15" : "10"} MB limit.`); return }
+    const tripPackageFile = file.name.toLowerCase().endsWith(".zip")
+    const maximumBytes = encryptedFile ? 15_000_000 : tripPackageFile ? MAX_TRIP_PACKAGE_BYTES : 10_000_000
+    if (file.size > maximumBytes) { announce(`Import stopped: file exceeds the ${encryptedFile ? "15" : tripPackageFile ? "100" : "10"} MB limit.`); return }
     try {
       if (/\.(?:md|markdown)$/i.test(file.name)) {
         const source = await file.text()
@@ -1242,7 +1244,7 @@ export default function App() {
       }
       let next: AppStore
       let packageTrip: Trip | null = null
-      if (file.name.toLowerCase().endsWith(".zip")) {
+      if (tripPackageFile) {
         packageTrip = importHokkaidoTripZip(new Uint8Array(await file.arrayBuffer()))
         const trips = store.trips.filter((trip) => {
           if (trip.id !== "first-run-trip" || trip.places.length || trip.bookings.length || trip.costs.length || trip.evidence.length) return true
@@ -1285,7 +1287,7 @@ export default function App() {
   const attachReferencePackage = async (file?: File) => {
     if (!file || !store || !activeTrip) return
     if (!file.name.toLowerCase().endsWith(".zip")) { announce(activeTrip.locale === "ko" ? "지원되는 여행 자료 ZIP 파일을 선택해 주세요." : "Choose a supported trip package ZIP."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
-    if (file.size > 10_000_000) { announce(activeTrip.locale === "ko" ? "참고 자료 ZIP은 10MB를 초과할 수 없습니다." : "Reference package exceeds the 10 MB import limit."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
+    if (file.size > MAX_TRIP_PACKAGE_BYTES) { announce(activeTrip.locale === "ko" ? "참고 자료 ZIP은 100MB를 초과할 수 없습니다." : "Reference package exceeds the 100 MB import limit."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
     try {
       const attached = attachHokkaidoReferencePackage(activeTrip, new Uint8Array(await file.arrayBuffer()), file.name)
       if (attached.alreadyAttached) {
@@ -1974,7 +1976,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
   return <div className="special-panel more-panel"><div className="eyebrow">{t("more").toUpperCase()}</div><h2>{locale === "ko" ? "여행 설정 및 데이터" : "Trip tools & data"}</h2><p>{t("future")}</p>
     <section className="tool-section"><h3>{t("library")}</h3><div className="tool-row"><span>{store.trips.filter((item) => !item.archived).length} trips</span><Button size="sm" onClick={onNew}><Plus size={14} /> {t("newTrip")}</Button></div><div className="tool-actions"><Button variant="outline" onClick={onDuplicate}>{t("duplicate")}</Button><Button variant="outline" onClick={onArchive}><Trash2 size={14} /> {t("archive")}</Button></div></section>
     <section className="tool-section"><h3>{t("theme")}</h3><div className="theme-options">{(["system", "light", "dark"] as const).map((value) => <button key={value} type="button" className={theme === value ? "selected" : ""} onClick={() => onTheme(value)}>{value === "system" ? <Settings2 size={14} /> : value === "light" ? <Sun size={14} /> : <Moon size={14} />}{value}</button>)}</div></section>
-    <section className="tool-section"><h3>{locale === "ko" ? "백업 및 출력" : "Backup & print"}</h3><div className="tool-actions"><Button variant="outline" onClick={onExport}><Download size={14} /> {t("export")}</Button><Button variant="outline" onClick={onImport}><Upload size={14} /> {t("import")}</Button><Button variant="outline" onClick={onPrint}>{t("print")}</Button></div><p className="form-note">{locale === "ko" ? "검증된 Fieldtrip JSON 백업 또는 지원되는 여행 패키지 ZIP을 가져옵니다. 최대 10 MB이며 오류가 나면 기존 여행을 유지합니다." : "Import a validated Fieldtrip JSON backup or supported trip package ZIP. Maximum 10 MB; rejected files leave existing trips intact."}</p>
+    <section className="tool-section"><h3>{locale === "ko" ? "백업 및 출력" : "Backup & print"}</h3><div className="tool-actions"><Button variant="outline" onClick={onExport}><Download size={14} /> {t("export")}</Button><Button variant="outline" onClick={onImport}><Upload size={14} /> {t("import")}</Button><Button variant="outline" onClick={onPrint}>{t("print")}</Button></div><p className="form-note">{locale === "ko" ? "검증된 JSON 백업은 10MB, 암호화 백업은 15MB, 지원되는 여행 패키지 ZIP은 100MB까지 가져올 수 있습니다. 오류가 나면 기존 여행을 유지합니다." : "Import a validated JSON backup up to 10 MB, an encrypted backup up to 15 MB, or a supported trip package ZIP up to 100 MB. Rejected files leave existing trips intact."}</p>
       <form className="modal-form encrypted-backup-form" onSubmit={submitEncryptedBackup}>
         <label>{locale === "ko" ? "암호화된 백업 암호문 (12자 이상)" : "Encrypted backup passphrase (12+ characters)"}<input name="passphrase" type="password" required minLength={12} autoComplete="new-password" /></label>
         <label>{locale === "ko" ? "암호문 확인" : "Confirm passphrase"}<input name="confirmation" type="password" required minLength={12} autoComplete="new-password" /></label>

@@ -3,7 +3,7 @@ import { strFromU8, unzipSync, type UnzipFileInfo } from "fflate"
 import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Evidence, EvidenceStatus, FamilyProfile, OpenItem, Place, PreflightTask, RouteLeg, Scenario, Segment, TransportMode, Trip } from "./model"
 
 type Row = Record<string, unknown>
-const MAX_ARCHIVE_BYTES = 10_000_000
+export const MAX_TRIP_PACKAGE_BYTES = 100_000_000
 const MAX_EXPANDED_BYTES = 20_000_000
 const MAX_ENTRY_BYTES = 5_000_000
 const MAX_ENTRIES = 100
@@ -109,7 +109,7 @@ function activityKind(item: Row): ActivityKind {
   return "place"
 }
 function archiveFiles(data: Uint8Array): Record<string, Uint8Array> {
-  if (data.byteLength > MAX_ARCHIVE_BYTES) throw new Error("Trip package exceeds the 10 MB import limit.")
+  if (data.byteLength > MAX_TRIP_PACKAGE_BYTES) throw new Error("Trip package exceeds the 100 MB import limit.")
   let expanded = 0
   let count = 0
   const seen = new Set<string>()

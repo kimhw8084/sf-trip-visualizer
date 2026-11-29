@@ -85,7 +85,9 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
   it("imports the current five-day plan and retains its selected field-research sources without upgrading unknowns", async () => {
     let imported: ReturnType<typeof importV11TripZip>
     try {
-      imported = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
+      const packageBytes = new Uint8Array(await readFile(latestResearchPackagePath!))
+      expect(packageBytes.byteLength).toBeGreaterThan(10_000_000)
+      imported = importV11TripZip(packageBytes)
       appStoreSchema.parse({ schemaVersion: 1, activeTripId: imported.id, trips: [imported] })
     } catch {
       throw new Error("The local latest Hokkaido package failed import or schema validation; package details are redacted.")

@@ -1810,8 +1810,8 @@ test.describe("private local acceptance (package path only)", () => {
     }
   })
 
-  test("attaches the V16.22 meal research to the private V11 trip without changing itinerary data", async ({ page }) => {
-    test.skip(!privatePackagePath || !latestResearchPackagePath, "Requires the local Hokkaido V11 and V16.22 packages.")
+  test("attaches the current meal research package to the private V11 trip without changing itinerary data", async ({ page }) => {
+    test.skip(!privatePackagePath || !latestResearchPackagePath, "Requires the local Hokkaido V11 and latest research packages.")
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
     await activate(page, page.locator(".mobile-nav button").nth(4))
