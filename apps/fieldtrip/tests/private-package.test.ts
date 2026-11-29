@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "vitest"
-import { importV11TripZip } from "../src/domain/fieldtrip-interchange"
+import { attachHokkaidoReferencePackage, importV11TripZip } from "../src/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, setActivityStatus } from "../src/domain/scenarios"
 import { nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
@@ -8,6 +8,7 @@ import { decryptPrivateBackup, encryptPrivateBackup } from "../src/domain/privat
 
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
+const latestFieldBookPath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_FIELD_BOOK
 
 describe.skipIf(!packagePath)("private family trip acceptance package", () => {
   it("validates the local V11 package and keeps unverified routes and reservations conservative", async () => {
@@ -140,5 +141,32 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
     const files = restored.trips[0].legacySource?.files ?? []
     expect(files.find((file) => file.file === "knowledge/output/current_fields.json")?.payload).toBeDefined()
     expect(new TextEncoder().encode(envelope).byteLength).toBeLessThan(15_000_000)
+  })
+})
+
+describe.skipIf(!latestResearchPackagePath || !latestFieldBookPath)("latest private Hokkaido field-book handoff", () => {
+  it("attaches the PDF and route references privately without editing the imported plan", async () => {
+    let trip: ReturnType<typeof importV11TripZip>
+    let fieldBook: Uint8Array
+    try {
+      trip = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
+      fieldBook = new Uint8Array(await readFile(latestFieldBookPath!))
+    } catch {
+      throw new Error("The local Hokkaido handoff inputs could not be read; package details are redacted.")
+    }
+    const baselineJson = JSON.stringify(trip.scenarios.find((item) => item.id === trip.baseScenarioId))
+    const attached = attachHokkaidoReferencePackage(trip, fieldBook, "Hokkaido V16.42 field-book handoff.zip")
+    const bundle = attached.trip.sourceBundles?.at(-1)
+    const pdf = bundle?.files.find((file) => file.file === "original.pdf")
+    const routes = bundle?.files.find((file) => file.file === "routes.json")?.payload as { geometry?: unknown; source_ids?: unknown }[] | undefined
+    expect(attached.addedFiles).toBe(2)
+    expect(attached.trip.scenarios.find((item) => item.id === attached.trip.baseScenarioId)).toBeDefined()
+    expect(JSON.stringify(attached.trip.scenarios.find((item) => item.id === attached.trip.baseScenarioId))).toBe(baselineJson)
+    expect(pdf?.mimeType).toBe("application/pdf")
+    expect(typeof pdf?.payload).toBe("string")
+    expect(atob(String(pdf?.payload)).slice(0, 5)).toBe("%PDF-")
+    expect(routes).toHaveLength(32)
+    expect(routes?.every((route) => !Array.isArray(route.geometry) && !route.source_ids)).toBe(true)
+    appStoreSchema.parse({ schemaVersion: 1, activeTripId: attached.trip.id, trips: [attached.trip] })
   })
 })

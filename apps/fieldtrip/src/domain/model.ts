@@ -270,8 +270,8 @@ export interface Trip {
   conditionalPlans?: ConditionalPlan[]
   preflightTasks?: PreflightTask[]
   openItems?: OpenItem[]
-  legacySource?: { files: { file: string; sha256: string; payload: unknown }[] }
-  sourceBundles?: { id: string; label: string; sha256: string; importedAt: string; files: { file: string; sha256: string; payload: unknown }[] }[]
+  legacySource?: { files: { file: string; sha256: string; payload: unknown; mimeType?: string }[] }
+  sourceBundles?: { id: string; label: string; sha256: string; importedAt: string; files: { file: string; sha256: string; payload: unknown; mimeType?: string }[] }[]
 }
 
 export interface AppStore {

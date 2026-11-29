@@ -1871,6 +1871,7 @@ function BookingsPanel({ trip, locale, onAddBooking, onAddCost, totals, unknownC
 type ImportedSourceFile = NonNullable<Trip["legacySource"]>["files"][number]
 
 function readableSourceText(file: ImportedSourceFile): string {
+  if (file.mimeType === "application/pdf") return "PDF source document. Open the original PDF to review the pages."
   if (typeof file.payload !== "string") return JSON.stringify(file.payload, null, 2)
   if (!file.file.toLowerCase().endsWith(".html")) return file.payload
   const entities: Record<string, string> = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" }
@@ -1906,11 +1907,14 @@ function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[];
       {visibleDocuments.map(({ file, text }) => {
         const isOpen = openFile === file.file
         const kind = file.file.split(".").at(-1)?.toUpperCase() ?? "FILE"
+        const isPdf = file.mimeType === "application/pdf" && typeof file.payload === "string"
+        const pdfPayload = isPdf ? file.payload as string : null
+        const sizeBytes = pdfPayload ? Math.floor(pdfPayload.length * 3 / 4) : new TextEncoder().encode(text).length
         return <article className="source-file" key={file.file}>
           <button type="button" className="source-file-toggle" aria-expanded={isOpen} onClick={() => setOpenFile(isOpen ? null : file.file)}>
-            <span><strong>{file.file}</strong><small>{kind} · {Math.ceil(new TextEncoder().encode(text).length / 1024)} KB</small></span><ChevronDown size={15} aria-hidden="true" />
+            <span><strong>{file.file}</strong><small>{kind} · {Math.ceil(sizeBytes / 1024)} KB</small></span><ChevronDown size={15} aria-hidden="true" />
           </button>
-          {isOpen && <div className="source-file-content"><pre>{text}</pre><small>SHA-256 · {file.sha256}</small></div>}
+          {isOpen && <div className="source-file-content">{pdfPayload && <a href={`data:application/pdf;base64,${pdfPayload}`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "원본 PDF 열기 ↗" : "Open original PDF ↗"}</a>}<pre>{text}</pre><small>SHA-256 · {file.sha256}</small></div>}
         </article>
       })}
       {!visibleDocuments.length && <p className="source-empty">{locale === "ko" ? "일치하는 원본 자료가 없습니다." : "No source files match this search."}</p>}

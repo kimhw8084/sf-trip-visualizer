@@ -13,6 +13,7 @@ import { seedPortlandFamilyTrip } from "./portland-family-fixture"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
+const latestFieldBookPath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_FIELD_BOOK
 const privateHokkaidoV4Path = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V4
 const privateHokkaidoStartDate = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_START_DATE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
@@ -1777,6 +1778,50 @@ test.describe("private local acceptance (package path only)", () => {
       await expect(page.locator(".map-frame")).toHaveAttribute("data-map-center", /./)
       await page.screenshot({ path: `${screenshotDirectory}/fieldtrip-hokkaido-desktop.png`, fullPage: false })
     }
+  })
+
+  test("extends latest private Hokkaido research ZIP with the field-book PDF and routes without changing the trip", async ({ page }, testInfo) => {
+    test.setTimeout(120_000)
+    test.skip(!latestResearchPackagePath || !latestFieldBookPath, "Requires the local Hokkaido trip and field-book package paths.")
+    test.skip(testInfo.project.name !== "chromium", "The actual private binary attachment is exercised once in Chromium; the source-only adapter is unit validated.")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.locator(".mobile-nav button").nth(4))
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(latestResearchPackagePath!))
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    const readPlan = () => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<{ activeTripId: string; trips: Record<string, unknown>[] }>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = store.trips.find((item) => item.id === store.activeTripId)!
+      return {
+        plan: JSON.stringify({ scenarios: trip.scenarios, places: trip.places, bookings: trip.bookings, costs: trip.costs, legacySource: trip.legacySource }),
+        bundles: trip.sourceBundles as { files: { file: string; payload: unknown; mimeType?: string }[] }[] | undefined,
+      }
+    })
+    const before = await readPlan()
+    await activate(page, page.locator(".mobile-nav button").nth(4))
+    await activate(page, page.getByRole("button", { name: "참고 ZIP 첨부" }))
+    await page.locator('input[aria-label="참고 자료 패키지 첨부"]').setInputFiles(resolve(latestFieldBookPath!))
+    await expect(page.locator(".toast-message")).toContainText(/2개를 첨부했습니다/)
+    const after = await readPlan()
+    expect(after.plan).toBe(before.plan)
+    expect(after.bundles?.at(-1)?.files.map((file) => file.file).sort()).toEqual(["original.pdf", "routes.json"])
+    expect(after.bundles?.at(-1)?.files.find((file) => file.file === "original.pdf")?.mimeType).toBe("application/pdf")
+    const pdfSource = page.locator(".source-file-toggle").filter({ hasText: "original.pdf" })
+    await expect(pdfSource).toBeVisible()
+    await activate(page, pdfSource)
+    const openPdf = page.getByRole("link", { name: "원본 PDF 열기 ↗" })
+    await expect(openPdf).toBeVisible()
+    await expect(openPdf).toHaveAttribute("href", /^data:application\/pdf;base64,/)
+    await expect(page.locator(".source-file-content pre")).toContainText("PDF source document")
   })
 
   test("Sapporo date tabs keep compact dates readable at 390px and 320px", async ({ page }) => {

@@ -22,6 +22,7 @@ const supportedSourceFiles = new Set([
   "V15_21_ACCEPTANCE.md", "V15_17_ACCEPTANCE.md", "V15_FINAL_RECHECK.md", "V15_FOOD_BOOK.md",
   "V15_FINAL_FOOD_GUIDE.md", "V16_README.md", "V16_6_README.md", "V16_6_START.html",
   "V16_6_RELEASE_SHA256SUMS.txt", "V15_FINAL_COVERAGE.tsv",
+  "original.pdf",
   "v1622/README.md", "v1622/coverage.json", "v1622/meal_dossier.json",
   "knowledge/README.md", "knowledge/output/summary.json", "knowledge/output/current_fields.json",
   "knowledge/output/history.json", "knowledge/output/prices.json", "knowledge/output/tasks.json",
@@ -101,6 +102,22 @@ function coordinate(value: unknown): [number, number] | null {
   return [longitude, latitude]
 }
 function hash(bytes: Uint8Array): string { return Array.from(sha256(bytes), (value) => value.toString(16).padStart(2, "0")).join("") }
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ""
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  return btoa(binary)
+}
+function sourceFileRecords(files: Record<string, Uint8Array>) {
+  return Object.entries(files).map(([file, bytes]) => {
+    if (file.toLowerCase().endsWith(".pdf")) {
+      if (bytes.length < 8 || strFromU8(bytes.subarray(0, 5)) !== "%PDF-") throw new Error("Reference package contains an invalid PDF document.")
+      return { file, sha256: hash(bytes), payload: bytesToBase64(bytes), mimeType: "application/pdf" }
+    }
+    const source = strFromU8(bytes)
+    return { file, sha256: hash(bytes), payload: /\.(json|geojson)$/i.test(file) ? JSON.parse(source) as unknown : source }
+  })
+}
 function activityKind(item: Row): ActivityKind {
   if (str(item.mode).toLowerCase() !== "stay") return "transport"
   const text = str(item.title_ko) + " " + str(item.notes)
@@ -212,8 +229,7 @@ function costLines(source: Row, evidenceById: Map<string, Evidence>): CostLine[]
 }
 
 /** Converts a supported Hokkaido interchange ZIP into a local trip, preserving source files and unknowns. */
-export function importHokkaidoTripZip(data: Uint8Array): Trip {
-  const files = archiveFiles(data)
+function importHokkaidoTripFiles(files: Record<string, Uint8Array>): Trip {
   const required = ["trip.json", "itinerary.json", "places.json", "routes.json", "transport.json", "evidence.json", "activity_runbook.json", "family.json"]
   const missing = required.filter((name) => !files[name])
   if (missing.length) throw new Error("Trip package is missing required files: " + missing.join(", ") + ".")
@@ -377,10 +393,7 @@ export function importHokkaidoTripZip(data: Uint8Array): Trip {
   const openItems: OpenItem[] = rows(payloads.get("open_items.json")).map((item) => ({ id: limit(item.id, 160), detail: limit(item.detail, 5000), status: statusText(item.status) }))
   const constraints = row(meta.constraints)
   const planningConstraints = Object.entries(constraints).map(([key, value]) => (key.replaceAll("_", " ") + ": " + (Array.isArray(value) ? value.join(", ") : typeof value === "object" && value !== null ? JSON.stringify(value) : String(value))).slice(0, 3000))
-  const sourceFiles = Object.entries(files).map(([file, bytes]) => {
-    const source = strFromU8(bytes)
-    return { file, sha256: hash(bytes), payload: /\.(json|geojson)$/i.test(file) ? JSON.parse(source) as unknown : source }
-  })
+  const sourceFiles = sourceFileRecords(files)
   const bookings: Booking[] = rows(payloads.get("reservations.json")).map((item, index) => {
     const signal = (str(item.id) + " " + str(item.pre_request_candidate)).toLowerCase()
     const kind: Booking["kind"] = /flight|nonstop/.test(signal) ? "flight" : /hotel|stay|inn|lodging/.test(signal) ? "stay" : /train|jr|bus|shuttle|ropeway/.test(signal) ? "transport" : /ticket|admission|pass/.test(signal) ? "ticket" : /meal|restaurant|dinner/.test(signal) ? "meal" : "other"
@@ -403,6 +416,10 @@ export function importHokkaidoTripZip(data: Uint8Array): Trip {
   }
 }
 
+export function importHokkaidoTripZip(data: Uint8Array): Trip {
+  return importHokkaidoTripFiles(archiveFiles(data))
+}
+
 /** Backwards-compatible name for V11 package importers. */
 export const importV11TripZip = importHokkaidoTripZip
 
@@ -413,8 +430,13 @@ export function attachHokkaidoReferencePackage(trip: Trip, data: Uint8Array, fil
   if (bundles.some((bundle) => bundle.sha256 === packageHash)) return { trip, addedFiles: 0, skippedFiles: 0, alreadyAttached: true }
   if (bundles.length >= 5) throw new Error("This trip already has five attached reference packages. Remove one in a backup before adding another.")
 
-  const packageTrip = importHokkaidoTripZip(data)
-  const sourceFiles = packageTrip.legacySource?.files ?? []
+  const archive = archiveFiles(data)
+  const requiredTripFiles = ["trip.json", "itinerary.json", "places.json", "routes.json", "transport.json", "evidence.json", "activity_runbook.json", "family.json"]
+  const sourceFiles = archive["trip.json"]
+    ? importHokkaidoTripFiles(archive).legacySource?.files ?? []
+    : sourceFileRecords(archive)
+  if (!sourceFiles.length) throw new Error("Reference package does not contain supported source files.")
+  if (archive["trip.json"] && requiredTripFiles.some((file) => !archive[file])) throw new Error("Reference package contains an incomplete trip package.")
   const existingFiles = [
     ...(trip.legacySource?.files ?? []),
     ...bundles.flatMap((bundle) => bundle.files),
