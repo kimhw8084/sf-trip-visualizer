@@ -1,4 +1,4 @@
-const CACHE = "fieldtrip-shell-v2"
+const CACHE = "fieldtrip-shell-v3"
 const ROOT = new URL(self.registration.scope).origin
 
 self.addEventListener("install", (event) => {
