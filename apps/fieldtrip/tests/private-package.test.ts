@@ -38,7 +38,9 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     expect(importedSublegs).toHaveLength(2)
     expect(importedSublegs.every((segment) => segment.mode === "walk" && segment.durationMinutes === null && segment.geometry === null && segment.geometryQuality === "unknown")).toBe(true)
     expect(activities.some((activity) => activity.transport?.departureOptions?.length)).toBe(true)
-    expect(baseline.days.every((day) => day.legs.length === 0)).toBe(true)
+    const importedLegs = baseline.days.flatMap((day) => day.legs)
+    expect(importedLegs.length).toBeGreaterThan(0)
+    expect(importedLegs.every((leg) => leg.geometryQuality === "unknown" && leg.segments.every((segment) => segment.geometry === null && segment.durationMinutes === null))).toBe(true)
     expect(activities.every((activity) => !activity.transport || activity.transport.geometryQuality === "unknown")).toBe(true)
     expect(activities.some((activity) => Boolean(activity.operationalNotes?.onSite))).toBe(true)
     expect(activities.some((activity) => Boolean(activity.operationalNotes?.action || activity.operationalNotes?.decision))).toBe(true)
@@ -126,13 +128,15 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
   it("fits the full imported trip in the encrypted family backup and restores its research records", async () => {
     const imported = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
     const source = JSON.stringify({ schemaVersion: 1, activeTripId: imported.id, trips: [imported] })
-    expect(new TextEncoder().encode(source).byteLength).toBeLessThanOrEqual(10_000_000)
+    expect(new TextEncoder().encode(source).byteLength).toBeGreaterThan(10_000_000)
+    expect(new TextEncoder().encode(source).byteLength).toBeLessThanOrEqual(30_000_000)
     const envelope = await encryptPrivateBackup(source, "local-only-test-passphrase")
+    expect((JSON.parse(envelope) as { compression?: string }).compression).toBe("gzip")
     const restored = JSON.parse(await decryptPrivateBackup(envelope, "local-only-test-passphrase")) as {
       trips: Array<{ legacySource?: { files: Array<{ file: string; payload: unknown }> } }>
     }
     const files = restored.trips[0].legacySource?.files ?? []
     expect(files.find((file) => file.file === "knowledge/output/current_fields.json")?.payload).toBeDefined()
-    expect(envelope.length).toBeLessThan(15_000_000)
+    expect(new TextEncoder().encode(envelope).byteLength).toBeLessThan(15_000_000)
   })
 })
