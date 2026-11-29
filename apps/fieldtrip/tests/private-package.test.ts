@@ -96,6 +96,8 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
     const baseline = imported.scenarios.find((item) => item.id === imported.baseScenarioId)!
     const activities = baseline.days.flatMap((day) => day.activities)
     const sourceFile = (name: string) => imported.legacySource?.files.find((file) => file.file === name)?.payload
+    const sourcePlaces = sourceFile("places.json") as { id?: string; name_ko?: string; name_ja?: string; map_query?: string }[] | undefined
+    const sourceItinerary = sourceFile("itinerary.json") as Record<string, { activities?: { id?: string; from_place?: string; to_place?: string }[] }> | undefined
     const sourceRoutes = sourceFile("routes.json") as { geometry_status?: string; geometry?: unknown }[] | undefined
     const fields = sourceFile("knowledge/output/current_fields.json") as unknown[] | undefined
     const prices = sourceFile("knowledge/output/prices.json") as unknown[] | undefined
@@ -122,6 +124,23 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
       fieldRecords: 968,
       priceRecords: 455,
     })
+    const placeReferences = new Map<string, Set<string>>()
+    for (const place of sourcePlaces ?? []) for (const reference of [place.id, place.name_ko, place.name_ja, place.map_query]) {
+      const key = String(reference ?? "").normalize("NFKC").replace(/\s+/gu, " ").toLowerCase()
+      if (!key || !place.id) continue
+      const placeIds = placeReferences.get(key) ?? new Set<string>()
+      placeIds.add(place.id)
+      placeReferences.set(key, placeIds)
+    }
+    const resolvePlaceId = (reference: string | undefined) => {
+      const key = String(reference ?? "").normalize("NFKC").replace(/\s+/gu, " ").toLowerCase()
+      const placeIds = placeReferences.get(key)
+      return placeIds?.size === 1 ? [...placeIds][0] ?? null : null
+    }
+    const sourceActivities = Object.values(sourceItinerary ?? {}).flatMap((day) => day.activities ?? [])
+    const expectedPlaceIds = new Map(sourceActivities.map((activity) => [String(activity.id), resolvePlaceId(activity.to_place) ?? resolvePlaceId(activity.from_place)]))
+    expect(activities.every((activity) => activity.placeId === expectedPlaceIds.get(activity.id))).toBe(true)
+    expect(activities.every((activity) => activity.placeId && imported.places.some((place) => place.id === activity.placeId))).toBe(true)
     expect(sourceRoutes?.every((route) => route.geometry_status === "not_measured" && !Array.isArray(route.geometry))).toBe(true)
     expect(imported.bookings.every((booking) => booking.status === "planned" && booking.confirmationCode === null)).toBe(true)
     expect(activities.filter((activity) => activity.kind === "transport").every((activity) => activity.transport?.geometryQuality === "unknown")).toBe(true)

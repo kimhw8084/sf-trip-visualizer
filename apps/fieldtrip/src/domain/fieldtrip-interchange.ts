@@ -34,6 +34,7 @@ function row(value: unknown): Row { return value !== null && typeof value === "o
 function rows(value: unknown): Row[] { return Array.isArray(value) ? value.map(row) : [] }
 function str(value: unknown, fallback = ""): string { return typeof value === "string" ? value.trim() : fallback }
 function limit(value: unknown, max: number, fallback = ""): string { return str(value, fallback).slice(0, max) }
+function placeReferenceKey(value: unknown): string { return str(value).normalize("NFKC").replace(/\s+/gu, " ").toLowerCase() }
 function list(value: unknown, max = 200): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, max) : [] }
 function sourceOptions(value: unknown): string[] { return list(value, 100).map((item) => item.slice(0, 160)) }
 function num(value: unknown): number | null {
@@ -158,13 +159,15 @@ function sourceUrlFor(ids: unknown, evidenceById: Map<string, Evidence>): string
   }
   return null
 }
-function connectSourceRouteRows(routeRows: Row[], activities: Activity[], dayDate: string, evidenceById: Map<string, Evidence>): RouteLeg[] {
+function connectSourceRouteRows(routeRows: Row[], activities: Activity[], dayDate: string, evidenceById: Map<string, Evidence>, resolvePlaceId: (value: unknown) => string | null): RouteLeg[] {
   const result: RouteLeg[] = []
   const activeActivities = activities.filter((activity) => activity.status !== "skipped")
   for (const [routeIndex, route] of routeRows.entries()) {
-    const fromPlaceId = limit(str(route.from_place) || str(route.from), 160)
-    const toPlaceId = limit(str(route.to_place) || str(route.to), 160)
-    if (!fromPlaceId || !toPlaceId || fromPlaceId === toPlaceId) continue
+    const fromPlaceReference = limit(str(route.from_place) || str(route.from), 160)
+    const toPlaceReference = limit(str(route.to_place) || str(route.to), 160)
+    const fromPlaceId = resolvePlaceId(fromPlaceReference) ?? fromPlaceReference
+    const toPlaceId = resolvePlaceId(toPlaceReference) ?? toPlaceReference
+    if (!fromPlaceReference || !toPlaceReference || fromPlaceId === toPlaceId) continue
     const fromIndexes = activeActivities.flatMap((activity, index) => (activity.transport?.toPlaceId ?? activity.placeId) === fromPlaceId ? [index] : [])
     const toIndexes = activeActivities.flatMap((activity, index) => (activity.transport?.fromPlaceId ?? activity.placeId) === toPlaceId ? [index] : [])
     const pair = fromIndexes.flatMap((fromIndex) => toIndexes.filter((toIndex) => toIndex > fromIndex).map((toIndex) => ({ fromIndex, toIndex })))
@@ -259,6 +262,22 @@ function importHokkaidoTripFiles(files: Record<string, Uint8Array>): Trip {
     return { id, name: limit(item.name_ko, 500, str(item.name_ja, id)), localName: limit(item.name_ja, 500) || null, coordinate: sourced, coordinateKind, address: null, sourceUrl: linked.find((evidence) => evidence.status === "verified" && evidence.sourceUrl)?.sourceUrl ?? null, evidence: [...linked, ...locationEvidence], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [], legacySource: { source: item, fieldGuide: guideById.get(id) ?? null, coordinateStatus } }
   })
   const placeById = new Map(places.map((item) => [item.id, item]))
+  const placeIdsByReference = new Map<string, Set<string>>()
+  for (const item of rows(payloads.get("places.json"))) {
+    const placeId = limit(item.id, 160)
+    if (!placeId) continue
+    for (const reference of [item.id, item.name_ko, item.name_ja, item.map_query]) {
+      const key = placeReferenceKey(reference)
+      if (!key) continue
+      const placeIds = placeIdsByReference.get(key) ?? new Set<string>()
+      placeIds.add(placeId)
+      placeIdsByReference.set(key, placeIds)
+    }
+  }
+  const resolveSourcePlaceId = (reference: unknown) => {
+    const placeIds = placeIdsByReference.get(placeReferenceKey(reference))
+    return placeIds?.size === 1 ? [...placeIds][0] ?? null : null
+  }
   const routeRows = rows(payloads.get("routes.json"))
   const routeByPair = new Map<string, Row[]>()
   for (const route of routeRows) {
@@ -282,7 +301,7 @@ function importHokkaidoTripFiles(files: Record<string, Uint8Array>): Trip {
   const days: Scenario["days"] = rawDays.map(({ key, date: dayDate, items }) => {
     const activities: Activity[] = items.map((item, index) => {
       const id = limit(item.id, 160, "activity:" + key + ":" + (index + 1))
-      const placeId = str(item.to_place) || str(item.from_place) || null
+      const placeId = resolveSourcePlaceId(item.to_place) ?? resolveSourcePlaceId(item.from_place)
       const place = placeId ? placeById.get(placeId) : undefined
       const runbook = runbookById.get(id) ?? {}
       const execution = row(item.execution)
@@ -353,7 +372,7 @@ function importHokkaidoTripFiles(files: Record<string, Uint8Array>): Trip {
         const boardingCutoff = num(transportInfo?.boarding_cutoff_min)
         activity.transport = {
           mode: activityMode !== "unknown" ? activityMode : mode(transportInfo?.mode),
-          fromPlaceId: limit(item.from_place, 160), toPlaceId: limit(item.to_place, 160),
+          fromPlaceId: resolveSourcePlaceId(item.from_place) ?? limit(item.from_place, 160), toPlaceId: resolveSourcePlaceId(item.to_place) ?? limit(item.to_place, 160),
           geometryQuality: sourcedLine ? (geometryStatus === "verified" ? "verified" : "reference") : "unknown",
           boardAt: transportInfo ? limit(transportInfo.board, 1000) || null : null, exitAt: transportInfo ? limit(transportInfo.exit, 1000) || null : null,
           operatorPolicy,
@@ -369,7 +388,7 @@ function importHokkaidoTripFiles(files: Record<string, Uint8Array>): Trip {
     })
     const startTimes = items.map((item) => clock(item.start)).filter((value): value is string => value !== null)
     const endTimes = items.map((item) => clock(item.end)).filter((value): value is string => value !== null)
-    const legs = connectSourceRouteRows(routeRows, activities, dayDate, evidenceById)
+    const legs = connectSourceRouteRows(routeRows, activities, dayDate, evidenceById, resolveSourcePlaceId)
     return { id: "day:" + dayDate, date: dayDate, label: "Day " + key, startTime: startTimes[0] ?? null, endTime: endTimes.at(-1) ?? null, protectedWindows: [], lastDeparture: null, activities, legs }
   })
   const created = new Date().toISOString()

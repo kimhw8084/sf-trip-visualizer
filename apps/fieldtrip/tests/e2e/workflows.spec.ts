@@ -689,10 +689,10 @@ test("online map tiles stay off until the user opts in", async ({ page }) => {
 test("the missing basemap status opens offline map installation directly", async ({ page }, testInfo) => {
   const status = page.getByTestId("map-status")
   await expect(status).toContainText("No basemap loaded · trip data stays on this device")
-  const offlineMaps = status.getByRole("button", { name: "Offline maps" })
-  await expect(offlineMaps).toBeVisible()
   expect(basemapRequestCount(page)).toBe(0)
   if (testInfo.project.name === "chromium") {
+    const offlineMaps = status.getByRole("button", { name: "Offline maps" })
+    await expect(offlineMaps).toBeVisible()
     const statusBounds = await status.boundingBox()
     const trayBounds = await page.locator(".map-route-tray").boundingBox()
     expect(statusBounds).not.toBeNull()
@@ -738,8 +738,14 @@ test("the missing basemap status opens offline map installation directly", async
       if (width === 390) await page.screenshot({ path: "evidence/screenshots/offline-map-no-basemap-mobile.png", fullPage: false })
     }
     await page.setViewportSize({ width: 390, height: 844 })
+    const offlineMaps = page.locator(".map-route-tray .map-tray-offline-action")
+    await expect(offlineMaps).toBeVisible()
+    await activate(page, offlineMaps)
+  } else {
+    const offlineMaps = status.getByRole("button", { name: "Offline maps" })
+    await expect(offlineMaps).toBeVisible()
+    await activate(page, offlineMaps)
   }
-  await activate(page, offlineMaps)
   await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
   const section = page.getByTestId("offline-map-section")
   await expect(section).toBeVisible()
@@ -1701,6 +1707,10 @@ test.describe("private local acceptance (package path only)", () => {
         targetStates,
       }
     }).toEqual({ allVisible: true })
+    if (testInfo.project.name === "mobile-webkit" && process.env.FIELDTRIP_PRIVATE_MAP_REVIEW_SCREENSHOT) {
+      const screenshotPath = process.env.FIELDTRIP_PRIVATE_MAP_REVIEW_SCREENSHOT.replace("-desktop.png", "-mobile-webkit-no-basemap.png")
+      await page.screenshot({ path: screenshotPath, fullPage: false })
+    }
     await page.mouse.move(180, 300)
     await activate(page, page.locator(".mobile-nav button").nth(0))
     await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
@@ -2177,7 +2187,7 @@ test.describe("private local acceptance (package path only)", () => {
     const dateChips = page.locator(".date-chip:not(.all-days)")
     await expect(dateChips).toHaveCount(5)
     const mappedPlacesByDay = await mappedPlaceCounts(page)
-    expect(mappedPlacesByDay.some((count) => count > 0)).toBe(true)
+    expect(mappedPlacesByDay.every((count) => count > 0), `Each Hokkaido day needs its sourced map points: ${JSON.stringify(mappedPlacesByDay)}`).toBe(true)
     for (let index = 0; index < mappedPlacesByDay.length; index += 1) {
       await activate(page, dateChips.nth(index))
       await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
@@ -2780,6 +2790,7 @@ test.describe("private local acceptance (package path only)", () => {
     const dateChips = page.locator(".date-chip:not(.all-days)")
     await expect(dateChips).toHaveCount(5)
     const mappedPlacesByDay = await mappedPlaceCounts(page)
+    expect(mappedPlacesByDay.every((count) => count > 0), `Every Hokkaido day should contain its source-backed map places: ${JSON.stringify(mappedPlacesByDay)}`).toBe(true)
     await activate(page, page.locator(".mobile-nav button").nth(4))
     await page.locator('input[name="mapPack"]').setInputFiles(resolve(localMapPackPath!))
     await page.locator('input[name="attribution"]').fill("© OpenStreetMap contributors · Protomaps Basemap · ESA WorldCover (CC BY 4.0)")
@@ -2814,6 +2825,30 @@ test.describe("private local acceptance (package path only)", () => {
       await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
       await expect(page.locator(".map-route-tray")).toBeVisible()
       await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
+      await expect(localStatus).toHaveAttribute("data-map-idle", "true", { timeout: 30_000 })
+      if (process.env.FIELDTRIP_PRIVATE_MAP_REVIEW_SCREENSHOT) {
+        const assertCanvasMatchesContainer = async () => {
+          const metrics = await page.locator(".maplibregl-canvas").evaluate((canvas) => {
+            const rect = canvas.getBoundingClientRect()
+            return { cssWidth: rect.width, cssHeight: rect.height, bufferWidth: canvas.width, bufferHeight: canvas.height, pixelRatio: window.devicePixelRatio }
+          })
+          expect(Math.abs(metrics.bufferWidth - metrics.cssWidth * metrics.pixelRatio)).toBeLessThanOrEqual(metrics.pixelRatio)
+          expect(Math.abs(metrics.bufferHeight - metrics.cssHeight * metrics.pixelRatio)).toBeLessThanOrEqual(metrics.pixelRatio)
+        }
+        const bestMappedDay = mappedPlacesByDay.indexOf(Math.max(...mappedPlacesByDay))
+        await activate(page, dateChips.nth(bestMappedDay))
+        await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[bestMappedDay])
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await expect(localStatus).toHaveAttribute("data-map-idle", "true", { timeout: 30_000 })
+        await assertCanvasMatchesContainer()
+        const desktopPath = process.env.FIELDTRIP_PRIVATE_MAP_REVIEW_SCREENSHOT
+        await page.screenshot({ path: desktopPath, fullPage: false })
+        await page.setViewportSize({ width: 390, height: 844 })
+        await expect(localStatus).toHaveAttribute("data-map-idle", "true", { timeout: 30_000 })
+        await assertCanvasMatchesContainer()
+        await expect(page.locator(".map-route-tray")).toBeVisible()
+        await page.screenshot({ path: desktopPath.replace("-desktop.png", "-mobile.png"), fullPage: false })
+      }
     } finally {
       await context.setOffline(false)
     }

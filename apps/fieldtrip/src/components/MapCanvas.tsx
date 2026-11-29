@@ -250,6 +250,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const selectedActivityIdRef = useRef(selectedActivityId)
   const coordinatePickingRef = useRef(coordinatePicking)
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
+  const [mapIdle, setMapIdle] = useState(false)
   const [mapViewport, setMapViewport] = useState<{ center: string; zoom: string }>({ center: "", zoom: "" })
   const [expandedRouteDayId, setExpandedRouteDayId] = useState<string | null>(null)
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
@@ -335,7 +336,8 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   }, [layoutKey])
 
   useEffect(() => {
-    if (!container.current || mapRef.current) return
+    const mapContainer = container.current
+    if (!mapContainer || mapRef.current) return
     setStatus("loading")
     let packErrorReported = false
     if (offlineMapPack) installProtocol(offlineMapPack, (message) => {
@@ -356,13 +358,13 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
           { id: "offline-roads", type: "line", source: "base", "source-layer": "roads", paint: { "line-color": dark ? "#666a6b" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5, 14, 2.2] } },
           { id: "offline-boundaries", type: "line", source: "base", "source-layer": "boundaries", paint: { "line-color": dark ? "#595d5f" : "#c2c0b8", "line-width": 0.7, "line-dasharray": [2, 1] } },
           { id: "offline-road-labels", type: "symbol", source: "base", "source-layer": "roads", minzoom: 11, layout: { "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-max-angle": 35, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#d5d5d1" : "#56585a", "text-halo-color": dark ? "#222426" : "#f8f7f2", "text-halo-width": 1.5 } },
-          { id: "offline-place-labels", type: "symbol", source: "base", "source-layer": "places", minzoom: 6, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 12, 12], "text-padding": 4, "text-optional": true }, paint: { "text-color": dark ? "#e2e2de" : "#3b3d3f", "text-halo-color": dark ? "#1c1e20" : "#f6f5f0", "text-halo-width": 1.7 } },
+          { id: "offline-place-labels", type: "symbol", source: "base", "source-layer": "places", minzoom: 6, maxzoom: 12, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 6, 9, 11, 10], "text-padding": 8, "text-optional": true }, paint: { "text-color": dark ? "#e2e2de" : "#3b3d3f", "text-halo-color": dark ? "#1c1e20" : "#f6f5f0", "text-halo-width": 1.7 } },
           { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
         ]
       : offlineMapPack?.tileType === "raster" || onlineBasemap ? [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }] : []
     const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId, activePlaces) }
     const map = new MapLibreMap({
-      container: container.current,
+      container: mapContainer,
       center: initialCenter(day, places, offlineMapPack),
       zoom: offlineMapPack ? Math.max(offlineMapPack.minZoom, Math.min(offlineMapPack.maxZoom, activePlaces.length > 2 ? 12 : 13)) : activePlaces.length > 0 ? activePlaces.length > 2 ? 12 : 13 : 1.5,
       attributionControl: false,
@@ -385,6 +387,16 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       },
     })
     mapRef.current = map
+    let resizeFrame = 0
+    const resizeMap = () => {
+      cancelAnimationFrame(resizeFrame)
+      resizeFrame = requestAnimationFrame(() => {
+        if (mapContainer.isConnected && mapContainer.clientWidth > 0 && mapContainer.clientHeight > 0) map.resize()
+      })
+    }
+    const resizeObserver = new ResizeObserver(resizeMap)
+    resizeObserver.observe(mapContainer)
+    window.addEventListener("resize", resizeMap, { passive: true })
     map.addControl(new NavigationControl({ showCompass: false }), "top-right")
     map.addControl(new AttributionControl({ compact: true }), "bottom-right")
     const updateOffsetLabels = () => {
@@ -404,6 +416,8 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       updateOffsetLabels()
       updateViewport()
     })
+    map.on("movestart", () => setMapIdle(false))
+    map.on("idle", () => setMapIdle(true))
     map.on("moveend", () => { updateOffsetLabels(); updateViewport() })
     map.on("error", (event) => {
       if (event.error?.message?.toLowerCase().includes("tile") || event.error?.message?.toLowerCase().includes("fetch")) setStatus("offline")
@@ -417,6 +431,9 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     })
 
     return () => {
+      cancelAnimationFrame(resizeFrame)
+      window.removeEventListener("resize", resizeMap)
+      resizeObserver.disconnect()
       markerRefs.current.forEach((marker) => marker.remove())
       markerRefs.current = []
       map.remove()
@@ -629,7 +646,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         <strong>{locale === "ko" ? "아직 지도에 표시할 근거가 없습니다" : "Nothing is mapped yet"}</strong>
         <span>{locale === "ko" ? "출처가 있는 좌표나 경로 형태를 추가하면 표시됩니다. 이름만으로 핀을 만들지 않습니다." : "Add sourced coordinates or route geometry to place this itinerary on the map. Names alone do not create pins."}</span>
       </div>}
-      <div className={`map-status${missingBasemap && status === "ready" ? " map-status-missing" : ""}`} role="status" data-testid="map-status">
+      <div className={`map-status${missingBasemap && status === "ready" ? " map-status-missing" : ""}`} role="status" data-testid="map-status" data-map-idle={mapIdle}>
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
         <span className="map-status-label-full">{mapStatus}</span>
         <span className="map-status-label-compact" aria-hidden="true">{compactMapStatus}</span>
