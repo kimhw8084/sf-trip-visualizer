@@ -730,9 +730,10 @@ test("the missing basemap status opens offline map installation directly", async
       expect(trayBounds).not.toBeNull()
       expect(scrubberBounds).not.toBeNull()
       expect(sheetBounds).not.toBeNull()
+      expect(statusBounds!.height, `Compact status must stay on one row at ${width}px: ${JSON.stringify(statusBounds)}`).toBeLessThan(60)
       const overlaps = (first: NonNullable<typeof statusBounds>, second: NonNullable<typeof trayBounds>) => first.x < second.x + second.width && first.x + first.width > second.x && first.y < second.y + second.height && first.y + first.height > second.y
       expect(overlaps(statusBounds!, trayBounds!)).toBe(false)
-      expect(overlaps(statusBounds!, scrubberBounds!)).toBe(false)
+      expect(overlaps(statusBounds!, scrubberBounds!), JSON.stringify({ width, statusBounds, scrubberBounds, sheetBounds })).toBe(false)
       expect(overlaps(trayBounds!, scrubberBounds!)).toBe(false)
       if (width === 390) await page.screenshot({ path: "evidence/screenshots/offline-map-no-basemap-mobile.png", fullPage: false })
     }

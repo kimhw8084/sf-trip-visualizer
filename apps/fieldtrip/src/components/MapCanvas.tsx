@@ -633,7 +633,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
         <span className="map-status-label-full">{mapStatus}</span>
         <span className="map-status-label-compact" aria-hidden="true">{compactMapStatus}</span>
-        {showOfflineMapAction && <button type="button" className="map-status-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")}>{label(locale, "offlineMaps")}</button>}
+        {showOfflineMapAction && <button type="button" className="map-status-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={14} aria-hidden="true" /><span>{label(locale, "offlineMaps")}</span></button>}
       </div>
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
         <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small>{showOfflineMapAction && <button type="button" className="map-tray-offline-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={15} aria-hidden="true" /></button>}</div>
