@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-29",
+  "candidateCommit": "472fbadf762c615a91297a148dd9cb7ca7b35761",
+  "candidateTree": "94331916d579f32cdd9aaaa9d5cfadf757549627",
+  "scope": "Local Hokkaido PMTiles acceptance; private trip remains in isolated Playwright browser storage and only aggregate test results are recorded here.",
+  "mapPack": {
+    "filename": "hokkaido-2026-11-27.pmtiles",
+    "sizeBytes": 123745726,
+    "sha256": "7ddf32f383d34a1a29d9ca4d2672ac135dca8f2debf48ee16f617810db60a1fa",
+    "storedInRepository": false
+  },
+  "results": {
+    "mapPointFlow": {
+      "passed": 5,
+      "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+      "behavior": "Local regional pack install and estimate placement complete without claiming a verified venue entrance."
+    },
+    "offlineColdReload": {
+      "passed": 1,
+      "project": "chromium",
+      "intentionalSkips": 4,
+      "behavior": "With network disabled, the local app restores five trip dates, map status, and per-date locally stored marker counts."
+    }
+  },
+  "summary": "6 passed, 4 intentional project skips",
+  "provenanceLimit": "The archive does not identify a verifiable vendor build or download URL; freshness remains unknown. This run does not qualify physical-device storage or trip route geometry."
+}
