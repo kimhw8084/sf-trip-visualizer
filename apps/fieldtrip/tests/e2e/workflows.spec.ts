@@ -434,7 +434,7 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
   await page.getByRole("button", { name: "Import draft" }).click()
   await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
   await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
-  await expect(page.locator(".map-status")).toHaveText("Local map · no basemap requests", { timeout: 30_000 })
+  await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests", { timeout: 30_000 })
   await expect(page.getByTestId("map-no-sourced-geometry")).toContainText("Names alone do not create pins")
   const facts = await page.evaluate(async (expectedSourceHash) => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -1108,7 +1108,7 @@ test("supported trip ZIP imports privately and branches its conditional alternat
     await activate(page, readiness.locator("summary"))
   }
   await expect(page.getByText("駅B", { exact: true })).toBeVisible()
-  await expect(page.locator(".map-tray-title small")).toHaveText("0 sourced lines · map view")
+  await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
   await activate(page, page.locator('.activity-card[data-activity-id="ride-1"] .activity-main'))
   const rideInspector = page.locator(".inspector")
   await expect(rideInspector.locator(".transport-reference")).toContainText("stale")
@@ -1495,6 +1495,7 @@ test.describe("private local acceptance (package path only)", () => {
     await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
     await expect.poll(async () => (await page.locator("#plan-pane").boundingBox())?.y ?? 0).toBeGreaterThan(500)
     await expect(page.locator(".map-route-tray")).toBeVisible()
+    await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
     await expect.poll(async () => {
       const [sheet, mapRegion, providerNote, scrubber, mapStatus, routeTray] = await Promise.all([
         page.locator("#plan-pane").boundingBox(),
@@ -2318,8 +2319,8 @@ test.describe("private local acceptance (package path only)", () => {
         await activate(page, dateChips.nth(index))
         await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
       }
-      await expect(page.locator(".map-tray-title small")).toHaveText("0 sourced lines · map view")
-      await expect(page.locator(".map-unknown-note")).toBeVisible()
+      await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
+      await expect(page.getByTestId("map-route-geometry-status")).toBeVisible()
     } finally {
       await context.setOffline(false)
     }

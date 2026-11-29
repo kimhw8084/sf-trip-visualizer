@@ -582,7 +582,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : onlineBasemap ? "OpenStreetMap · route references" : "Local map · no basemap requests"}
       </div>
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
-        <div className="map-tray-title"><span>{day.label}</span><small>{renderableRouteCount} sourced line{renderableRouteCount === 1 ? "" : "s"} · map view</small></div>
+        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status">{routeCount > 0 ? locale === "ko" ? `경로 ${renderableRouteCount}/${routeCount}개 지도화` : `${renderableRouteCount} of ${routeCount} connections have geometry` : `${renderableRouteCount} sourced line${renderableRouteCount === 1 ? "" : "s"} · map view`}</small></div>
         {routeCount ? <>
           {day.legs.slice(0, 3).map((leg) => {
           const segment = leg.segments[0]
@@ -611,7 +611,6 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         </> : <div className="map-tray-empty">No route references are attached to this date.</div>}
         {routeCount > 3 && <span className="map-tray-more">+{routeCount - 3} more connections in the day plan</span>}
       </div>}
-      {renderableRouteCount < routeCount && <div className="map-unknown-note">Some connections are intentionally left without a line.</div>}
     </section>
   )
 }

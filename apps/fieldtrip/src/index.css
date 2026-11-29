@@ -147,7 +147,6 @@ a { color: inherit; }
 .route-tray-copy strong { overflow: hidden; text-overflow: ellipsis; font-size: var(--ft-type-control); font-weight: 590; white-space: nowrap; }
 .route-tray-copy small { color: var(--soft-text); font-size: var(--ft-type-caption); }
 .map-tray-more, .map-tray-empty { display: block; padding: 7px 3px 1px; color: var(--soft-text); font-size: var(--ft-type-caption); }
-.map-unknown-note { position: absolute; left: 14px; bottom: 33%; z-index: 2; padding: 3px 6px; border-radius: 4px; color: var(--soft-text); background: var(--panel); font-size: var(--ft-type-caption); }
 .map-top-controls { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none; }
 .map-top-controls > * { pointer-events: auto; }
 .map-scope-switch { display: flex; padding: 3px; border: 1px solid rgb(0 0 0 / 8%); border-radius: 7px; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); }
@@ -186,7 +185,7 @@ a { color: inherit; }
 .map-pick-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; }
 .map-pick-actions button { min-height: 36px; white-space: nowrap; }
 .map-pick-preview-marker { width: 20px; height: 20px; border: 3px solid #fff; border-radius: 50% 50% 50% 2px; background: var(--foreground); box-shadow: 0 1px 7px rgb(0 0 0 / 48%); transform: rotate(-45deg); }
-.app-shell[data-coordinate-pick="true"] .map-top-controls, .app-shell[data-coordinate-pick="true"] .map-provider-note, .app-shell[data-coordinate-pick="true"] .map-route-tray, .app-shell[data-coordinate-pick="true"] .time-scrubber, .app-shell[data-coordinate-pick="true"] .map-status, .app-shell[data-coordinate-pick="true"] .map-unknown-note, .app-shell[data-coordinate-pick="true"] .map-focus-button { display: none!important; }
+.app-shell[data-coordinate-pick="true"] .map-top-controls, .app-shell[data-coordinate-pick="true"] .map-provider-note, .app-shell[data-coordinate-pick="true"] .map-route-tray, .app-shell[data-coordinate-pick="true"] .time-scrubber, .app-shell[data-coordinate-pick="true"] .map-status, .app-shell[data-coordinate-pick="true"] .map-focus-button { display: none!important; }
 .coordinate-heading-actions { display: flex; align-items: center; gap: 6px; }
 .coordinate-heading-actions button { min-height: 34px; gap: 5px; padding-inline: 8px; font-size: var(--ft-type-caption); white-space: nowrap; }
 
