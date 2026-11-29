@@ -1437,6 +1437,29 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 })
 
 test.describe("private local acceptance (package path only)", () => {
+  test("Sapporo date tabs keep compact dates readable at 390px and 320px", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the local Hokkaido package path.")
+    const dateChips = page.locator(".date-chip:not(.all-days)")
+    await expect(dateChips).toHaveCount(5)
+
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      const fit = await dateChips.evaluateAll((chips) => chips.every((chip) => {
+        const chipRect = chip.getBoundingClientRect()
+        const labels = [...chip.querySelectorAll("span, strong")]
+        return labels.length === 2 && labels.every((label) => {
+          const rect = label.getBoundingClientRect()
+          return rect.left >= chipRect.left && rect.right <= chipRect.right && rect.top >= chipRect.top && rect.bottom <= chipRect.bottom
+        })
+      }))
+      expect(fit).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    }
+
+    const labels = await dateChips.evaluateAll((chips) => chips.map((chip) => ({ date: chip.querySelector("strong")?.textContent, accessibleName: chip.getAttribute("aria-label") })))
+    expect(labels.every(({ date, accessibleName }) => /^\d{1,2}\/\d{1,2}$/.test(date ?? "") && Boolean(accessibleName?.includes(" · ") && /\d{4}/.test(accessibleName)))).toBe(true)
+  })
+
   test("attaches the private V11 sources to the V4 planning draft without merging trip records", async ({ page }) => {
     test.skip(!privatePackagePath || !privateHokkaidoV4Path, "Requires the local private Hokkaido source paths.")
     const source = readFileSync(privateHokkaidoV4Path!, "utf8")

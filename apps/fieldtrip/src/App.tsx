@@ -46,6 +46,10 @@ const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => (
 const id = () => crypto.randomUUID()
 const clockValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
 const shortDate = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`))
+const fullDate = (value: string, locale: Locale) => new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`))
+const compactDate = (value: string, locale: Locale) => locale === "ko"
+  ? `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}`
+  : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`))
 
 function directionsUrl(activity: Activity, place: Trip["places"][number] | undefined, trip: Trip) {
   if (activity.transport?.navigationUrl) return activity.transport.navigationUrl
@@ -1423,8 +1427,8 @@ export default function App() {
             <p>{activeTrip.locale === "ko" ? `${days.length}일` : `${days.length} ${days.length === 1 ? "day" : "days"}`} · {activeTrip.timezone} · <span className="local-pill">{t("private")}</span></p>
           </div>
           <nav className="date-strip" aria-label={t("days")}>
-            {days.map((day, index) => <button type="button" aria-current={day.id === selectedDay.id ? "date" : undefined} className={`date-chip ${day.id === selectedDay.id ? "active" : ""}`} key={day.id} onClick={() => { setSelectedDayId(day.id); setMapAllDates(false); setSelectedLegId(null); setSelectedActivityId(null) }}>
-              <span>{activeTrip.locale === "ko" ? `일 ${index + 1}` : `DAY ${String(index + 1).padStart(2, "0")}`}</span><strong>{shortDate(day.date, activeTrip.locale).split(",").slice(-1)[0].trim()}</strong>
+            {days.map((day, index) => <button type="button" aria-label={`${activeTrip.locale === "ko" ? `일 ${index + 1}` : `Day ${index + 1}`} · ${fullDate(day.date, activeTrip.locale)}`} aria-current={day.id === selectedDay.id ? "date" : undefined} className={`date-chip ${day.id === selectedDay.id ? "active" : ""}`} key={day.id} onClick={() => { setSelectedDayId(day.id); setMapAllDates(false); setSelectedLegId(null); setSelectedActivityId(null) }}>
+              <span>{activeTrip.locale === "ko" ? `일 ${index + 1}` : `DAY ${String(index + 1).padStart(2, "0")}`}</span><strong>{compactDate(day.date, activeTrip.locale)}</strong>
             </button>)}
             {days.length > 1 && <button type="button" className={`date-chip all-days ${mapAllDates ? "active" : ""}`} onClick={() => setMapAllDates((value) => !value)} aria-pressed={mapAllDates}>{t("allDates")}</button>}
           </nav>
