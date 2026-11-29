@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js"
 import { strFromU8, unzipSync, type UnzipFileInfo } from "fflate"
-import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Evidence, EvidenceStatus, FamilyProfile, OpenItem, Place, PreflightTask, Scenario, Segment, TransportMode, Trip } from "./model"
+import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Evidence, EvidenceStatus, FamilyProfile, OpenItem, Place, PreflightTask, RouteLeg, Scenario, Segment, TransportMode, Trip } from "./model"
 
 type Row = Record<string, unknown>
 const MAX_ARCHIVE_BYTES = 10_000_000
@@ -140,6 +140,51 @@ function sourceUrlFor(ids: unknown, evidenceById: Map<string, Evidence>): string
     if (evidence?.sourceUrl && evidence.status === "verified") return evidence.sourceUrl
   }
   return null
+}
+function connectSourceRouteRows(routeRows: Row[], activities: Activity[], dayDate: string, evidenceById: Map<string, Evidence>): RouteLeg[] {
+  const result: RouteLeg[] = []
+  const activeActivities = activities.filter((activity) => activity.status !== "skipped")
+  for (const [routeIndex, route] of routeRows.entries()) {
+    const fromPlaceId = limit(str(route.from_place) || str(route.from), 160)
+    const toPlaceId = limit(str(route.to_place) || str(route.to), 160)
+    if (!fromPlaceId || !toPlaceId || fromPlaceId === toPlaceId) continue
+    const fromIndexes = activeActivities.flatMap((activity, index) => (activity.transport?.toPlaceId ?? activity.placeId) === fromPlaceId ? [index] : [])
+    const toIndexes = activeActivities.flatMap((activity, index) => (activity.transport?.fromPlaceId ?? activity.placeId) === toPlaceId ? [index] : [])
+    const pair = fromIndexes.flatMap((fromIndex) => toIndexes.filter((toIndex) => toIndex > fromIndex).map((toIndex) => ({ fromIndex, toIndex })))
+      .sort((left, right) => (left.toIndex - left.fromIndex) - (right.toIndex - right.fromIndex))[0]
+    if (!pair) continue
+    const fromActivity = activeActivities[pair.fromIndex]
+    const toActivity = activeActivities[pair.toIndex]
+    const routeMode = mode(route.mode)
+    const sourceEvidence = list(route.source_ids).map((sourceId) => evidenceById.get(sourceId)).filter((item): item is Evidence => item !== undefined)
+    const points = Array.isArray(route.geometry) ? route.geometry.map(coordinate).filter((point): point is [number, number] => point !== null).slice(0, 20_000) : []
+    const geometryStatus = str(route.geometry_status).toLowerCase()
+    const geometryAvailable = points.length > 1 && sourceEvidence.some((item) => item.status === "verified") && ["verified", "reference"].includes(geometryStatus)
+    const duration = geometryAvailable ? num(route.duration_min_reference) : null
+    const sourceName = limit(route.id, 240) || `source route ${routeIndex + 1}`
+    const routeIdentity = `${sourceName}:${dayDate}:${routeIndex}`
+    const sourceUrl = sourceUrlFor(route.source_ids, evidenceById)
+    const segment: Segment = {
+      id: `${routeIdentity}:reference`, kind: routeMode === "walk" ? "walk" : routeMode === "unknown" ? "unknown" : "ride", mode: routeMode,
+      fromPlaceId, toPlaceId, departure: null, arrival: null,
+      durationMinutes: duration !== null && duration >= 0 && duration <= 1440 ? duration : null,
+      durationStatus: duration !== null && duration >= 0 && duration <= 1440 ? "estimate" : "unknown",
+      distanceKm: geometryAvailable ? num(route.distance_km) : null,
+      geometry: geometryAvailable ? points : null,
+      geometryQuality: geometryAvailable ? geometryStatus === "verified" ? "verified" : "reference" : "unknown",
+      boardAt: null, exitAt: null, operatorPolicy: null,
+      sourceUrl, sourceName,
+      note: geometryAvailable
+        ? `Imported sourced route reference (${statusText(route.geometry_status)}). Timetable, platform, service, fare and family access are not established by this geometry.`
+        : `Imported route source status: ${statusText(route.geometry_status)}. No verified line is attached; travel time, service, platform, fare and family access remain unknown.`,
+    }
+    result.push({
+      id: routeIdentity, fromActivityId: fromActivity.id, toActivityId: toActivity.id,
+      mode: routeMode, label: `${fromActivity.title} → ${toActivity.title}`, segments: [segment],
+      geometryQuality: segment.geometryQuality, branchKind: "main", continuityGroup: null, reconnectRequired: false,
+    })
+  }
+  return result
 }
 function costLines(source: Row, evidenceById: Map<string, Evidence>): CostLine[] {
   const result: CostLine[] = []
@@ -308,7 +353,8 @@ export function importHokkaidoTripZip(data: Uint8Array): Trip {
     })
     const startTimes = items.map((item) => clock(item.start)).filter((value): value is string => value !== null)
     const endTimes = items.map((item) => clock(item.end)).filter((value): value is string => value !== null)
-    return { id: "day:" + dayDate, date: dayDate, label: "Day " + key, startTime: startTimes[0] ?? null, endTime: endTimes.at(-1) ?? null, protectedWindows: [], lastDeparture: null, activities, legs: [] }
+    const legs = connectSourceRouteRows(routeRows, activities, dayDate, evidenceById)
+    return { id: "day:" + dayDate, date: dayDate, label: "Day " + key, startTime: startTimes[0] ?? null, endTime: endTimes.at(-1) ?? null, protectedWindows: [], lastDeparture: null, activities, legs }
   })
   const created = new Date().toISOString()
   const scenario: Scenario = { id: scenarioId, name: "Maximum plan", parentScenarioId: null, createdAt: created, immutable: true, days, edits: [] }

@@ -5,6 +5,7 @@ import {
   Search, Settings2, Sun, Trash2, Undo2, Upload, WalletCards, X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { MlitRailReference } from "@/components/MlitRailReference"
 import { FileSource, PMTiles, TileType } from "pmtiles"
 import { useTheme } from "@/components/theme-provider"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
@@ -23,6 +24,7 @@ import type { Activity, ActivityKind, AppStore, ConditionalPlan, CostLine, DayPl
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, OfflineMapPackIntegrityError, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
+import { MLIT_RAIL_ATTRIBUTION, MLIT_RAIL_LICENSE_URL, MLIT_RAIL_SOURCE_URL, normalizeMlitStationName, type MlitRailRouteCandidate } from "@/domain/mlit-rail"
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
 import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 
@@ -758,6 +760,111 @@ export default function App() {
     })
     commit(next)
     announce(coveredService ? "Transit shape and published schedule saved in this scenario. Live status is unknown." : "Transit shape saved as a reference. Schedule remains unknown for this date.")
+    return true
+  }
+
+  const saveMlitRailReference = (dayId: string, target: RouteReferenceTarget, candidate: MlitRailRouteCandidate) => {
+    if (!store || !activeTrip || candidate.sourceUrl !== MLIT_RAIL_SOURCE_URL || candidate.licenseUrl !== MLIT_RAIL_LICENSE_URL || candidate.attribution !== MLIT_RAIL_ATTRIBUTION || candidate.archiveSha256 !== "aaf76af133b2e771e538fabc4646d2e443dc1d5a67b221382a28d744e706cc9f" || candidate.geometry.length < 2 || !Number.isFinite(candidate.distanceKm) || candidate.distanceKm <= 0) return false
+    if (candidate.geometry.some(([longitude, latitude]) => !Number.isFinite(longitude) || !Number.isFinite(latitude) || longitude < 139 || longitude > 143 || latitude < 41 || latitude > 45)) return false
+
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (!trip) return false
+    let working = trip.scenarios.find((item) => item.id === trip.activeScenarioId)
+    if (!working) return false
+    if (working.immutable) {
+      working = createScenario(trip, "Working plan")
+      trip.scenarios.push(working)
+      trip.activeScenarioId = working.id
+    }
+    const day = working.days.find((item) => item.id === dayId)
+    if (!day) return false
+
+    let mode: TransportMode
+    let targetId: string
+    let originPlaceId: string
+    let destinationPlaceId: string
+    let activity: Activity | undefined
+    let routeLeg: RouteLeg | undefined
+    if (target.kind === "activity") {
+      targetId = target.activity.id
+      activity = day.activities.find((item) => item.id === targetId)
+      if (!activity?.transport) return false
+      mode = activity.transport.mode
+      originPlaceId = activity.transport.fromPlaceId
+      destinationPlaceId = activity.transport.toPlaceId
+    } else {
+      targetId = target.leg.id
+      routeLeg = day.legs.find((item) => item.id === targetId)
+      if (!routeLeg || routeLeg.segments.length !== 1) return false
+      mode = routeLeg.mode
+      if (routeLeg.segments[0].mode !== "unknown" && routeLeg.segments[0].mode !== mode) return false
+      const fromActivity = day.activities.find((item) => item.id === routeLeg?.fromActivityId)
+      const toActivity = day.activities.find((item) => item.id === routeLeg?.toActivityId)
+      if (!fromActivity || !toActivity) return false
+      originPlaceId = routeLeg.segments[0].fromPlaceId ?? ""
+      destinationPlaceId = routeLeg.segments[0].toPlaceId ?? ""
+    }
+    if (mode !== "rail" && mode !== "metro") return false
+    const originPlace = trip.places.find((item) => item.id === originPlaceId)
+    const destinationPlace = trip.places.find((item) => item.id === destinationPlaceId)
+    if (!originPlace || !destinationPlace) return false
+    if (normalizeMlitStationName(originPlace.localName ?? originPlace.name) !== normalizeMlitStationName(candidate.originName) || normalizeMlitStationName(destinationPlace.localName ?? destinationPlace.name) !== normalizeMlitStationName(candidate.destinationName)) return false
+    if ((mode === "rail" && !["11", "12"].includes(candidate.category)) || (mode === "metro" && candidate.category !== "16")) return false
+
+    const checkedAt = new Date().toISOString()
+    const referenceId = `mlit-rail-reference:${targetId}`
+    const pathEvidenceId = `mlit-rail-path:${id()}`
+    const licenseEvidenceId = `mlit-rail-license:${id()}`
+    const sourceName = `${candidate.routeName} · ${candidate.operatorName} · MLIT N02-25`.slice(0, 240)
+    const evidenceNote = `${candidate.note} Source archive SHA-256: ${candidate.archiveSha256}. ${candidate.attribution} CC BY 4.0 (${candidate.licenseUrl}).`
+    const displayNote = `${candidate.note} ${candidate.attribution} CC BY 4.0.`
+    const pathEvidence: Evidence = {
+      id: pathEvidenceId, field: "transport_geometry", sourceUrl: candidate.sourceUrl, sourceName,
+      observedAt: checkedAt, validUntil: null, status: "unverified", note: evidenceNote,
+    }
+    const licenseEvidence: Evidence = {
+      id: licenseEvidenceId, field: "transport_geometry_license", sourceUrl: candidate.licenseUrl, sourceName: "CC BY 4.0 · National Land Numerical Information",
+      observedAt: checkedAt, validUntil: null, status: "unverified",
+      note: `Public railway infrastructure geometry filtered to the Sapporo region and matched locally by exact station name, line and operator. ${candidate.attribution} Source archive SHA-256: ${candidate.archiveSha256}.`,
+    }
+    const previousGeometryQuality = routeLeg?.geometryQuality ?? activity?.transport?.geometryQuality ?? "unknown"
+    const existing = activity?.segments?.find((item) => [referenceId, `valhalla-route:${targetId}`, `gtfs-route-reference:${targetId}`].includes(item.id)) ?? routeLeg?.segments[0]
+    const reference: Segment = {
+      id: referenceId, kind: "ride", mode,
+      fromPlaceId: originPlaceId, toPlaceId: destinationPlaceId,
+      departure: existing?.departure ?? null, arrival: existing?.arrival ?? null,
+      durationMinutes: existing?.durationMinutes ?? null,
+      durationStatus: existing?.durationStatus ?? "unknown",
+      distanceKm: candidate.distanceKm, geometry: candidate.geometry, geometryQuality: "reference",
+      boardAt: candidate.originName, exitAt: candidate.destinationName,
+      operatorPolicy: null, sourceUrl: candidate.sourceUrl, sourceName,
+      note: displayNote,
+    }
+
+    if (activity?.transport) {
+      activity.segments = [...(activity.segments ?? []).filter((item) => ![referenceId, `valhalla-route:${targetId}`, `gtfs-route-reference:${targetId}`].includes(item.id)), reference]
+      activity.transport.geometryQuality = "reference"
+      activity.transport.sourceUrl = candidate.sourceUrl
+      activity.transport.sourceName = sourceName
+      activity.transport.boardAt = candidate.originName
+      activity.transport.exitAt = candidate.destinationName
+      activity.evidenceIds = [...new Set([...(activity.evidenceIds ?? []), pathEvidenceId, licenseEvidenceId])]
+    } else if (routeLeg) {
+      routeLeg.segments = [reference]
+      routeLeg.geometryQuality = "reference"
+      routeLeg.reconnectRequired = false
+    } else return false
+
+    trip.evidence.push(pathEvidence, licenseEvidence)
+    working.edits.push({
+      id: id(), action: "evidence", activityId: targetId,
+      before: { geometryQuality: previousGeometryQuality, sourceUrl: existing?.sourceUrl ?? null },
+      after: { geometryQuality: "reference", sourceUrl: candidate.sourceUrl, routeName: candidate.routeName, distanceKm: candidate.distanceKm, releaseThrough: candidate.releaseThrough, duration: "unknown", liveStatus: "unknown" },
+      at: checkedAt, reason: "Added a locally matched official rail infrastructure corridor reference.",
+    })
+    commit(next)
+    announce(activeTrip.locale === "ko" ? "공식 선로 참조를 시나리오에 저장했습니다. 소요 시간과 실시간 운행은 미확인입니다." : "Official corridor reference saved to this scenario. Duration and live service remain unknown.")
     return true
   }
 
@@ -1596,7 +1703,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} dayId={selectedDay.id} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
         {toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>}
 
@@ -1952,7 +2059,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, onSetFixed, onSaveOpeningHours, onSavePlaceCoordinate, onBeginCoordinatePick, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onSaveGtfsRouteReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; dayId: string; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onBeginCoordinatePick: (placeId: string) => void; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onSaveGtfsRouteReference: (dayId: string, activityId: string, candidate: GtfsRouteCandidate, source: GtfsRouteSource) => boolean; onOpenRouteSettings: () => void }) {
+function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, onSetFixed, onSaveOpeningHours, onSavePlaceCoordinate, onBeginCoordinatePick, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onSaveGtfsRouteReference, onSaveMlitRailReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; dayId: string; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onBeginCoordinatePick: (placeId: string) => void; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onSaveGtfsRouteReference: (dayId: string, activityId: string, candidate: GtfsRouteCandidate, source: GtfsRouteSource) => boolean; onSaveMlitRailReference: (dayId: string, target: RouteReferenceTarget, candidate: MlitRailRouteCandidate) => boolean; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -2218,6 +2325,7 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
     {activity.transport.operatorPolicy && !activity.segments?.some((segment) => segment.operatorPolicy) && <p className="transport-policy-note">{activity.transport.operatorPolicy}</p>}
     {activity.transport.sourceUrl && !activity.segments?.some((segment) => segment.sourceUrl) && <a className="transport-source-link" href={activity.transport.sourceUrl} target="_blank" rel="noopener noreferrer">{activity.transport.sourceName ?? "Source"} ↗</a>}
     <RouteReferenceControls key={`${activity.id}:${activity.transport.mode}`} target={{ kind: "activity", activity }} locale={locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup} fromCoordinate={origin?.coordinate ?? null} toCoordinate={transportDestination?.coordinate ?? null} onRequestRouteReference={onRequestRouteReference} onOpenRouteSettings={onOpenRouteSettings} />
+    {(activity.transport.mode === "rail" || activity.transport.mode === "metro") && <MlitRailReference originName={origin?.localName ?? origin?.name} destinationName={transportDestination?.localName ?? transportDestination?.name} mode={activity.transport.mode} locale={locale} onApply={(candidate) => onSaveMlitRailReference(dayId, { kind: "activity", activity }, candidate)} />}
     <TransitFeedImporter activity={activity} date={visitDate} locale={locale} fromCoordinate={origin?.coordinate ?? null} toCoordinate={transportDestination?.coordinate ?? null} onApply={(candidate, source) => onSaveGtfsRouteReference(dayId, activity.id, candidate, source)} />
     </> : <>
       <section className="inspector-section opening-hours-section">
@@ -2480,18 +2588,20 @@ function TransitFeedImporter({ activity, date, locale, fromCoordinate, toCoordin
   </details>
 }
 
-function LegInspector({ trip, leg, locale, routeProviderEndpoint, routeLookup, onRequestRouteReference, onOpenRouteSettings }: { trip: Trip; leg: RouteLeg; locale: Locale; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onOpenRouteSettings: () => void }) {
+function LegInspector({ trip, dayId, leg, locale, routeProviderEndpoint, routeLookup, onRequestRouteReference, onSaveMlitRailReference, onOpenRouteSettings }: { trip: Trip; dayId: string; leg: RouteLeg; locale: Locale; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onSaveMlitRailReference: (dayId: string, target: RouteReferenceTarget, candidate: MlitRailRouteCandidate) => boolean; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
+  const segment = leg.segments[0]
   const from = trip.scenarios.flatMap((scenario) => scenario.days).flatMap((day) => day.activities).find((activity) => activity.id === leg.fromActivityId)
   const to = trip.scenarios.flatMap((scenario) => scenario.days).flatMap((day) => day.activities).find((activity) => activity.id === leg.toActivityId)
-  const fromPlace = trip.places.find((place) => place.id === (from?.placeId ?? from?.transport?.fromPlaceId))
-  const toPlace = trip.places.find((place) => place.id === (to?.placeId ?? to?.transport?.toPlaceId))
-  return <div className="inspector-body"><p className="inspector-reason">{from?.title ?? t("unknown")} → {to?.title ?? t("unknown")}</p>
+  const fromPlace = trip.places.find((place) => place.id === segment?.fromPlaceId)
+  const toPlace = trip.places.find((place) => place.id === segment?.toPlaceId)
+  return <div className="inspector-body"><p className="inspector-reason">{fromPlace?.name ?? from?.title ?? t("unknown")} → {toPlace?.name ?? to?.title ?? t("unknown")}</p>
     {leg.segments.map((segment) => <section className="segment-detail" key={segment.id}><div className="segment-title"><span>{segment.mode} · {segment.kind}</span><span className={`evidence-pill ${segment.geometryQuality}`}>{segment.geometryQuality}</span></div>
       <dl className="inspector-facts"><div><dt>{t("depart")}</dt><dd>{segment.departure ?? "—"}</dd></div><div><dt>{t("arrive")}</dt><dd>{segment.arrival ?? "—"}</dd></div><div><dt>{t("duration")}</dt><dd>{segment.durationMinutes === null ? t("unknown") : `~${Math.round(segment.durationMinutes)} min · ${segment.durationStatus}`}</dd></div><div><dt>{t("boarding")}</dt><dd>{segment.boardAt ?? t("unknown")}</dd></div><div><dt>{t("exit")}</dt><dd>{segment.exitAt ?? t("unknown")}</dd></div></dl>
       <p>{segment.note || t("noEvidence")}</p>{segment.sourceUrl && <a href={segment.sourceUrl} target="_blank" rel="noopener noreferrer">{segment.sourceName ?? "Route source"} ↗</a>}
     </section>)}
     <RouteReferenceControls key={`${leg.id}:${leg.mode}`} target={{ kind: "leg", leg }} locale={locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup} fromCoordinate={fromPlace?.coordinate ?? null} toCoordinate={toPlace?.coordinate ?? null} onRequestRouteReference={onRequestRouteReference} onOpenRouteSettings={onOpenRouteSettings} />
+    {(leg.mode === "rail" || leg.mode === "metro") && leg.segments.length === 1 && <MlitRailReference originName={fromPlace?.localName ?? fromPlace?.name} destinationName={toPlace?.localName ?? toPlace?.name} mode={leg.mode} locale={locale} onApply={(candidate) => onSaveMlitRailReference(dayId, { kind: "leg", leg }, candidate)} />}
     {leg.reconnectRequired && <div className="route-warning"><CircleHelp size={15} /> {t("unknownRoute")}</div>}
     <p className="inspector-private">{trip.timezone} · {t("plannedOnly")}</p>
   </div>

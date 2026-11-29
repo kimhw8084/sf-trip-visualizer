@@ -156,6 +156,9 @@ a { color: inherit; }
 .route-tray-copy strong { overflow: hidden; text-overflow: ellipsis; font-size: var(--ft-type-control); font-weight: 590; white-space: nowrap; }
 .route-tray-copy small { color: var(--soft-text); font-size: var(--ft-type-caption); }
 .map-tray-more, .map-tray-empty { display: block; padding: 7px 3px 1px; color: var(--soft-text); font-size: var(--ft-type-caption); }
+.map-tray-more { width: 100%; min-height: 32px; display: flex; align-items: center; border: 0; background: transparent; text-align: left; cursor: pointer; text-underline-offset: 3px; }
+.map-tray-more:hover { color: var(--foreground); text-decoration: underline; }
+.map-tray-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .map-top-controls { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none; }
 .map-top-controls > * { pointer-events: auto; }
 .map-scope-switch { display: flex; padding: 3px; border: 1px solid rgb(0 0 0 / 8%); border-radius: 7px; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); }
@@ -427,6 +430,17 @@ a { color: inherit; }
 .gtfs-candidate-stops > :last-child { text-align: right; }
 .gtfs-candidate-stops small { display: block; color: var(--soft-text); font-variant-numeric: tabular-nums; }
 .gtfs-candidate-list .button { width: fit-content; min-height: 40px; margin-top: 2px; }
+.mlit-rail-reference { display: grid; justify-items: start; gap: 8px; margin: 10px 0 3px; padding-top: 10px; border-top: 1px solid var(--line); }
+.mlit-rail-results { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.mlit-rail-boundary, .mlit-rail-empty { margin: 0; color: var(--soft-text); font-size: var(--ft-type-micro); line-height: 1.5; }
+.mlit-rail-candidate { display: grid; gap: 5px; width: 100%; padding: 9px 0; border-top: 1px solid var(--line); }
+.mlit-rail-candidate-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: var(--ft-type-caption); }
+.mlit-rail-candidate-head span, .mlit-rail-candidate > small, .mlit-rail-attribution { color: var(--soft-text); font-size: var(--ft-type-micro); line-height: 1.45; }
+.mlit-rail-candidate > p { margin: 0; font-size: var(--ft-type-micro); line-height: 1.45; }
+.mlit-rail-candidate > .button { width: fit-content; min-height: 40px; margin-top: 3px; }
+.mlit-rail-applied { color: var(--soft-text); }
+.mlit-rail-attribution { margin: 2px 0 0; overflow-wrap: anywhere; }
+.mlit-rail-attribution a { color: inherit; text-underline-offset: 2px; }
 
 .sheet-grip { display: none; }
 .special-panel { min-height: 0; flex: 1; overflow: auto; padding: 20px 18px 30px; }
@@ -695,6 +709,7 @@ a { color: inherit; }
   .map-tray-title { padding-bottom: 5px; font-size: var(--ft-type-caption); }
   .map-tray-title small { font-size: var(--ft-type-micro); }
   .route-tray-row { gap: 6px; padding: 5px 3px; }
+  .map-tray-more { min-height: 40px; }
   .route-tray-mark { width: 16px; height: 16px; flex-basis: 16px; font-size: var(--ft-type-control); }
   .route-tray-copy strong { font-size: var(--ft-type-caption); }
   .route-tray-copy small { font-size: var(--ft-type-micro); }

@@ -81,6 +81,23 @@ describe("interchange trip package import", () => {
     expect(trip.scenarios[0].days[0].legs).toHaveLength(0)
   })
 
+  it("connects sourced route rows to matching itinerary stops while keeping unverified geometry and timing unknown", () => {
+    const trip = importV11TripZip(packageBytes({
+      "itinerary.json": { "2027-02-01": { date: "2027-02-01", activities: [
+        { id: "stop-a", mode: "stay", from_place: "station-a", to_place: "station-a", start: "09:00", duration_min: 20, priority: "P1", timing_status: "planned_target", title_ko: "Origin" },
+        { id: "stop-b", mode: "stay", from_place: "station-b", to_place: "station-b", start: "10:00", duration_min: 20, priority: "P1", timing_status: "planned_target", title_ko: "Destination" },
+      ] } },
+    }))
+    const [leg] = trip.scenarios[0].days[0].legs
+    expect(leg).toMatchObject({ fromActivityId: "stop-a", toActivityId: "stop-b", mode: "rail", geometryQuality: "unknown", reconnectRequired: false })
+    expect(leg.segments[0]).toMatchObject({
+      kind: "ride", mode: "rail", fromPlaceId: "station-a", toPlaceId: "station-b",
+      departure: null, arrival: null, durationMinutes: null, distanceKm: null,
+      geometry: null, geometryQuality: "unknown", sourceUrl: null,
+    })
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [trip] }).success).toBe(true)
+  })
+
   it("imports only explicitly sourced object coordinates and excludes candidate or legacy centroids", () => {
     const trip = importV11TripZip(packageBytes({
       "places.json": [

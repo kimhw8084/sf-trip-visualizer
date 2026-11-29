@@ -10,17 +10,30 @@
     "stationFeatures": 10234
   },
   "localPrivatePackageAggregate": {
+    "totalRouteReferences": 85,
     "railAndMetroRouteReferences": 11,
     "placeNamesMatchingAStationNameExactly": 8,
-    "sourceAcceptedPlacePointsWithin250mOfAnyStationGeometry": 3
+    "sourceAcceptedPlacePointsWithin250mOfAnyStationGeometry": 3,
+    "uniqueSameLineOperatorCorridorCandidates": 3,
+    "uniqueLineOperatorPairs": 2,
+    "tripGeometryWritesApplied": 0
   },
   "conservativeMatching": {
-    "normalization": "Unicode NFKC, Japanese lowercase, remove terminal 駅 and whitespace/common punctuation",
-    "routeEndpointNamesMatchingOfficialStationNames": 0,
+    "normalization": "Resolve route endpoint IDs through the private package's places.json name_ja, then Unicode NFKC, Japanese lowercase, remove terminal 駅 and whitespace/common punctuation. No fuzzy matching or coordinates.",
+    "routeEndpointNamesMatchingOfficialStationNames": 6,
     "routeTextMatchingAnOfficialLineNameExactly": 0,
-    "routePairsMatchingDistinctStationsOnTheSameOfficialLine": 0,
-    "tripRouteGeometryUpgrades": 0
+    "routePairsMatchingDistinctStationsOnTheSameOfficialLine": 3,
+    "tripRouteGeometryUpgrades": 0,
+    "automaticPromotion": false,
+    "privateLabelsIdsCoordinatesAndPairsRetained": false
   },
-  "interpretation": "Some place-name and proximity candidates exist, but they do not establish ordered trip endpoints on the same line. The comparisons are not sufficient to promote geometry. All private route geometry remains unknown.",
-  "privacy": "Private package strings and coordinates were processed locally and are not included in this artifact."
+  "integration": {
+    "regionalAsset": "apps/fieldtrip/public/data/mlit-sapporo-rail.json",
+    "sectionFeatures": 400,
+    "stationFeatures": 176,
+    "applyRequiresUserAction": true,
+    "activeTripDataChangedDuringAudit": false
+  },
+  "interpretation": "The prior audit incorrectly compared route endpoint IDs to station names. After resolving IDs through the private package's Japanese place-name dictionary, exactly three unique station-pair references share a unique official line/operator corridor. This produces reviewable local candidates only. The private package was not changed; schedules, duration, platforms, service, fares and access remain unknown.",
+  "privacy": "Private package names, IDs, coordinates, routes and bookings are excluded. This aggregate record stores only counts and the official public archive metadata."
 }

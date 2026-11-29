@@ -251,6 +251,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const coordinatePickingRef = useRef(coordinatePicking)
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
   const [mapViewport, setMapViewport] = useState<{ center: string; zoom: string }>({ center: "", zoom: "" })
+  const [expandedRouteDayId, setExpandedRouteDayId] = useState<string | null>(null)
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
   const shownDaysRef = useRef(shownDays)
   const activePlaces = useMemo(() => {
@@ -271,6 +272,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const transportActivities = day.activities.filter((activity) => activity.status !== "skipped" && activity.transport)
     .sort((left, right) => Number(right.id === selectedActivityId) - Number(left.id === selectedActivityId))
   const routeCount = day.legs.length + transportActivities.length
+  const expandedRouteList = expandedRouteDayId === day.id
   const renderableRouteCount = day.legs.filter((leg) => leg.segments.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
     + transportActivities.filter((activity) => activity.segments?.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
   const routeGeometrySummary = routeCount > 0
@@ -629,18 +631,18 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
         <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small>{showOfflineMapAction && <button type="button" className="map-tray-offline-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={15} aria-hidden="true" /></button>}</div>
         {routeCount ? <>
-          {day.legs.slice(0, 3).map((leg) => {
+          {(expandedRouteList ? day.legs : day.legs.slice(0, 3)).map((leg) => {
           const segment = leg.segments[0]
           const timing = connectionTiming(day, leg)
           const time = timing.departure && timing.arrival ? `${timing.timingSource === "planned" ? "Plan " : ""}depart ${timing.departure} · arrive ${timing.arrival}` : "Depart — · arrive —"
           const duration = timing.durationMinutes == null ? "duration unknown" : `${Math.round(timing.durationMinutes)} min${leg.segments.some((item) => item.durationStatus === "estimate") ? " reference" : ""}`
           const geometry = segment?.geometryQuality === "reference" ? "Route reference" : segment?.geometryQuality === "schematic" ? "Schematic relation" : "Geometry unknown"
-          return <button type="button" className={`route-tray-row${leg.id === selectedLegId ? " active" : ""}`} key={leg.id} onClick={() => onSelectLeg(leg.id)}>
+          return <button type="button" className={`route-tray-row${leg.id === selectedLegId ? " active" : ""}`} data-leg-id={leg.id} key={leg.id} onClick={() => onSelectLeg(leg.id)}>
             <span className="route-tray-mark" aria-hidden="true">↗</span>
             <span className="route-tray-copy"><strong>{leg.label}</strong><small>{time} · {duration} · {geometry}</small></span>
           </button>
           })}
-          {day.legs.length < 3 && transportActivities.slice(0, 3 - day.legs.length).map((activity) => {
+          {(expandedRouteList ? transportActivities : transportActivities.slice(0, Math.max(0, 3 - day.legs.length))).map((activity) => {
             const segment = activity.segments?.find((item) => item.geometry && item.geometry.length > 1)
             const departure = segment?.departure ?? activity.targetStart
             const arrival = segment?.arrival ?? activity.targetEnd
@@ -648,13 +650,13 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
             const duration = segment?.durationMinutes === null || segment?.durationMinutes === undefined ? "duration unknown" : `${Math.round(segment.durationMinutes)} min${segment.durationStatus === "estimate" ? " estimate" : ""}`
             const quality = segment?.geometryQuality ?? activity.transport?.geometryQuality
             const geometry = quality === "reference" ? "Route reference" : quality === "verified" ? "Verified geometry" : quality === "schematic" ? "Schematic relation" : "Geometry unknown"
-            return <button type="button" className={`route-tray-row${activity.id === selectedActivityId ? " active" : ""}`} key={activity.id} onClick={() => onSelectActivity(activity.id)}>
+            return <button type="button" className={`route-tray-row${activity.id === selectedActivityId ? " active" : ""}`} data-activity-id={activity.id} key={activity.id} onClick={() => onSelectActivity(activity.id)}>
               <span className="route-tray-mark" aria-hidden="true">↗</span>
               <span className="route-tray-copy"><strong>{activity.title}</strong><small>{time} · {duration} · {geometry}</small></span>
             </button>
           })}
         </> : <div className="map-tray-empty">No route references are attached to this date.</div>}
-        {routeCount > 3 && <span className="map-tray-more">+{routeCount - 3} more connections in the day plan</span>}
+          {routeCount > 3 && <button type="button" className="map-tray-more" aria-expanded={expandedRouteList} onClick={() => setExpandedRouteDayId(expandedRouteList ? null : day.id)}>{expandedRouteList ? (locale === "ko" ? "경로 접기" : "Show fewer routes") : locale === "ko" ? `경로 ${routeCount - 3}개 더 보기` : `Show all ${routeCount} route references`}</button>}
       </div>}
     </section>
   )
