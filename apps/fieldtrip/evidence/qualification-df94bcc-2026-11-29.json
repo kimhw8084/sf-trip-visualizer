@@ -1,0 +1,72 @@
+{
+  "date": "2026-11-29",
+  "rootCommit": "df94bcc95e20904883a86a6f21ef2611472e98bd",
+  "candidateSite": {
+    "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "version": 3,
+    "sourceCommit": "608a884c05c5d5f18b9fe5fd9c3c5d19b8cc5922",
+    "deploymentId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgdep_31ca68cfa8f08191b7eb84e77dec0459",
+    "status": "succeeded; ready",
+    "access": "custom owner-only; one allowed owner account, zero groups, zero external visitors",
+    "archiveContainsPrivateTripOrMapData": false,
+    "ownerMobilePreview": "Loaded after approved sign-in and displayed a Hokkaido itinerary already in local IndexedDB. In-app trip title retains a V13 label, which does not establish the imported source ZIP version."
+  },
+  "rootTree": "4bb598a6cd2b7c646fd35d0810ae0ceb133d4db3",
+  "appTree": "a750a0020c123e207592f3c9300e5ac1da0257a2",
+  "sourceTree": "a1559064d2e7202c4ba7b67a13ffd15353a4089d",
+  "testTree": "764cd11580ab12f1dde904578d8b471638bf9ded",
+  "build": "passed; large-chunk warning remains",
+  "lint": "passed",
+  "typecheck": "passed",
+  "unit": {
+    "passed": 82,
+    "skipped": 1,
+    "failed": 0
+  },
+  "browser": {
+    "projects": [
+      "chromium",
+      "tablet-webkit",
+      "firefox",
+      "webkit",
+      "mobile-webkit"
+    ],
+    "scheduled": 235,
+    "passed": 195,
+    "conditionalSkips": 40,
+    "failed": 0,
+    "privateInputs": [
+      "Hokkaido V4 acceptance draft",
+      "Hokkaido V11 compatibility ZIP",
+      "Hokkaido V16.38 current trip and research ZIP",
+      "Hokkaido V16.42 source handoff",
+      "user-supplied Hokkaido regional PMTiles"
+    ]
+  },
+  "focusedRegressions": {
+    "mapProviderTargetCollision": {
+      "chromium": "passed",
+      "webkit": "passed"
+    },
+    "actualHokkaidoPackOfflineReload": {
+      "chromium": "1 passed; network disabled"
+    }
+  },
+  "performanceEvidence": "performance-smoke-df94bcc-2026-11-29.json",
+  "privateVisualReview": "Actual Hokkaido desktop and mobile captures were inspected from temporary local files; no private itinerary screenshot is committed.",
+  "knownGaps": [
+    "Sapporo baseline has 0 of 85 route references with measured geometry and 0 of 83 transport activities with known geometry.",
+    "All 13 imported reservation records remain planned or unconfirmed.",
+    "The regional map pack has no trusted vendor build ID or freshness checksum.",
+    "Family access and a real family sync endpoint are not configured.",
+    "Physical iPhone/iPad and manual VoiceOver qualification remain incomplete.",
+    "Competitor task comparison is not measurable because task boundaries and timing differ."
+  ],
+  "privacy": {
+    "tripAndBookingDataInRepository": false,
+    "tripAndBookingDataInSiteArchive": false,
+    "privateScreenshotsCommitted": false,
+    "legacyProductionChanged": false,
+    "upstreamMainChanged": false
+  }
+}

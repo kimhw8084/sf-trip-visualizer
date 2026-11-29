@@ -8,292 +8,660 @@
     "truthAuthority": "Current canonical data and release manifests at the recorded commit. README and historical handoff counts are not the authority."
   },
   "canonicalData": {
-    "tripSource": { "path": "data/phase7_app_data.json", "sha256": "e3573ad0890f7b0019d471984c8321cdd234c90ce69d70f011f0df27ac30bc16" },
-    "geometryCache": { "path": "data/route_geometry_cache.json", "sha256": "340879a7c59fce5fec3fcdac5c8e35ec2a6a791100b0001be8d7e8c6c964f878" },
-    "counts": { "places": 39, "photos": 117, "timelineCards": 93, "routeLegs": 24, "routes": 1, "dates": 11, "freshnessRecords": 17, "geometryEntries": 24 },
+    "tripSource": {
+      "path": "data/phase7_app_data.json",
+      "sha256": "e3573ad0890f7b0019d471984c8321cdd234c90ce69d70f011f0df27ac30bc16"
+    },
+    "geometryCache": {
+      "path": "data/route_geometry_cache.json",
+      "sha256": "340879a7c59fce5fec3fcdac5c8e35ec2a6a791100b0001be8d7e8c6c964f878"
+    },
+    "counts": {
+      "places": 39,
+      "photos": 117,
+      "timelineCards": 93,
+      "routeLegs": 24,
+      "routes": 1,
+      "dates": 11,
+      "freshnessRecords": 17,
+      "geometryEntries": 24
+    },
     "legacyFastQualification": "PASS"
   },
   "features": [
     {
       "id": "TRIP-001",
       "area": "Trip library and dates",
-      "sourcePaths": ["src/app_phase7.js", "data/phase7_app_data.json", "src/atlas_state.js"],
+      "sourcePaths": [
+        "src/app_phase7.js",
+        "data/phase7_app_data.json",
+        "src/atlas_state.js"
+      ],
       "baselineBehavior": "Canonical trip presents 11 dated day plans, 93 timeline cards and a single SF trip identity; historical app state is browser-local.",
       "decision": "replace",
       "migration": "Canonical records are mapped into a private IndexedDB trip with a lossless source payload and immutable Maximum plan for explicit migration/regression only. A fresh install creates a neutral empty local trip with no legacy itinerary data. Its one-day metadata is grammatically singular, and scenario/all-date controls stay hidden until useful; the plan pane owns the single empty-state instruction. The V16.38 private Hokkaido ZIP is the current five-day typed Sapporo trip and field-research input; its 47 allowlisted files match V16.22 byte-for-byte. The V16.42 PDF-generator ZIP contains a six-page field book labeled V16.38 and 32 route references without geometry or source IDs; Fieldtrip retains those as source-only documents. The older V11 ZIP remains a compatibility fixture. The handoff ZIP contains HOKKAIDO_ACCEPTANCE.md; its V4 planning table is extracted to /tmp and imported as a separate acceptance draft. A synthetic Portland family fixture drives generic cross-browser workflows; SF is retained only for migration and map-pack regression.",
-      "acceptance": ["tests/domain.test.ts: legacy source hashes and dynamic migration counts; first-run date is local, empty, schema-valid and contains no legacy payload", "tests/e2e/workflows.spec.ts: five-browser fresh-trip copy, singular day count, no premature scenario/all-date controls or duplicate map empty note; current private Hokkaido research ZIP, older V11 compatibility import, supplied V4 five-day draft, synthetic Portland UI, and map/timeline/inspector linkage", "tests/e2e/legacy-regression-fixture.ts: explicit SF migration and local SF PMTiles regression"],
+      "acceptance": [
+        "tests/domain.test.ts: legacy source hashes and dynamic migration counts; first-run date is local, empty, schema-valid and contains no legacy payload",
+        "tests/e2e/workflows.spec.ts: five-browser fresh-trip copy, singular day count, no premature scenario/all-date controls or duplicate map empty note; current private Hokkaido research ZIP, older V11 compatibility import, supplied V4 five-day draft, synthetic Portland UI, and map/timeline/inspector linkage",
+        "tests/e2e/legacy-regression-fixture.ts: explicit SF migration and local SF PMTiles regression"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-002",
       "area": "Timeline, ordering and priority",
-      "sourcePaths": ["src/planner-core.mjs", "src/app_phase7.js", "data/phase7_app_data.json", "tests/planner-core.test.mjs"],
+      "sourcePaths": [
+        "src/planner-core.mjs",
+        "src/app_phase7.js",
+        "data/phase7_app_data.json",
+        "tests/planner-core.test.mjs"
+      ],
       "baselineBehavior": "Source cards carry schedule windows, kind, tier, dependencies and branch metadata; core planner propagates duration/order and reports fixed-anchor conflicts.",
       "decision": "improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/scenarios.ts", "apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/index.css"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/scenarios.ts",
+        "apps/fieldtrip/src/domain/schedule.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/index.css"
+      ],
       "migration": "Timeline is rebuilt in React; immutable baseline and scenario ordering retain fixed activities. Skipping a fixed or core event requires explicit confirmation. New connections created by changes are unknown until sourced. Drop-first recommendations now place optional ahead of strong activities, protect fixed/core/recovery items, down-rank prerequisites, and prefer later timed stops when otherwise tied.",
-      "acceptance": ["apps/fieldtrip/tests/domain.test.ts: fixed anchors, protected rest, fixed skip confirmation, reorder, missing-route checks and priority-aware drop-first ordering", "apps/fieldtrip/tests/private-package.test.ts: source LOCK markers remain fixed, local optional skip preserves baseline, records diff and leaves reconnection unknown", "apps/fieldtrip/tests/e2e/workflows.spec.ts: scenario skip, fixed optional confirmation and baseline return"],
+      "acceptance": [
+        "apps/fieldtrip/tests/domain.test.ts: fixed anchors, protected rest, fixed skip confirmation, reorder, missing-route checks and priority-aware drop-first ordering",
+        "apps/fieldtrip/tests/private-package.test.ts: source LOCK markers remain fixed, local optional skip preserves baseline, records diff and leaves reconnection unknown",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: scenario skip, fixed optional confirmation and baseline return"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-003",
       "area": "Route reference geometry",
-      "sourcePaths": ["data/route_geometry_cache.json", "data/route_geometry_manifest.json", "data/phase7_app_data.json", "scripts/cache_route_geometry.py", "tests/test_route_truth.py"],
-      "sourceUrls": ["https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html", "https://nlftp.mlit.go.jp/ksj/other/agreement.html", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N07-v2_0.html"],
+      "sourcePaths": [
+        "data/route_geometry_cache.json",
+        "data/route_geometry_manifest.json",
+        "data/phase7_app_data.json",
+        "scripts/cache_route_geometry.py",
+        "tests/test_route_truth.py"
+      ],
+      "sourceUrls": [
+        "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+        "https://nlftp.mlit.go.jp/ksj/other/agreement.html",
+        "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N07-v2_0.html"
+      ],
       "baselineBehavior": "Cached public network-following geometry is attached to some walk/car connections; ferry and omitted legs carry explicit limits. Geometry is not live navigation.",
       "decision": "keep and improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/mlit-rail.ts", "apps/fieldtrip/src/components/MlitRailReference.tsx", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/public/data/mlit-sapporo-rail.json", "apps/fieldtrip/scripts/build-mlit-sapporo-rail.mjs", "apps/fieldtrip/MLIT_N02_25_ATTRIBUTION.md", "apps/fieldtrip/TRANSIT_FEEDS.md"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/mlit-rail.ts",
+        "apps/fieldtrip/src/components/MlitRailReference.tsx",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/public/data/mlit-sapporo-rail.json",
+        "apps/fieldtrip/scripts/build-mlit-sapporo-rail.mjs",
+        "apps/fieldtrip/MLIT_N02_25_ATTRIBUTION.md",
+        "apps/fieldtrip/TRANSIT_FEEDS.md"
+      ],
       "migration": "The exact geometry cache is retained in the SF trip export payload and validated OSM reference lines are rendered in MapLibre. Unsupported connections stay line-free. Optional user-configured Valhalla requests, local user-supplied GTFS imports, and local MLIT N02-25 rail matching add references to an editable scenario only after endpoint review. GTFS imports stay on-device, preserve feed hash/attribution/license evidence, select active service only when the feed calendar covers the date, and never claim live operation. The locally processed N02-25 Sapporo asset contains 400 rail sections and 176 stations under CC BY 4.0. The 85 source route rows in the V11 package are linked to 93 chronological day legs by exact place IDs; timing and route geometry remain unknown unless a traveler chooses a separately matched corridor. Exact Japanese station names, shared line and operator resolve three unique candidates from those route records. Results are never applied automatically; an explicit action saves only reference geometry, source/license evidence and an audit entry to an editable scenario. The immutable baseline remains unchanged. The official 2022 N07 bus dataset is per-operator context, not a line/trip shape, and is not adopted as itinerary geometry. Operator schedules, duration, platform, family access, fares and live status remain unknown.",
-      "acceptance": ["tests/domain.test.ts: source bytes and SHA-256 plus geometry-reference Today warning", "tests/valhalla.test.ts: HTTPS/local endpoint validation, polyline6 decoding and response handling", "tests/gtfs.test.ts: UTF-8/CSV parsing, ordered stop/shape matching, service dates/exceptions, extended service-day times, mode taxonomy, and rejection of unsupported/mismatched modes", "tests/mlit-rail.test.ts: exact station-label normalization, mode separation, disconnected network rejection, official source archive matching, and (with FIELDTRIP_HOKKAIDO_V11_PATH) exactly three unique private-trip candidates without retaining private fields", "tests/e2e/workflows.spec.ts: synthetic Valhalla and GTFS flows; private V11 MLIT candidate review and scenario-only apply across Chromium, Firefox, desktop/tablet WebKit and mobile WebKit; source/license evidence and immutable baseline", "evidence/mlit-sapporo-qualification-2026-11-29.json: exact source/test SHA, browser/unit counts, data-privacy aggregate, reproducible rail-asset hash and release boundary"],
+      "acceptance": [
+        "tests/domain.test.ts: source bytes and SHA-256 plus geometry-reference Today warning",
+        "tests/valhalla.test.ts: HTTPS/local endpoint validation, polyline6 decoding and response handling",
+        "tests/gtfs.test.ts: UTF-8/CSV parsing, ordered stop/shape matching, service dates/exceptions, extended service-day times, mode taxonomy, and rejection of unsupported/mismatched modes",
+        "tests/mlit-rail.test.ts: exact station-label normalization, mode separation, disconnected network rejection, official source archive matching, and (with FIELDTRIP_HOKKAIDO_V11_PATH) exactly three unique private-trip candidates without retaining private fields",
+        "tests/e2e/workflows.spec.ts: synthetic Valhalla and GTFS flows; private V11 MLIT candidate review and scenario-only apply across Chromium, Firefox, desktop/tablet WebKit and mobile WebKit; source/license evidence and immutable baseline",
+        "evidence/mlit-sapporo-qualification-2026-11-29.json: exact source/test SHA, browser/unit counts, data-privacy aggregate, reproducible rail-asset hash and release boundary"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-004",
       "area": "Map providers and route line styling",
-      "sourcePaths": ["src/planner-map.mjs", "src/vector_entry.js", "src/map_shell_template.html", "manifests/basemap_provider_manifest.json", "manifests/map_first_basemap_manifest.json"],
+      "sourcePaths": [
+        "src/planner-map.mjs",
+        "src/vector_entry.js",
+        "src/map_shell_template.html",
+        "manifests/basemap_provider_manifest.json",
+        "manifests/map_first_basemap_manifest.json"
+      ],
       "baselineBehavior": "Legacy map-first Smart view uses a local PMTiles vector pack, fonts and sprites; optional providers include external imagery. The old planner has a separate online map implementation.",
       "decision": "replace",
       "migration": "MapLibre is used in a newly composed workspace with a neutral base, valid light/dark raster paint, per-day identity color, overlap offsets, selected-line emphasis and direction arrows. It starts with no external basemap source; loading OSM is an explicit opt-in with viewport disclosure, and a user-supplied licensed PMTiles pack renders locally.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: all five browser projects verify zero OSM tile requests by default and requests only after explicit opt-in", "tests/e2e/workflows.spec.ts: Chromium, Firefox and WebKit map workflow", "synthetic Valhalla map-ready assertion and rendered route line evidence/screenshots/valhalla-route-map-desktop.png"],
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts: all five browser projects verify zero OSM tile requests by default and requests only after explicit opt-in",
+        "tests/e2e/workflows.spec.ts: Chromium, Firefox and WebKit map workflow",
+        "synthetic Valhalla map-ready assertion and rendered route line evidence/screenshots/valhalla-route-map-desktop.png"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-005",
       "area": "Map/timeline/inspector synchronization and time scrubber",
-      "sourcePaths": ["src/app_phase7.js", "src/atlas_state.js", "src/atlas_messages.js", "src/map_shell_template.html"],
+      "sourcePaths": [
+        "src/app_phase7.js",
+        "src/atlas_state.js",
+        "src/atlas_messages.js",
+        "src/map_shell_template.html"
+      ],
       "baselineBehavior": "Day, active place and map state are linked in the map-first app. Timeline and map have separate legacy UI paths.",
       "decision": "improve",
       "migration": "React selection synchronizes itinerary cards, map features and the inspector; the scrubber is explicitly planned time and does not imply live location.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: map, timeline and inspector stay linked"],
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts: map, timeline and inspector stay linked"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-006",
       "area": "Transfer segments and timing",
-      "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "data/route_geometry_cache.json", "tests/planner-core.test.mjs"],
+      "sourcePaths": [
+        "src/planner-core.mjs",
+        "data/phase7_app_data.json",
+        "data/route_geometry_cache.json",
+        "tests/planner-core.test.mjs"
+      ],
       "baselineBehavior": "Core planner distinguishes travel, waits, manual buffers, same-place activities and fixed anchors. Some older Google planner estimates use straight-line factors and missing routes can be treated as zero in its legacy schedule path.",
       "decision": "improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/domain/fieldtrip-interchange.ts", "apps/fieldtrip/src/App.tsx"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/schedule.ts",
+        "apps/fieldtrip/src/domain/fieldtrip-interchange.ts",
+        "apps/fieldtrip/src/App.tsx"
+      ],
       "migration": "Ride/walk/wait/transfer/buffer and unknown are separate segment kinds. Supported Hokkaido ZIP sublegs map to typed activity segments; route references match both older from/to and newer from_place/to_place keys. Unsupported modes, absent duration and geometry remain unknown. The latest package contains 85 route references, all unmeasured. Unsourced baseline route gaps remain unknown rather than blocking, while a real branch reconnection or sourced-endpoint mismatch can block execution. Touching/overlapping planned windows without a route or known travel time are summarized as day-level unknown transfer/recovery buffer risk. Imported timetable options and boarding cutoffs remain non-live references. Today derives a planned board-by time only when a planned departure target exists, handles previous-day rollover, and says when the exact target time is unknown.",
-      "acceptance": ["apps/fieldtrip/tests/domain.test.ts: unknown duration is not zero or a false blocker; touching planned windows produce unknown buffer feasibility", "apps/fieldtrip/tests/interchange.test.ts: typed walk/wait/unknown sublegs and route matching in later place-keyed format", "apps/fieldtrip/tests/private-package.test.ts: older V11 schedule fields and latest private package records remain conservative", "apps/fieldtrip/tests/private-hokkaido-v4.test.ts: prior Day 3 contract plus current `1039c88ff877022f8e2a74d230c89072a3b42986` five-day V4 acceptance-table import; unknown route and transfer time remain explicit", "apps/fieldtrip/tests/e2e/workflows.spec.ts: latest Hokkaido package import and Today guidance across the available five browser projects", "evidence/screenshots/transport-breakdown.png: synthetic fixture only"],
+      "acceptance": [
+        "apps/fieldtrip/tests/domain.test.ts: unknown duration is not zero or a false blocker; touching planned windows produce unknown buffer feasibility",
+        "apps/fieldtrip/tests/interchange.test.ts: typed walk/wait/unknown sublegs and route matching in later place-keyed format",
+        "apps/fieldtrip/tests/private-package.test.ts: older V11 schedule fields and latest private package records remain conservative",
+        "apps/fieldtrip/tests/private-hokkaido-v4.test.ts: prior Day 3 contract plus current `df94bcc95e20904883a86a6f21ef2611472e98bd` five-day V4 acceptance-table import; unknown route and transfer time remain explicit",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: latest Hokkaido package import and Today guidance across the available five browser projects",
+        "evidence/screenshots/transport-breakdown.png: synthetic fixture only"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-007",
       "area": "Day geometry and route labels",
-      "sourcePaths": ["src/app_phase7.js", "src/planner-map.mjs", "data/route_geometry_manifest.json"],
+      "sourcePaths": [
+        "src/app_phase7.js",
+        "src/planner-map.mjs",
+        "data/route_geometry_manifest.json"
+      ],
       "baselineBehavior": "Legacy UI shows route summaries and line geometry; overlapping links and label collisions are not comprehensively solved across all dates.",
       "decision": "improve",
       "migration": "Candidate separates coincident daily geometries and adds direction arrows. Only the selected route label is drawn on the map, using variable-anchor collision avoidance; full depart/arrive/duration/source detail remains in the route tray and inspector. Selecting a sourced coordinate moves the map and the visible viewport is testable; route point focus remains explicitly distinct from a venue entrance. Expanded mobile Map keeps its geometry summary and time scrubber in a non-overlapping visible strip below the privacy disclosure. Precise venue insets remain pending.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: day/trip map controls, selected-point focus, and expanded mobile Map route tray/time scrubber separation across Chromium, Firefox, desktop/tablet WebKit, and iPhone WebKit", "evidence/screenshots/*-desktop-light.png: synthetic map-first views inspected at desktop, tablet, and mobile sizes"],
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts: day/trip map controls, selected-point focus, and expanded mobile Map route tray/time scrubber separation across Chromium, Firefox, desktop/tablet WebKit, and iPhone WebKit",
+        "evidence/screenshots/*-desktop-light.png: synthetic map-first views inspected at desktop, tablet, and mobile sizes"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-008",
       "area": "Place identity, zoom and coordinates",
-      "sourcePaths": ["data/phase7_app_data.json", "src/planner-map.mjs", "tests/test_place_list_membership.py"],
-      "implementationPaths": ["apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/domain/fieldtrip-interchange.ts", "apps/fieldtrip/src/domain/legacy-import.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/components/MapCanvas.tsx", "apps/fieldtrip/tests/interchange.test.ts", "apps/fieldtrip/tests/private-package.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "src/planner-map.mjs",
+        "tests/test_place_list_membership.py"
+      ],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/model.ts",
+        "apps/fieldtrip/src/domain/schema.ts",
+        "apps/fieldtrip/src/domain/fieldtrip-interchange.ts",
+        "apps/fieldtrip/src/domain/legacy-import.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/components/MapCanvas.tsx",
+        "apps/fieldtrip/tests/interchange.test.ts",
+        "apps/fieldtrip/tests/private-package.test.ts",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts"
+      ],
       "baselineBehavior": "Markers have stable place keys, coordinates, map links and occurrences; old map exposes location-focused views.",
       "decision": "keep and improve",
       "migration": "Stable marker keys are retained. V11 object coordinates map only for explicitly sourced representative/facility points; candidate-only, legacy centroid and unresolved coordinates stay unmapped. V4 Markdown names do not create pins. New manual/map points may be saved as estimates without an external source and remain visibly distinct from verified points and venue entrances; a verified claim still requires an HTTPS source and checked date. The point picker previews a selected location before saving and records the estimate in field-level evidence. Online tile use requires an explicit action; local PMTiles placement stays on-device. Map buttons use 44px hit targets, and nearby targets separate with leader lines to their map coordinates. Expired evidence displays stale and zooms out; current source-verified entrances focus more tightly, capped by the offline pack. Selection drives map and inspector, closing the mobile inspector preserves selection, and focus recenters on the selected coordinate. Precise venue insets remain pending.",
-      "acceptance": ["tests/interchange.test.ts: sourced object coordinates and excluded candidates", "tests/private-package.test.ts: V11 imported map IDs equal sourced point IDs", "tests/e2e/workflows.spec.ts: private Hokkaido V4 unknown-geometry state, V11 marker reconciliation, map-point estimate from local pack, estimate evidence persistence and keyboard map-center flow", "tests/e2e/workflows.spec.ts: five-browser coordinate/source validation, map recenter, dated entrance evidence and expiry-to-stale handling; synthetic mobile point-picker axe 2.2 and screenshot baseline", "evidence/screenshots/coordinate-evidence-editor.png and map-point-pick-mobile.png: synthetic Portland fixture only; private Hokkaido screenshots inspected locally and not retained"],
+      "acceptance": [
+        "tests/interchange.test.ts: sourced object coordinates and excluded candidates",
+        "tests/private-package.test.ts: V11 imported map IDs equal sourced point IDs",
+        "tests/e2e/workflows.spec.ts: private Hokkaido V4 unknown-geometry state, V11 marker reconciliation, map-point estimate from local pack, estimate evidence persistence and keyboard map-center flow",
+        "tests/e2e/workflows.spec.ts: five-browser coordinate/source validation, map recenter, dated entrance evidence and expiry-to-stale handling; synthetic mobile point-picker axe 2.2 and screenshot baseline",
+        "evidence/screenshots/coordinate-evidence-editor.png and map-point-pick-mobile.png: synthetic Portland fixture only; private Hokkaido screenshots inspected locally and not retained"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-009",
       "area": "Opening hours, tickets and operational evidence",
-      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs", "tests/test_canonical_pipeline.py", "apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "manifests/trip_freshness.json",
+        "src/planner-core.mjs",
+        "tests/test_canonical_pipeline.py",
+        "apps/fieldtrip/src/domain/model.ts",
+        "apps/fieldtrip/src/domain/schema.ts",
+        "apps/fieldtrip/src/domain/schedule.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/tests/domain.test.ts",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts"
+      ],
       "baselineBehavior": "Canonical source includes selected operational notes and 17 freshness records; facts are not uniformly field-sourced or current.",
       "decision": "improve",
       "migration": "Source snapshot remains lossless. The candidate maps unambiguously matched Hokkaido timetable references, status and boarding cutoffs into typed transport fields and labels them non-live. Venue hours can be entered with HTTPS source, observation date, status and optional expiry; schema requires linked verified evidence before accepting a verified claim. Schedule checks block only known conflicts with verified hours and sufficiently known visit timing; expired or incomplete checks remain unknown. The latest private package has no verified venue opening-hour fields, so its hours remain unknown. Ticket/operator-rule verification remains incomplete.",
-      "acceptance": ["tests/domain.test.ts: missing and verified opening hours, overnight visits, stale expiry and evidence-link schema checks", "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state", "tests/e2e/workflows.spec.ts: source-required hours editor, scenario branch and immutable baseline; environment-gated local package import and aggregate schedule reconciliation"],
+      "acceptance": [
+        "tests/domain.test.ts: missing and verified opening hours, overnight visits, stale expiry and evidence-link schema checks",
+        "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state",
+        "tests/e2e/workflows.spec.ts: source-required hours editor, scenario branch and immutable baseline; environment-gated local package import and aggregate schedule reconciliation"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-010",
       "area": "Family access and operator policies",
-      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "tests/test_canonical_pipeline.py", "place_guides.json", "activity_runbook.json", "family.json", "apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/fieldtrip-interchange.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/private-package.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "manifests/trip_freshness.json",
+        "tests/test_canonical_pipeline.py",
+        "place_guides.json",
+        "activity_runbook.json",
+        "family.json",
+        "apps/fieldtrip/src/domain/model.ts",
+        "apps/fieldtrip/src/domain/fieldtrip-interchange.ts",
+        "apps/fieldtrip/src/domain/schema.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/tests/private-package.test.ts",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts"
+      ],
       "baselineBehavior": "Source notes contain some family constraints, but stroller/carrier/elevator/restroom/feeding/warming/car-seat/seat-belt fields are not complete or uniformly sourced.",
       "decision": "improve",
       "migration": "Each structured facility or operator fact defaults to Unknown; candidate inspector displays all eight access fields without inferring them from venue type. V11 place-guide onsite notes and runbook action/decision are surfaced separately with available source IDs. Each structured access fact can be entered separately with an evidence status, HTTPS source, checked date and optional expiry; schema requires field-specific evidence and checked HTTPS evidence for verified claims. Expired facts display as stale, while imported guide status labels remain verbatim and are not promoted. Trip-wide family policy remains separate from venue-specific access facts.",
-      "acceptance": ["tests/domain.test.ts: migration does not fabricate family access and schema rejects detached or unsourced verified access facts", "tests/private-package.test.ts: local guide and runbook notes retain source links without changing structured access fields", "tests/e2e/workflows.spec.ts: synthetic imported guide/source display, verified access entry, stale expiry, axe check and visible unknown fields; screenshots/family-access-evidence.png"],
+      "acceptance": [
+        "tests/domain.test.ts: migration does not fabricate family access and schema rejects detached or unsourced verified access facts",
+        "tests/private-package.test.ts: local guide and runbook notes retain source links without changing structured access fields",
+        "tests/e2e/workflows.spec.ts: synthetic imported guide/source display, verified access entry, stale expiry, axe check and visible unknown fields; screenshots/family-access-evidence.png"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-011",
       "area": "Weather, meals, naps and last departures",
-      "sourcePaths": ["data/phase7_app_data.json", "manifests/trip_freshness.json", "src/planner-core.mjs", "apps/fieldtrip/src/domain/weather.ts", "apps/fieldtrip/src/services/open-meteo.ts"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "manifests/trip_freshness.json",
+        "src/planner-core.mjs",
+        "apps/fieldtrip/src/domain/weather.ts",
+        "apps/fieldtrip/src/services/open-meteo.ts"
+      ],
       "baselineBehavior": "Some days include nap/recovery/leave notes; these are planning inputs, not live forecasts or verified transit deadlines.",
       "decision": "improve",
       "migration": "Protected windows and last departure fields exist. Optional Open-Meteo forecasts are click-only, limited to the provider's 16-day window, matched to the trip date on-device, freshness-stamped and attributed. Only coordinates and trip timezone are sent after the user requests a forecast; past/out-of-window dates, missing coordinates and missing provider data remain unknown. Meals, nap recommendations and sourced warming/rest facilities remain incomplete.",
-      "acceptance": ["apps/fieldtrip/tests/weather.test.ts: timezone-specific forecast window, invalid date/timezone/coordinates, no-request horizon, request fields, response parsing and explicit no-data", "apps/fieldtrip/tests/e2e/workflows.spec.ts: private Hokkaido mapped stop sends no request until asked and remains unknown when its trip date is outside the forecast window", "apps/fieldtrip/tests/domain.test.ts: protected-window conflict"],
+      "acceptance": [
+        "apps/fieldtrip/tests/weather.test.ts: timezone-specific forecast window, invalid date/timezone/coordinates, no-request horizon, request fields, response parsing and explicit no-data",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: private Hokkaido mapped stop sends no request until asked and remains unknown when its trip date is outside the forecast window",
+        "apps/fieldtrip/tests/domain.test.ts: protected-window conflict"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-012",
       "area": "Photos and rights",
-      "sourcePaths": ["data/phase7_app_data.json", "manifests/public_asset_rights.json", "assets/photos", "scripts/check_public_asset_rights.py"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "manifests/public_asset_rights.json",
+        "assets/photos",
+        "scripts/check_public_asset_rights.py"
+      ],
       "baselineBehavior": "Legacy release validates 117 local photo assets with an asset-rights manifest and photo roles; it avoids remote runtime photo URLs.",
       "decision": "keep rights checks; replace photo delivery",
-      "implementationPaths": ["apps/fieldtrip/src/domain/private-photo.ts", "apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/private-photo.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/private-photo.ts",
+        "apps/fieldtrip/src/domain/model.ts",
+        "apps/fieldtrip/src/domain/schema.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/tests/private-photo.test.ts",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts"
+      ],
       "migration": "No legacy/public photo bytes are copied. Place attachments must declare creator ownership or permission; selected JPEG/PNG/WebP files are resized and re-encoded locally as JPEG to remove EXIF/GPS metadata, have per-trip and total-store caps, save in IndexedDB, and are included in JSON backups. User can remove an attachment. Images are never fetched from a remote URL or uploaded by Fieldtrip.",
-      "acceptance": ["legacy pipeline fast: public-asset-rights PASS", "tests/private-photo.test.ts: SVG and oversized-source rejection before image decoding", "tests/e2e/workflows.spec.ts: local place attachment, rights declaration, JPEG conversion, IndexedDB relation, JSON backup round-trip and deletion", "evidence/screenshots/private-photo-attachment.png: synthetic image only"],
+      "acceptance": [
+        "legacy pipeline fast: public-asset-rights PASS",
+        "tests/private-photo.test.ts: SVG and oversized-source rejection before image decoding",
+        "tests/e2e/workflows.spec.ts: local place attachment, rights declaration, JPEG conversion, IndexedDB relation, JSON backup round-trip and deletion",
+        "evidence/screenshots/private-photo-attachment.png: synthetic image only"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-013",
       "area": "Cost center and reservations",
-      "sourcePaths": ["data/phase7_app_data.json", "src/app_phase7.js", "src/planner.mjs", "User-provided private Hokkaido V11 archive: reservations.json, costs.json, hotel_quotes.json (not committed)"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "src/app_phase7.js",
+        "src/planner.mjs",
+        "User-provided private Hokkaido V11 archive: reservations.json, costs.json, hotel_quotes.json (not committed)"
+      ],
       "baselineBehavior": "Legacy data has a cost cockpit and booking-related notes; provider confirmation is not authoritative through this app.",
       "decision": "replace",
       "migration": "Private booking and cost entities support manual entry, status, amount and confirmation code; V11 reservation source and alternative URLs are HTTPS-validated and shown in a collapsed booking detail with notes, dates, deadlines, sales-open targets, and quote references. Reservation records remain unconfirmed and prices remain observations. Current legacy cost cockpit has not been transformed into editable line items.",
-      "acceptance": ["tests/interchange.test.ts: reservation URLs are HTTPS-only and deadline/sales-open/quote notes persist without confirming a booking", "tests/private-package.test.ts: local reservation and quote state remains conservative", "tests/e2e/workflows.spec.ts: synthetic mobile booking detail preserves notes and source links, with axe and screenshot; private package reconciles aggregate booking count without a screenshot", "automated cost-line create/edit/export workflow pending"],
+      "acceptance": [
+        "tests/interchange.test.ts: reservation URLs are HTTPS-only and deadline/sales-open/quote notes persist without confirming a booking",
+        "tests/private-package.test.ts: local reservation and quote state remains conservative",
+        "tests/e2e/workflows.spec.ts: synthetic mobile booking detail preserves notes and source links, with axe and screenshot; private package reconciles aggregate booking count without a screenshot",
+        "automated cost-line create/edit/export workflow pending"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-014",
       "area": "Trip data import/export and lossless preservation",
-      "sourcePaths": ["data/phase7_app_data.json", "data/route_geometry_cache.json", "src/planner.mjs", "tests/planner-core.test.mjs", "User-provided private Hokkaido V11 and later research ZIPs: places.geojson and source guide documents (not committed)", "User-provided private Hokkaido V16.38 archive: v1622/meal_dossier.json and coverage.json (not committed); V16.42 field-book ZIP: original.pdf and routes.json (not committed)"],
+      "sourcePaths": [
+        "data/phase7_app_data.json",
+        "data/route_geometry_cache.json",
+        "src/planner.mjs",
+        "tests/planner-core.test.mjs",
+        "User-provided private Hokkaido V11 and later research ZIPs: places.geojson and source guide documents (not committed)",
+        "User-provided private Hokkaido V16.38 archive: v1622/meal_dossier.json and coverage.json (not committed); V16.42 field-book ZIP: original.pdf and routes.json (not committed)"
+      ],
       "baselineBehavior": "Legacy supports canonical SF trip data and validated JSON backups; tests check data integrity and safe URL handling.",
       "decision": "improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/markdown-import.ts", "apps/fieldtrip/src/domain/fieldtrip-interchange.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/domain/model.ts", "apps/fieldtrip/src/domain/scenarios.ts", "apps/fieldtrip/src/domain/schema.ts", "apps/fieldtrip/src/domain/hokkaido-meal-research.ts", "apps/fieldtrip/src/components/HokkaidoMealResearch.tsx"],
-      "migration": "SF source and geometry files are byte-hash checked and kept in the trip export; validated app-store JSON and supported Hokkaido ZIP imports are limited to 100 MB and preserve curated JSON, GeoJSON, Markdown and HTML research files plus SHA-256 hashes locally. The searchable on-device source library opens originals without executing imported HTML; GeoJSON remains source material and never promotes candidate coordinates. Supported ZIPs attach as source-only bundles without changing current trip records and can be removed through undo. The V16.22 private ZIP imports as a separate typed five-day trip with 133 activities, 65 places, 85 source route references, 348 evidence rows, 13 planned bookings, 13 cost lines, 39 alternatives, 968 current-field records, 455 price observations and 80 meal/snack research slots. At exact candidate SHA 1039c88ff877022f8e2a74d230c89072a3b42986, the V4 handoff table imports, V11 attaches source-only and also imports as a separate trip, V16.22 research is browsable and stays source-only when attached to V11, and its full trip passes a compressed encrypted-backup round trip above 10 MB. Routes, coordinates, dwell, hours, prices and fixed status remain unknown unless evidenced. The 80-slot/314-option meal research (258 options with HTTPS sources) remains searchable in a structured local view with status, hours, child fit, access, route notes and source links; dates/times are research slots and the dossier never mutates itinerary, place, booking, cost or map records.",
-      "acceptance": ["tests/domain.test.ts: exact source/geometry hashes", "tests/interchange.test.ts: ZIP structure, versions, typed sublegs, later place-keyed route matching, GeoJSON source retention, conservative route handling, source-only attachment and duplicate rejection", "tests/private-package.test.ts: V16.38 private package aggregate/schema reconciliation and encrypted-backup research round trip; V16.42 PDF plus route source retention with immutable plan hash; older V11 compatibility", "tests/markdown-import.test.ts: date/timezone validation, exact payload/hash, planned windows, unknown route/dwell, flexible P0, protected rest", "tests/private-hokkaido-v4.test.ts: actual V4 day/activity/source reconciliation plus five-day acceptance-table import at historical candidate `1039c88ff877022f8e2a74d230c89072a3b42986`", "tests/e2e/workflows.spec.ts: latest private ZIP import and searchable source library; private V16.42 source-only PDF/routes attachment with unchanged itinerary records at historical candidate `1039c88ff877022f8e2a74d230c89072a3b42986`; prior V4+V11 attachment remains historical evidence", "tests/e2e/workflows.spec.ts: private V11 → V16.22 source-only attachment at historical candidate `1039c88ff877022f8e2a74d230c89072a3b42986`; itinerary/place/booking/cost/source hashes unchanged; 80 slots / 314 options and 258/314 source-linked count visible; axe WCAG 2.2 AA clean across Chromium, Firefox and WebKit projects"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/markdown-import.ts",
+        "apps/fieldtrip/src/domain/fieldtrip-interchange.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/domain/model.ts",
+        "apps/fieldtrip/src/domain/scenarios.ts",
+        "apps/fieldtrip/src/domain/schema.ts",
+        "apps/fieldtrip/src/domain/hokkaido-meal-research.ts",
+        "apps/fieldtrip/src/components/HokkaidoMealResearch.tsx"
+      ],
+      "migration": "SF source and geometry files are byte-hash checked and kept in the trip export; validated app-store JSON and supported Hokkaido ZIP imports are limited to 100 MB and preserve curated JSON, GeoJSON, Markdown and HTML research files plus SHA-256 hashes locally. The searchable on-device source library opens originals without executing imported HTML; GeoJSON remains source material and never promotes candidate coordinates. Supported ZIPs attach as source-only bundles without changing current trip records and can be removed through undo. The V16.38 private ZIP imports as a separate typed five-day trip with 133 activities, 65 places, 85 source route references, 348 evidence rows, 13 planned bookings, 13 cost lines, 39 alternatives, 968 current-field records, 455 price observations and 80 meal/snack research slots. At exact candidate SHA df94bcc95e20904883a86a6f21ef2611472e98bd, the V4 handoff table imports, V11 attaches source-only and also imports as a separate trip, V16.38 research is browsable and stays source-only when attached to V11, and its full trip passes a compressed encrypted-backup round trip above 10 MB. Routes, coordinates, dwell, hours, prices and fixed status remain unknown unless evidenced. The 80-slot/314-option meal research (258 options with HTTPS sources) remains searchable in a structured local view with status, hours, child fit, access, route notes and source links; dates/times are research slots and the dossier never mutates itinerary, place, booking, cost or map records.",
+      "acceptance": [
+        "tests/domain.test.ts: exact source/geometry hashes",
+        "tests/interchange.test.ts: ZIP structure, versions, typed sublegs, later place-keyed route matching, GeoJSON source retention, conservative route handling, source-only attachment and duplicate rejection",
+        "tests/private-package.test.ts: V16.38 private package aggregate/schema reconciliation and encrypted-backup research round trip; V16.42 PDF plus route source retention with immutable plan hash; older V11 compatibility",
+        "tests/markdown-import.test.ts: date/timezone validation, exact payload/hash, planned windows, unknown route/dwell, flexible P0, protected rest",
+        "tests/private-hokkaido-v4.test.ts: actual V4 day/activity/source reconciliation plus five-day acceptance-table import at current exact-SHA candidate `df94bcc95e20904883a86a6f21ef2611472e98bd`",
+        "tests/e2e/workflows.spec.ts: latest private ZIP import and searchable source library; private V16.42 source-only PDF/routes attachment with unchanged itinerary records at current exact-SHA candidate `df94bcc95e20904883a86a6f21ef2611472e98bd`; prior V4+V11 attachment remains historical evidence",
+        "tests/e2e/workflows.spec.ts: private V11 → V16.38 source-only attachment at current exact-SHA candidate `df94bcc95e20904883a86a6f21ef2611472e98bd`; itinerary/place/booking/cost/source hashes unchanged; 80 slots / 314 options and 258/314 source-linked count visible; axe WCAG 2.2 AA clean across Chromium, Firefox and WebKit projects"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-015",
       "area": "Offline trip and map availability",
-      "sourcePaths": ["manifests/offline_basemap_manifest.json", "manifests/basemap_provider_manifest.json", "src/vector_entry.js", "scripts/build_offline_topo.py", "assets/vector/sf_trip.pmtiles", "apps/fieldtrip/MAP_PACKS.md"],
+      "sourcePaths": [
+        "manifests/offline_basemap_manifest.json",
+        "manifests/basemap_provider_manifest.json",
+        "src/vector_entry.js",
+        "scripts/build_offline_topo.py",
+        "assets/vector/sf_trip.pmtiles",
+        "apps/fieldtrip/MAP_PACKS.md"
+      ],
       "baselineBehavior": "Legacy release includes a 149,832,867-byte local PMTiles San Francisco pack with local glyphs/sprites and a static integrity gate.",
       "decision": "improve",
-      "migration": "User-supplied licensed PMTiles is stored in 4 MB IndexedDB chunks with a 300 MiB limit and browser-quota preflight. The 123,745,726-byte Hokkaido pack installs and renders in Chromium at exact candidate SHA 1039c88ff877022f8e2a74d230c89072a3b42986; the actual-pack point-estimate flow and network-disabled reload/date/marker reconciliation each pass. Earlier cross-browser pack qualification remains historical at SHA 472fbad. The pack has no trusted vendor build ID or freshness checksum; physical-device storage remains open and no pack is bundled. A 267,911,782-byte padded-crop test covers file-size handling only.",
-      "acceptance": ["tests/e2e/workflows.spec.ts at 5748437f323892b3946c72c1a6e4632e72955e79: actual local Hokkaido PMTiles pack in the private map-point flow across Chromium, tablet WebKit, Firefox, desktop WebKit, and mobile WebKit (5 passed); network-disabled cold reload with date/marker reconciliation in Chromium (1 passed; 4 intentional project skips)", "tests/e2e/workflows.spec.ts at c560fadba45610e30cba271c5d2c1afd52aca9a2: 267,911,782-byte padded archive boundary/install flow in Chromium validates file handling and chunk storage only, not Hokkaido map coverage", "tests/domain.test.ts: map-pack boundary accepts the supplied 267,911,782-byte archive size and rejects files above 300 MiB", "tests/hash.test.ts: incremental SHA-256 vectors", "MAP_PACKS.md: local pack metadata, terms, provenance limitation, and size guidance"],
+      "migration": "User-supplied licensed PMTiles is stored in 4 MB IndexedDB chunks with a 300 MiB limit and browser-quota preflight. The 123,745,726-byte Hokkaido pack installs and renders in Chromium at exact candidate SHA df94bcc95e20904883a86a6f21ef2611472e98bd; the actual-pack point-estimate flow and network-disabled reload/date/marker reconciliation each pass. Earlier cross-browser pack qualification remains historical at SHA 472fbad. The pack has no trusted vendor build ID or freshness checksum; physical-device storage remains open and no pack is bundled. A 267,911,782-byte padded-crop test covers file-size handling only.",
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts at 5748437f323892b3946c72c1a6e4632e72955e79: actual local Hokkaido PMTiles pack in the private map-point flow across Chromium, tablet WebKit, Firefox, desktop WebKit, and mobile WebKit (5 passed); network-disabled cold reload with date/marker reconciliation in Chromium (1 passed; 4 intentional project skips)",
+        "tests/e2e/workflows.spec.ts at c560fadba45610e30cba271c5d2c1afd52aca9a2: 267,911,782-byte padded archive boundary/install flow in Chromium validates file handling and chunk storage only, not Hokkaido map coverage",
+        "tests/domain.test.ts: map-pack boundary accepts the supplied 267,911,782-byte archive size and rejects files above 300 MiB",
+        "tests/hash.test.ts: incremental SHA-256 vectors",
+        "MAP_PACKS.md: local pack metadata, terms, provenance limitation, and size guidance"
+      ],
       "status": "implemented for user-supplied packs up to 300 MiB when browser quota permits; local Hokkaido pack use is browser-qualified with source freshness and physical mobile storage pending"
     },
     {
       "id": "TRIP-016",
       "area": "External navigation and paid providers",
-      "sourcePaths": ["src/planner-google.mjs", "src/planner.mjs", "manifests/basemap_provider_manifest.json", "tests/planner-google.test.mjs"],
+      "sourcePaths": [
+        "src/planner-google.mjs",
+        "src/planner.mjs",
+        "manifests/basemap_provider_manifest.json",
+        "tests/planner-google.test.mjs"
+      ],
       "baselineBehavior": "Optional Google Routes integration uses a configured key and route privacy guards; external map navigation is available. It is not required to run the legacy local map.",
       "decision": "keep optional provider pattern",
-      "implementationPaths": ["apps/fieldtrip/src/domain/valhalla.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/components/MapCanvas.tsx", "apps/fieldtrip/src/domain/schedule.ts"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/valhalla.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/components/MapCanvas.tsx",
+        "apps/fieldtrip/src/domain/schedule.ts"
+      ],
       "migration": "Candidate external-navigation links work without a paid API key. A locally configured HTTPS or localhost Valhalla endpoint is stored on-device without credentials; both stop coordinates are sent only after explicit request. The response is marked reference geometry and any duration an estimate; it does not fill departure/arrival, boarding/exit, operator rules or live status. External CORS requirements are stated. The actual Hokkaido package remains unroutable until both endpoint coordinates have sourced values.",
-      "acceptance": ["tests/valhalla.test.ts: endpoint/response validation and polyline6 decoding", "tests/interchange.test.ts: explicit unverified operator status remains unverified", "tests/e2e/workflows.spec.ts: synthetic route request, scenario branch, unchanged schedule/operator facts and accessibility across five browser projects; local V11 test confirms Hokkaido route action remains disabled with no network request"],
+      "acceptance": [
+        "tests/valhalla.test.ts: endpoint/response validation and polyline6 decoding",
+        "tests/interchange.test.ts: explicit unverified operator status remains unverified",
+        "tests/e2e/workflows.spec.ts: synthetic route request, scenario branch, unchanged schedule/operator facts and accessibility across five browser projects; local V11 test confirms Hokkaido route action remains disabled with no network request"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-017",
       "area": "Mobile and one-handed use",
-      "sourcePaths": ["src/map_first.css", "src/app_phase7.css", "src/map_shell_template.html", "scripts/qa_map_first.py"],
+      "sourcePaths": [
+        "src/map_first.css",
+        "src/app_phase7.css",
+        "src/map_shell_template.html",
+        "scripts/qa_map_first.py"
+      ],
       "baselineBehavior": "Legacy includes mobile map-first layouts and a day strip; a prior audit showed the strip could overflow horizontally at narrow widths.",
       "decision": "replace",
       "migration": "Responsive React layout has a keyboard- and pointer-resizable bottom sheet, mobile navigation and one-handed Today actions. Mobile Bookings opens at a content-sized mid-height with unobscured map chrome; expanded Map keeps separate route and time controls below the privacy note; the trip selector prioritizes the family itinerary name at 320px and 390px widths, and the standalone iPhone layout respects the top safe area.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: mobile Today, 320px/390px header fit, Bookings sheet resize, and no horizontal overflow", "five-project Playwright mobile-webkit run", "DESIGN_SYSTEM.md"],
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts: mobile Today, 320px/390px header fit, Bookings sheet resize, and no horizontal overflow",
+        "five-project Playwright mobile-webkit run",
+        "DESIGN_SYSTEM.md"
+      ],
       "status": "implemented pending cross-device/manual review"
     },
     {
       "id": "TRIP-018",
       "area": "Theme, language and design system",
-      "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "apps/fieldtrip/components.json", "apps/fieldtrip/index.html", "apps/fieldtrip/public/manifest.webmanifest", "apps/fieldtrip/src/index.css", "apps/fieldtrip/src/components/theme-provider.tsx"],
+      "sourcePaths": [
+        "src/app_phase7.css",
+        "src/map_first.css",
+        "apps/fieldtrip/components.json",
+        "apps/fieldtrip/index.html",
+        "apps/fieldtrip/public/manifest.webmanifest",
+        "apps/fieldtrip/src/index.css",
+        "apps/fieldtrip/src/components/theme-provider.tsx"
+      ],
       "baselineBehavior": "Legacy has several separate visual systems, light/dark map treatments and English/Korean content.",
       "decision": "replace",
       "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, a shared compact type scale, dark/light/system theme with matching browser chrome, EN/KO labels, flat connected itinerary rows, visible keyboard focus, responsive controls, safe-area-aware iPhone viewport, Apple standalone metadata, platform-sized any/maskable PWA icons, and brief reduced-motion-aware feedback.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: Korean labels, dark theme plus browser theme-color, install manifest and PNG icon dimensions, keyboard focus, legible trip titles, route continuity, touch targets, and mobile header fit", "five-project Playwright screenshot baselines", "Chromium/Firefox/WebKit WCAG checks", "DESIGN_SYSTEM.md"],
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts: Korean labels, dark theme plus browser theme-color, install manifest and PNG icon dimensions, keyboard focus, legible trip titles, route continuity, touch targets, and mobile header fit",
+        "five-project Playwright screenshot baselines",
+        "Chromium/Firefox/WebKit WCAG checks",
+        "DESIGN_SYSTEM.md"
+      ],
       "status": "implemented"
     },
     {
       "id": "TRIP-019",
       "area": "Today execution and delay replanning",
-      "sourcePaths": ["src/planner-core.mjs", "src/planner.mjs", "tests/planner-core.test.mjs"],
+      "sourcePaths": [
+        "src/planner-core.mjs",
+        "src/planner.mjs",
+        "tests/planner-core.test.mjs"
+      ],
       "baselineBehavior": "Legacy core handles actual/progress status, delay and remaining-route calculations; time handling has broad unit coverage.",
       "decision": "improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/domain/issue-copy.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/schedule.ts",
+        "apps/fieldtrip/src/domain/issue-copy.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/tests/domain.test.ts",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts"
+      ],
       "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It warns before departure when transport geometry or the next connection is unknown. When the selected next transport has an imported cutoff, Today shows a planned board-by reference, source status and not-live warning. An absent or unverified latest safe return departure now adds a localized operator-confirmation message to the Today view; live transit and emergency-safe recommendations remain unconnected.",
-      "acceptance": ["tests/planner-core.test.mjs: actual progress and delay tests", "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules", "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today route warning across browser projects; private V11 cutoff and return-departure check in Chromium", "evidence/screenshots/today-unknown-route.png: synthetic fixture only", "evidence/screenshots/today-return-check.png: synthetic Today view with route and return-service checks"],
+      "acceptance": [
+        "tests/planner-core.test.mjs: actual progress and delay tests",
+        "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today route warning across browser projects; private V11 cutoff and return-departure check in Chromium",
+        "evidence/screenshots/today-unknown-route.png: synthetic fixture only",
+        "evidence/screenshots/today-return-check.png: synthetic Today view with route and return-service checks"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-020",
       "area": "Scenario branches, skip/restore/reorder/replace and undo",
-      "sourcePaths": ["src/planner-core.mjs", "src/app_phase7.js", "tests/planner-core.test.mjs"],
+      "sourcePaths": [
+        "src/planner-core.mjs",
+        "src/app_phase7.js",
+        "tests/planner-core.test.mjs"
+      ],
       "baselineBehavior": "Legacy has reorder, restore, skip, replacement and undo mechanics, with hard-anchor safeguards.",
       "decision": "improve",
       "migration": "Immutable baseline and branches support skip/restore/reorder/replace, diff and up to 25 persistent same-device undo snapshots. Imported conditional alternatives can create linked branches and optionally skip non-fixed, non-core stops; listed preserve items remain visible. New route connections are marked unknown.",
-      "acceptance": ["tests/domain.test.ts: alternative branch, protected events, diff, baseline and unknown reconnection", "tests/private-package.test.ts: actual V11 conditional-plan branch regression", "tests/e2e/workflows.spec.ts: persistent undo across reload and alternative branch across browser matrix", "evidence/screenshots/conditional-alternative-flow.png: synthetic trip only"],
+      "acceptance": [
+        "tests/domain.test.ts: alternative branch, protected events, diff, baseline and unknown reconnection",
+        "tests/private-package.test.ts: actual V11 conditional-plan branch regression",
+        "tests/e2e/workflows.spec.ts: persistent undo across reload and alternative branch across browser matrix",
+        "evidence/screenshots/conditional-alternative-flow.png: synthetic trip only"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-021",
       "area": "Weather, airport cutoffs and safe deletion constraints",
-      "sourcePaths": ["src/planner-core.mjs", "data/phase7_app_data.json", "tests/planner-core.test.mjs"],
+      "sourcePaths": [
+        "src/planner-core.mjs",
+        "data/phase7_app_data.json",
+        "tests/planner-core.test.mjs"
+      ],
       "baselineBehavior": "Legacy tests preserve fixed events, last departures and protected windows; weather and airport cutoffs are not uniformly structured.",
       "decision": "improve",
-      "implementationPaths": ["apps/fieldtrip/src/domain/schedule.ts", "apps/fieldtrip/src/domain/issue-copy.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/index.css", "apps/fieldtrip/tests/domain.test.ts", "apps/fieldtrip/tests/e2e/workflows.spec.ts"],
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/schedule.ts",
+        "apps/fieldtrip/src/domain/issue-copy.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/index.css",
+        "apps/fieldtrip/tests/domain.test.ts",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts"
+      ],
       "migration": "Core fixed/protected conflict checks exist. Drop-first suggestions rank optional before strong items, exclude fixed/core/recovery activities, account for active downstream dependencies, then favor later scheduled stops. This is a review order, not automatic deletion. Missing latest-departure time now surfaces as explicitly unknown; unverified times remain unknown. The plan pane exposes blocker, unknown and warning findings in a bilingual readiness list with severity text; high-impact unbuffered-window and return-departure checks sort before repeated field-level unknowns. Optional Open-Meteo forecasts require an explicit request and remain unknown outside 16 days; airport cutoffs and full last-departure feasibility remain incomplete.",
-      "acceptance": ["apps/fieldtrip/tests/domain.test.ts: fixed event and rest conflict, priority/dependency/order ranking, missing/planned/verified latest-departure states, and bilingual issue copy with sourced hours", "apps/fieldtrip/tests/private-hokkaido-v4.test.ts and apps/fieldtrip/tests/e2e/workflows.spec.ts: actual Day 3 unbuffered-window risk is visible while return departure remains unknown", "apps/fieldtrip/tests/e2e/workflows.spec.ts: readiness details across browser projects; private Hokkaido browser confirms no automatic weather request", "apps/fieldtrip/tests/weather.test.ts: weather window, privacy-limited request and unknown-state behavior", "evidence/screenshots/readiness-issues.png: expanded issue list from the synthetic fixture trip", "airport-specific scenario tests pending"],
+      "acceptance": [
+        "apps/fieldtrip/tests/domain.test.ts: fixed event and rest conflict, priority/dependency/order ranking, missing/planned/verified latest-departure states, and bilingual issue copy with sourced hours",
+        "apps/fieldtrip/tests/private-hokkaido-v4.test.ts and apps/fieldtrip/tests/e2e/workflows.spec.ts: actual Day 3 unbuffered-window risk is visible while return departure remains unknown",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: readiness details across browser projects; private Hokkaido browser confirms no automatic weather request",
+        "apps/fieldtrip/tests/weather.test.ts: weather window, privacy-limited request and unknown-state behavior",
+        "evidence/screenshots/readiness-issues.png: expanded issue list from the synthetic fixture trip",
+        "airport-specific scenario tests pending"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-022",
       "area": "Deployment, privacy and release authority",
-      "sourcePaths": [".github/workflows/deploy-pages.yml", ".github/workflows/candidate-qualification.yml", "scripts/pipeline.py", "manifests/canonical_pipeline.json", "manifests/public_asset_rights.json"],
+      "sourcePaths": [
+        ".github/workflows/deploy-pages.yml",
+        ".github/workflows/candidate-qualification.yml",
+        "scripts/pipeline.py",
+        "manifests/canonical_pipeline.json",
+        "manifests/public_asset_rights.json"
+      ],
       "baselineBehavior": "Legacy main-only Pages deployment depends on the canonical pipeline, release evidence, asset-rights checks and security/privacy gates.",
       "decision": "preserve legacy deployment; replace candidate deployment later",
-      "migration": "New app lives under apps/fieldtrip on branch codex/fieldtrip-v3. No public candidate release or main merge is performed; private trip details and bookings are absent from source and committed screenshots. Owner-only HTTPS Site version 6 is live from Site-source commit 3cdac868651b8829ec1d88def8c967391dc6d9bf; it predates the current local candidate and was not replaced. The approved owner browser stores V11 and V16.22 source references in local IndexedDB; no trip or booking data was uploaded to the Site server. A fresh candidate profile remains empty until a family member imports a trip. Family access and a real HTTPS sync endpoint are not configured.",
-      "acceptance": ["legacy pipeline fast PASS at the reference SHA", "owner-private HTTPS preview verified with no trip data deployed", "no public candidate release or production cutover", "production migration/rollback approval pending"],
-      "status": "legacy preserved; private app v3 verified; local Sapporo import and family access pending"
+      "migration": "New app lives under apps/fieldtrip on branch codex/fieldtrip-v3. No public candidate release or main merge is performed; private trip details and bookings are absent from source and committed screenshots. Legacy owner-only HTTPS Site version 6 remains unchanged. Separate candidate Site version 3 is deployed from source commit 608a884c05c5d5f18b9fe5fd9c3c5d19b8cc5922 at https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site, with one allowed owner account, zero groups and zero external visitors. Its archive contains app assets only; trip and map data stay in browser IndexedDB. The signed-in owner browser displays a locally stored Hokkaido itinerary whose visible title retains V13; that title does not prove its source ZIP revision. V16.38 is qualified separately from local private inputs. Family access and a real family HTTPS sync endpoint are not configured.",
+      "acceptance": [
+        "legacy pipeline fast PASS at the reference SHA",
+        "owner-private HTTPS preview verified with no trip data deployed",
+        "no public candidate release or production cutover",
+        "production migration/rollback approval pending"
+      ],
+      "status": "legacy preserved; private app v3 verified; local V16.38 import qualified; family access and sync pending"
     },
     {
       "id": "TRIP-023",
       "area": "Data integrity, browser security and failure recovery",
-      "sourcePaths": ["tests/test_security_privacy.py", "tests/test_maplibre_security.py", "tests/test_chg232_regression_recovery.py", "src/planner.mjs", "src/lib/database.ts", "src/lib/offline-pmtiles.ts", "src/domain/private-backup.ts", "tests/private-backup.test.ts", "tests/e2e/workflows.spec.ts"],
+      "sourcePaths": [
+        "tests/test_security_privacy.py",
+        "tests/test_maplibre_security.py",
+        "tests/test_chg232_regression_recovery.py",
+        "src/planner.mjs",
+        "src/lib/database.ts",
+        "src/lib/offline-pmtiles.ts",
+        "src/domain/private-backup.ts",
+        "tests/private-backup.test.ts",
+        "tests/e2e/workflows.spec.ts"
+      ],
       "baselineBehavior": "Legacy release includes static rights/privacy/security checks, backup validation and recovery contracts.",
       "decision": "improve",
       "migration": "Candidate validates store imports with Zod, stores trip data in IndexedDB, caches the same-origin app shell, checks offline map chunks with SHA-256, verifies/migrates legacy packs, and exposes map repair/removal without deleting the itinerary. Versioned local PBKDF2-SHA-256/AES-256-GCM backup export/import validates data after decryption. IndexedDB remains unencrypted; encrypted sync, cross-tab conflict resolution and database-wide recovery remain pending.",
-      "acceptance": ["tests/domain.test.ts: store validation", "tests/private-backup.test.ts: encrypted round trip, wrong passphrase, tamper and parameter rejection", "tests/e2e/workflows.spec.ts: on-device encrypted backup, map corruption recovery, browser privacy and accessibility paths", "multi-tab and database-wide recovery tests pending"],
+      "acceptance": [
+        "tests/domain.test.ts: store validation",
+        "tests/private-backup.test.ts: encrypted round trip, wrong passphrase, tamper and parameter rejection",
+        "tests/e2e/workflows.spec.ts: on-device encrypted backup, map corruption recovery, browser privacy and accessibility paths",
+        "multi-tab and database-wide recovery tests pending"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-024",
       "area": "Design, localization and accessibility QA",
-      "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "scripts/qa_map_first.py", "tests/e2e/workflows.spec.ts"],
+      "sourcePaths": [
+        "src/app_phase7.css",
+        "src/map_first.css",
+        "scripts/qa_map_first.py",
+        "tests/e2e/workflows.spec.ts"
+      ],
       "baselineBehavior": "Legacy has separate desktop/mobile visual systems, English/Korean labels and automated map-first layout/accessibility checks; there is no single shared design system.",
       "decision": "replace",
       "migration": "The candidate uses one neutral Nova-token system, EN/KO UI, responsive desktop/tablet/mobile compositions and automated axe checks in Chromium, Firefox and WebKit. Actual screenshot inspection now drives a shared 10/11/12px secondary type scale, single trip-name identity heading, contextual empty states, connected flat timeline rows, clearer local-cost summary, resizable one-handed sheets, 44px map-point hit targets with collision separation, and a preview-before-save estimate flow. Manual VoiceOver, text zoom, reduced-motion and physical iPhone review are not complete.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: three-engine accessibility, 320px/390px mobile header, Today, timeline, keyboard focus, mobile sheet resize, booking form targets, Hokkaido local point picker, synthetic mobile picker axe 2.2 and screenshot baselines", "evidence/screenshots/design-review-desktop.png", "evidence/screenshots/design-review-mobile.png", "evidence/screenshots/design-review-mobile-bookings.png", "evidence/screenshots/design-review-mobile-booking-form.png", "evidence/screenshots/map-point-pick-mobile.png", "DESIGN_SYSTEM.md", "manual device and assistive-technology review pending"],
+      "acceptance": [
+        "tests/e2e/workflows.spec.ts: three-engine accessibility, 320px/390px mobile header, Today, timeline, keyboard focus, mobile sheet resize, booking form targets, Hokkaido local point picker, synthetic mobile picker axe 2.2 and screenshot baselines",
+        "evidence/screenshots/design-review-desktop.png",
+        "evidence/screenshots/design-review-mobile.png",
+        "evidence/screenshots/design-review-mobile-bookings.png",
+        "evidence/screenshots/design-review-mobile-booking-form.png",
+        "evidence/screenshots/map-point-pick-mobile.png",
+        "DESIGN_SYSTEM.md",
+        "manual device and assistive-technology review pending"
+      ],
       "status": "partial"
     },
     {
       "id": "TRIP-025",
       "area": "Private family sync",
-      "sourcePaths": ["src/lib/database.ts", "src/domain/private-backup.ts", "src/domain/family-sync.ts", "src/App.tsx", "src/planner.mjs"],
+      "sourcePaths": [
+        "src/lib/database.ts",
+        "src/domain/private-backup.ts",
+        "src/domain/family-sync.ts",
+        "src/App.tsx",
+        "src/planner.mjs"
+      ],
       "baselineBehavior": "Trip data is local to a browser; no authenticated family synchronization is provided.",
       "decision": "replace",
-      "migration": "Optional, manual, user-hosted WebDAV snapshot sync encrypts the full trip library on-device with a versioned PBKDF2/AES-GCM envelope. No Fieldtrip account or paid API is required. Endpoint and content-hash/ETag checkpoint stay in this browser; WebDAV credentials and family passphrase are memory-only. Strong ETag conditional writes prevent blind overwrites; separate-trip edits merge, while same-trip conflicts preserve both copies. Portable encrypted backup supports file-based handoff without a sync server. At exact candidate SHA 1039c88ff877022f8e2a74d230c89072a3b42986, V4 + V11 trip-library sync and encrypted backup transfers match the whole-store hash in clean browser stores across five projects. The V16.22 trip over 10 MB serialized data passes a gzip-v2 encrypted round trip, and v1 uncompressed backup compatibility passes. WebDAV uses a temporary loopback endpoint, not a real family HTTPS provider. This is not real-time collaboration and does not encrypt IndexedDB.",
-      "implementationPaths": ["apps/fieldtrip/src/domain/family-sync.ts", "apps/fieldtrip/src/domain/private-backup.ts", "apps/fieldtrip/src/App.tsx", "apps/fieldtrip/src/index.css"],
-      "acceptance": ["apps/fieldtrip/tests/family-sync.test.ts: HTTPS/localhost endpoint validation, ciphertext-only create, blank-device pull, no-op detection, independent-trip merge, same-trip conflict, and wrong-passphrase rejection", "apps/fieldtrip/tests/e2e/workflows.spec.ts: actual private V4 Markdown import, attached V11 source ZIP, separate typed V11 import, encrypted sync and exported backup transfer into isolated clean browser stores, aggregate reconciliation and whole-store hash equality in Chromium, tablet WebKit, Firefox, desktop WebKit, and mobile WebKit", "apps/fieldtrip/tests/e2e/workflows.spec.ts: synthetic sync form flow, optional credentials disclosure, password/passphrase clearing, ETag conditional write, and axe check in all five projects", "temporary loopback HTTP endpoint and test-harness file transfer only; family HTTPS endpoint and physical devices not qualified", "apps/fieldtrip/evidence/screenshots/family-sync-desktop.png and family-sync-mobile.png: synthetic Portland trip only"],
+      "migration": "Optional, manual, user-hosted WebDAV snapshot sync encrypts the full trip library on-device with a versioned PBKDF2/AES-GCM envelope. No Fieldtrip account or paid API is required. Endpoint and content-hash/ETag checkpoint stay in this browser; WebDAV credentials and family passphrase are memory-only. Strong ETag conditional writes prevent blind overwrites; separate-trip edits merge, while same-trip conflicts preserve both copies. Portable encrypted backup supports file-based handoff without a sync server. At exact candidate SHA df94bcc95e20904883a86a6f21ef2611472e98bd, V4 + V11 trip-library sync and encrypted backup transfers match the whole-store hash in clean browser stores across five projects. The V16.38 trip over 10 MB serialized data passes a gzip-v2 encrypted round trip, and v1 uncompressed backup compatibility passes. WebDAV uses a temporary loopback endpoint, not a real family HTTPS provider. This is not real-time collaboration and does not encrypt IndexedDB.",
+      "implementationPaths": [
+        "apps/fieldtrip/src/domain/family-sync.ts",
+        "apps/fieldtrip/src/domain/private-backup.ts",
+        "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/index.css"
+      ],
+      "acceptance": [
+        "apps/fieldtrip/tests/family-sync.test.ts: HTTPS/localhost endpoint validation, ciphertext-only create, blank-device pull, no-op detection, independent-trip merge, same-trip conflict, and wrong-passphrase rejection",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: actual private V4 Markdown import, attached V11 source ZIP, separate typed V11 import, encrypted sync and exported backup transfer into isolated clean browser stores, aggregate reconciliation and whole-store hash equality in Chromium, tablet WebKit, Firefox, desktop WebKit, and mobile WebKit",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: synthetic sync form flow, optional credentials disclosure, password/passphrase clearing, ETag conditional write, and axe check in all five projects",
+        "temporary loopback HTTP endpoint and test-harness file transfer only; family HTTPS endpoint and physical devices not qualified",
+        "apps/fieldtrip/evidence/screenshots/family-sync-desktop.png and family-sync-mobile.png: synthetic Portland trip only"
+      ],
       "status": "partial"
     }
   ],
   "qualification": {
     "upstreamFast": "PASS at b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
     "legacyPlannerJavaScript": "19 passed",
-    "candidateTestedCommit": "1039c88ff877022f8e2a74d230c89072a3b42986",
-    "candidateTestedTree": "d17a391f6319931567413694bf91c4d292d86a0f",
-    "candidateAppTree": "e38b16a1268a83920e2c0ac7223fe2a6bcc452e6",
-    "candidateSourceTree": "43371468247e5f8e0060471b4934952ae5027c3c",
-    "candidateTestTree": "adebf34e9f2a38b80b530031d8a25121db85f4d1",
+    "candidateTestedCommit": "df94bcc95e20904883a86a6f21ef2611472e98bd",
+    "candidateTestedTree": "4bb598a6cd2b7c646fd35d0810ae0ceb133d4db3",
+    "candidateSiteVersion": 3,
+    "candidateSiteSourceCommit": "608a884c05c5d5f18b9fe5fd9c3c5d19b8cc5922",
+    "candidateSiteDeploymentId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgdep_31ca68cfa8f08191b7eb84e77dec0459",
+    "candidateSiteLiveSmoke": "Version 3 is ready at the custom owner-private HTTPS URL. After owner sign-in the mobile preview loaded the app and a locally stored Hokkaido itinerary. The itinerary's display title retains V13, which does not identify the exact source ZIP. Site archive contains no private trip or map data; V16.38 source import is separately qualified in the exact-SHA local browser suite.",
+    "candidateAppTree": "a750a0020c123e207592f3c9300e5ac1da0257a2",
+    "candidateSourceTree": "a1559064d2e7202c4ba7b67a13ffd15353a4089d",
+    "candidateTestTree": "764cd11580ab12f1dde904578d8b471638bf9ded",
     "privateScenarioTestedCommit": "b00645f1a84d82d263582adb87e7bdc47f2a08c8",
     "privateScenarioTestedTree": "ee3278cb506ffc16f89d44b04b599ae03dc1af02",
-    "candidateUnit": "At exact source/test candidate SHA 1039c88ff877022f8e2a74d230c89072a3b42986 (repository tree d17a391f6319931567413694bf91c4d292d86a0f; app tree e38b16a1268a83920e2c0ac7223fe2a6bcc452e6; source tree 43371468247e5f8e0060471b4934952ae5027c3c; test tree adebf34e9f2a38b80b530031d8a25121db85f4d1), Node 26.13.0 production build, lint, and typecheck pass; the V4/V11/V16.22-enabled unit suite reports 82 passed, zero skips and zero failures. The build still warns that the main app, MapCanvas and map worker exceed the 500 KB chunk threshold.",
-    "candidateBrowser": "At exact source/test candidate SHA 1039c88ff877022f8e2a74d230c89072a3b42986, the five-project browser matrix completed 188 passed, 42 conditional skips and zero failures (230 scheduled), with V4, V11 and V16.22 inputs enabled. It covers the V4 + V11 private trip-library encrypted transfer, V16.22 research and current trip import, source-only attachment, and the official MLIT Sapporo corridor review/apply flow. The focused corridor assertions verify three exact candidates, branch-only apply, immutable baseline preservation, unknown schedule/duration, zero basemap requests and WCAG 2.2 AA. The actual regional pack ran separately in Chromium: point-estimate editing and network-disabled date/marker reconciliation both passed (2/2). No private itinerary data or screenshot is committed.",
-    "candidateRegionalMapTestedCommit": "1039c88ff877022f8e2a74d230c89072a3b42986",
-    "candidateRegionalMapTestedTree": "d17a391f6319931567413694bf91c4d292d86a0f",
-    "candidateRegionalMap": "Local Hokkaido PMTiles v3 vector pack: 123745726 bytes, SHA-256 7ddf32f383d34a1a29d9ca4d2672ac135dca8f2debf48ee16f617810db60a1fa, bounds 137.9346/41.1509799/146.2476/45.8153999, zoom 0-14, 41383 tile entries. At exact candidate source/test SHA 1039c88ff877022f8e2a74d230c89072a3b42986, the actual pack installs and renders in Chromium; the local point-estimate flow and a network-disabled cold reload with five-date/local-marker reconciliation both pass (2/2). Earlier five-project map-point coverage remains historical at SHA 472fbadf762c615a91297a148dd9cb7ca7b35761. Embedded metadata lacks vendor build ID, source URL and matching BLAKE3 digest; freshness is unknown, the file remains outside the repository, and physical mobile storage was not checked. See evidence/hokkaido-pack-smoke-472fbad-2026-11-29.json.",
-    "candidatePerformance": "At exact candidate code SHA 85a058666149d2aea6591d00b16df65c7e3c19f6 (repo tree 2565e046a270b7ba19cc2ec84520c0d2646022df), seven fresh empty-trip contexts measured Chromium desktop app-ready p50/p95 100/179 ms and map-ready 901/929 ms, MapCanvas transfer 300,709 B, total JavaScript transfer 685,833 B; iPhone 13 WebKit emulation app-ready 115/284 ms and map-ready 523/914 ms, MapCanvas transfer 300,955 B, total JavaScript transfer 1,002,268 B. Basemaps were blocked and there was no throttling. Raw evidence: evidence/performance-smoke-85a0586-2026-11-29.json. The build warns for 731.58 KB main app, 1,099.21 KB MapCanvas, and 550.21 KB map worker. Host smoke only, not physical-device or low-bandwidth qualification.",
-    "candidateDesignReview": "At exact candidate code/test SHA 1039c88ff877022f8e2a74d230c89072a3b42986, the actual private V11 Hokkaido plan and Map views were rendered at 1440x900 and 390x844 after importing the user-supplied local trip and 123.7 MB regional pack. Private screenshots under /tmp/fieldtrip-hokkaido-v11-{desktop,mobile}.png and /tmp/fieldtrip-hokkaido-map-{desktop,mobile}.png were inspected and are not committed. The basemap and place markers render locally; Day 1 still visibly reports 0/34 connections with geometry and no route lines are fabricated. Synthetic design screenshots are committed. The owner-only Site remains version 6 and was not redeployed. Manual VoiceOver and physical-device checks remain open.",
+    "candidateUnit": "At exact root SHA df94bcc95e20904883a86a6f21ef2611472e98bd, Node 26.13.0 production build, lint, typecheck and the V4/V11/V16.38/V16.42-enabled unit suite pass: 82 passed, 1 environment-gated skip. The build still warns that the main app, MapCanvas and map worker exceed the 500 KB chunk threshold.",
+    "candidateBrowser": "At exact root SHA df94bcc95e20904883a86a6f21ef2611472e98bd, the five-project Chromium/Firefox/tablet WebKit/WebKit/mobile WebKit matrix completed 195 passed, 40 conditional skips and zero failures (235 scheduled), with V4, V11, V16.38, V16.42 and synthetic general inputs enabled. It covers private trip import and source-only attachment, meal research privacy, immutable baseline/scenario changes, official MLIT Sapporo corridor review/apply, and WCAG 2.2 AA. The focused collision regression passes Chromium and WebKit. An actual local regional-pack Chromium case also passes with network disabled. No private itinerary data or screenshot is committed.",
+    "candidateRegionalMapTestedCommit": "df94bcc95e20904883a86a6f21ef2611472e98bd",
+    "candidateRegionalMapTestedTree": "4bb598a6cd2b7c646fd35d0810ae0ceb133d4db3",
+    "candidateRegionalMap": "Local Hokkaido PMTiles v3 vector pack: 123745726 bytes, SHA-256 7ddf32f383d34a1a29d9ca4d2672ac135dca8f2debf48ee16f617810db60a1fa, bounds 137.9346/41.1509799/146.2476/45.8153999, zoom 0-14, 41383 tile entries. At exact root SHA df94bcc95e20904883a86a6f21ef2611472e98bd, the pack installs/renders in focused Chromium with network disabled and its Hokkaido date/marker data survives reload (1/1). Earlier detailed integrity and point-estimate coverage remains in evidence/hokkaido-pack-smoke-472fbad-2026-11-29.json. The pack stays outside the repository; embedded metadata lacks a trusted vendor build ID, source URL and matching BLAKE3 digest, so freshness remains unknown. Physical mobile storage is unqualified.",
+    "candidatePerformance": "At exact root code SHA df94bcc95e20904883a86a6f21ef2611472e98bd, seven fresh empty-trip contexts measured Chromium desktop app-ready p50/p95 92/177 ms and map-ready 903/907 ms, MapCanvas transfer 301429 B and total JavaScript transfer 695618 B; iPhone 13 WebKit emulation app-ready 98/103 ms and map-ready 434/942 ms, MapCanvas transfer 301675 B and total JS transfer 1012061 B. Basemaps were blocked and there was no throttling. Raw evidence: evidence/performance-smoke-df94bcc-2026-11-29.json. The build warns for 756.12 KB main app, 1101.39 KB MapCanvas and 550.21 KB map worker. Host smoke only; not physical-device or low-bandwidth qualification.",
+    "candidateDesignReview": "At exact root code/test SHA df94bcc95e20904883a86a6f21ef2611472e98bd, the private V16.38 Sapporo Map/Plan and local-map views were captured at 1440x900 and 390x844 under /tmp/fieldtrip-sapporo-map-{desktop,mobile}.png; the V11 meal/route review and the WebKit map-control inspection were separately captured in /tmp. Screenshots contain private itinerary content and remain outside the repository. The actual offline basemap and sourced place markers render locally after the user installs the pack. The Hokkaido baseline still truthfully reports zero measured route geometry. A provider pill overlap found in WebKit was corrected and verified in the full suite. Manual VoiceOver and physical-device checks remain open.",
     "legacyFullQualification": "FAIL/UNVERIFIED because qualification requires a clean checkout; current codex branch contains the new candidate. Do not interpret as a clean legacy-main regression result.",
-    "candidateQ1toQ8": "Not all gates are met. At exact source/test candidate SHA 1039c88ff877022f8e2a74d230c89072a3b42986, build/lint/typecheck pass, the V4/V11/V16.22-enabled unit suite reports 82 passed, and the five-project browser matrix reports 188 passed/42 conditional skips with zero failures. Separate Chromium actual-pack checks report 2/2 passed. The V4 handoff fixture, V11 compatibility package, V16.22 current trip/research package and Hokkaido PMTiles are all exercised locally. Imported Sapporo route geometry stays unknown except for three reviewable rail corridor candidates that can be manually applied to a working scenario; the imported V11 map shows 0/34 Day 1 connections with geometry and 13 reservations remain unconfirmed. Family-device use, verified routes/access/hours/booking updates, physical-device use and manual VoiceOver remain unqualified. The owner-private Site remains on version 6; no trip data was uploaded and no production cutover occurred."
+    "candidateQ1toQ8": "Not all gates are met. At exact root SHA df94bcc95e20904883a86a6f21ef2611472e98bd, build/lint/typecheck pass; unit tests are 82 passed/1 environment skip; the five-project matrix is 195 passed/40 conditional skips/0 failed; the actual local-pack offline Chromium check is 1/1. V4 handoff acceptance, V11 compatibility, V16.38 current trip/research, V16.42 source handoff and Hokkaido PMTiles are exercised from local inputs. The Sapporo import has 0/85 measured route references and 0/83 transport activities with known geometry; three rail corridor candidates can be reviewed and manually applied to a working scenario; all 13 reservations remain unconfirmed. Family-device access/sync, verified routes/access/hours/booking updates, physical-device use, manual VoiceOver, and comparable competitor task timing remain unqualified. Candidate Site version 3 is live and owner-only, but family access is not configured."
   }
 }
