@@ -5,8 +5,28 @@ import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Eviden
 type Row = Record<string, unknown>
 const MAX_ARCHIVE_BYTES = 10_000_000
 const MAX_EXPANDED_BYTES = 20_000_000
-const MAX_ENTRY_BYTES = 2_000_000
-const MAX_ENTRIES = 50
+const MAX_ENTRY_BYTES = 5_000_000
+const MAX_ENTRIES = 100
+
+// Keep the user-authored trip data plus the latest Sapporo field research. The
+// larger research ZIP also contains build scripts, duplicate releases and test
+// artifacts; those are not executable inputs to this app and are not imported.
+const supportedSourceFiles = new Set([
+  "trip.json", "itinerary.json", "places.json", "places.geojson", "routes.json", "route_audit.json",
+  "transport.json", "evidence.json", "activity_runbook.json", "family.json", "alternatives.json",
+  "preflight_tasks.json", "open_items.json", "reservations.json", "costs.json", "place_guides.json",
+  "hotel_quotes.json", "meal_cards.json", "r4_rail_reference.json", "r7_ticket_options.json",
+  "final_model.json", "README.md", "ITINERARY.md", "ITINERARY_FINAL.md",
+  "FIELD_OPERATIONS.md", "FIELD_BOOK.html", "FIELD_BOOK_FINAL.html", "PLACE_GUIDES.md",
+  "V10_CHANGES.md", "V11_CHANGES.md", "V13_FINAL_ACCEPTANCE.md", "V14_FINAL_ACCEPTANCE.md",
+  "V15_21_ACCEPTANCE.md", "V15_17_ACCEPTANCE.md", "V15_FINAL_RECHECK.md", "V15_FOOD_BOOK.md",
+  "V15_FINAL_FOOD_GUIDE.md", "V16_README.md", "V16_6_README.md", "V16_6_START.html",
+  "V16_6_RELEASE_SHA256SUMS.txt", "V15_FINAL_COVERAGE.tsv",
+  "knowledge/README.md", "knowledge/output/summary.json", "knowledge/output/current_fields.json",
+  "knowledge/output/history.json", "knowledge/output/prices.json", "knowledge/output/tasks.json",
+  "knowledge/output/sources.json", "knowledge/output/nonfood_sources.json",
+  "knowledge/output/nonfood_source_index.tsv", "knowledge/output/operational_handoff.json",
+])
 
 function row(value: unknown): Row { return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : {} }
 function rows(value: unknown): Row[] { return Array.isArray(value) ? value.map(row) : [] }
@@ -93,7 +113,8 @@ function archiveFiles(data: Uint8Array): Record<string, Uint8Array> {
   let count = 0
   const seen = new Set<string>()
   const filter = (info: UnzipFileInfo) => {
-    if (info.name.includes("/") || info.name.includes("\\") || !/\.(json|geojson|md|html)$/i.test(info.name)) return false
+    if (!supportedSourceFiles.has(info.name)) return false
+    if (info.name === "FIELD_BOOK.html" && info.originalSize > 1_000_000) return false
     if (seen.has(info.name)) throw new Error("Trip package contains duplicate file names.")
     seen.add(info.name)
     count += 1
@@ -144,8 +165,8 @@ function costLines(source: Row, evidenceById: Map<string, Evidence>): CostLine[]
   return result
 }
 
-/** Converts a supported V11 interchange ZIP into a local trip, preserving source files and unknowns. */
-export function importV11TripZip(data: Uint8Array): Trip {
+/** Converts a supported Hokkaido interchange ZIP into a local trip, preserving source files and unknowns. */
+export function importHokkaidoTripZip(data: Uint8Array): Trip {
   const files = archiveFiles(data)
   const required = ["trip.json", "itinerary.json", "places.json", "routes.json", "transport.json", "evidence.json", "activity_runbook.json", "family.json"]
   const missing = required.filter((name) => !files[name])
@@ -179,7 +200,7 @@ export function importV11TripZip(data: Uint8Array): Trip {
   const routeRows = rows(payloads.get("routes.json"))
   const routeByPair = new Map<string, Row[]>()
   for (const route of routeRows) {
-    const key = str(route.from) + "\0" + str(route.to)
+    const key = str(route.from_place, str(route.from)) + "\0" + str(route.to_place, str(route.to))
     routeByPair.set(key, [...(routeByPair.get(key) ?? []), route])
   }
   const transportByPair = new Map<string, Row[]>()
@@ -335,14 +356,17 @@ export function importV11TripZip(data: Uint8Array): Trip {
   }
 }
 
-/** Adds a validated V11 package as searchable source files without merging its trip data. */
-export function attachV11ReferencePackage(trip: Trip, data: Uint8Array, fileName: string, importedAt = new Date().toISOString()) {
+/** Backwards-compatible name for V11 package importers. */
+export const importV11TripZip = importHokkaidoTripZip
+
+/** Adds a validated Hokkaido package as searchable source files without merging its trip data. */
+export function attachHokkaidoReferencePackage(trip: Trip, data: Uint8Array, fileName: string, importedAt = new Date().toISOString()) {
   const packageHash = hash(data)
   const bundles = trip.sourceBundles ?? []
   if (bundles.some((bundle) => bundle.sha256 === packageHash)) return { trip, addedFiles: 0, skippedFiles: 0, alreadyAttached: true }
   if (bundles.length >= 5) throw new Error("This trip already has five attached reference packages. Remove one in a backup before adding another.")
 
-  const packageTrip = importV11TripZip(data)
+  const packageTrip = importHokkaidoTripZip(data)
   const sourceFiles = packageTrip.legacySource?.files ?? []
   const existingFiles = [
     ...(trip.legacySource?.files ?? []),
@@ -372,3 +396,6 @@ export function attachV11ReferencePackage(trip: Trip, data: Uint8Array, fileName
     alreadyAttached: false,
   }
 }
+
+/** Backwards-compatible name for V11 reference attachment. */
+export const attachV11ReferencePackage = attachHokkaidoReferencePackage

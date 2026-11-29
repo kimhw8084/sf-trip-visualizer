@@ -71,6 +71,16 @@ describe("interchange trip package import", () => {
     })
   })
 
+  it("matches route references in the later place-keyed interchange shape", () => {
+    const trip = importV11TripZip(packageBytes({
+      "routes.json": [{ id: "route-later", from_place: "station-a", to_place: "station-b", mode: "jr", geometry_status: "not_measured", path: "source reference only" }],
+    }))
+    const ride = trip.scenarios[0].days[0].activities[0]
+    expect(ride.transport).toMatchObject({ sourceName: "route-later", mode: "rail", geometryQuality: "unknown" })
+    expect(ride.transport?.sourceUrl).toBeNull()
+    expect(trip.scenarios[0].days[0].legs).toHaveLength(0)
+  })
+
   it("imports only explicitly sourced object coordinates and excludes candidate or legacy centroids", () => {
     const trip = importV11TripZip(packageBytes({
       "places.json": [

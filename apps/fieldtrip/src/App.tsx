@@ -10,7 +10,7 @@ import { useTheme } from "@/components/theme-provider"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
 import { label, type LabelKey, type Locale } from "@/domain/labels"
 import { scheduleIssueMessage, scheduleIssueSeverityLabel } from "@/domain/issue-copy"
-import { attachV11ReferencePackage, importV11TripZip } from "@/domain/fieldtrip-interchange"
+import { attachHokkaidoReferencePackage, importHokkaidoTripZip } from "@/domain/fieldtrip-interchange"
 import { findGtfsRouteCandidates, parseGtfsScheduleZip, type GtfsFeed, type GtfsRouteCandidate, type GtfsFeedSummary } from "@/domain/gtfs"
 import { importMarkdownItinerary, inspectMarkdownItinerary, type MarkdownItineraryPreview } from "@/domain/markdown-import"
 import { preparePrivatePhoto } from "@/domain/private-photo"
@@ -1116,7 +1116,7 @@ export default function App() {
       let next: AppStore
       let packageTrip: Trip | null = null
       if (file.name.toLowerCase().endsWith(".zip")) {
-        packageTrip = importV11TripZip(new Uint8Array(await file.arrayBuffer()))
+        packageTrip = importHokkaidoTripZip(new Uint8Array(await file.arrayBuffer()))
         const trips = store.trips.filter((trip) => {
           if (trip.id !== "first-run-trip" || trip.places.length || trip.bookings.length || trip.costs.length || trip.evidence.length) return true
           return trip.scenarios.some((item) => item.days.some((day) => day.activities.length || day.legs.length))
@@ -1160,7 +1160,7 @@ export default function App() {
     if (!file.name.toLowerCase().endsWith(".zip")) { announce(activeTrip.locale === "ko" ? "지원되는 여행 자료 ZIP 파일을 선택해 주세요." : "Choose a supported trip package ZIP."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
     if (file.size > 10_000_000) { announce(activeTrip.locale === "ko" ? "참고 자료 ZIP은 10MB를 초과할 수 없습니다." : "Reference package exceeds the 10 MB import limit."); if (referencePackageRef.current) referencePackageRef.current.value = ""; return }
     try {
-      const attached = attachV11ReferencePackage(activeTrip, new Uint8Array(await file.arrayBuffer()), file.name)
+      const attached = attachHokkaidoReferencePackage(activeTrip, new Uint8Array(await file.arrayBuffer()), file.name)
       if (attached.alreadyAttached) {
         announce(activeTrip.locale === "ko"
           ? attached.skippedFiles ? "이 원본 자료는 이미 여행 자료실에 있습니다." : "이 참고 자료 ZIP은 이미 첨부되었습니다."
@@ -1900,7 +1900,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
     </section>
     <section className="tool-section"><h3>{locale === "ko" ? "현재 여행" : "Current trip"}</h3><p>{trip.name} · {trip.timezone}</p><p>{trip.legacySource || trip.sourceBundles?.length ? locale === "ko" ? `가져온 원본 파일 · ${(trip.legacySource?.files.length ?? 0) + (trip.sourceBundles ?? []).reduce((total, bundle) => total + bundle.files.length, 0)}` : `Imported source files · ${(trip.legacySource?.files.length ?? 0) + (trip.sourceBundles ?? []).reduce((total, bundle) => total + bundle.files.length, 0)}` : locale === "ko" ? "개인 여행" : "Personal trip"}</p>
       <Button className="reference-attach-button" variant="outline" onClick={onAttachReferences}><FolderPlus size={14} /> {locale === "ko" ? "참고 ZIP 첨부" : "Attach reference ZIP"}</Button>
-      <p className="form-note">{locale === "ko" ? "지원되는 V11 ZIP의 원본 파일만 검색 자료에 추가합니다. 일정, 장소, 지도 점, 예약은 병합하지 않습니다." : "Adds original files from a supported V11 ZIP to this trip’s searchable library. It does not merge activities, places, map points, or bookings."}</p>
+      <p className="form-note">{locale === "ko" ? "지원되는 홋카이도 ZIP의 일정·조사 자료를 검색 자료에 추가합니다. 참고 첨부는 일정, 장소, 지도 점, 예약을 변경하지 않습니다." : "Adds supported Hokkaido itinerary and research files to this trip’s searchable library. Reference attachments do not change its activities, places, map points, or bookings."}</p>
     </section>
     <ImportedSourceLibrary files={[
       ...(trip.legacySource?.files ?? []),

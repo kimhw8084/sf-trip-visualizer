@@ -12,6 +12,7 @@ import { seedLegacyRegressionTrip } from "./legacy-regression-fixture"
 import { seedPortlandFamilyTrip } from "./portland-family-fixture"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
+const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
 const privateHokkaidoV4Path = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V4
 const privateHokkaidoStartDate = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_START_DATE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
@@ -273,6 +274,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   await page.goto("/")
   const isV4ReferenceAttachment = testInfo.title.includes("attaches the private V11 sources to the V4 planning draft")
   const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library")
+  const isLatestResearchImport = testInfo.title.includes("latest private Hokkaido research ZIP")
+  if (isLatestResearchImport) return
   if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment && !isSapporoFamilyTransfer) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button:nth-child(5)").click()
@@ -1437,6 +1440,63 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 })
 
 test.describe("private local acceptance (package path only)", () => {
+  test("imports the latest private Hokkaido research ZIP and exposes its field index", async ({ page }) => {
+    test.skip(!latestResearchPackagePath, "Requires the latest local Hokkaido research package path.")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator(".mobile-nav button").nth(4).click()
+    await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(latestResearchPackagePath!))
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    expect(basemapRequestCount(page)).toBe(0)
+
+    const imported = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<{ activeTripId: string; trips: Record<string, unknown>[] }>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = store.trips.find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Record<string, unknown>[]).find((item) => item.id === trip.baseScenarioId)!
+      const days = baseline.days as Record<string, unknown>[]
+      const activities = days.flatMap((day) => day.activities as Record<string, unknown>[])
+      const files = (trip.legacySource as { files: { file: string; payload: unknown }[] }).files
+      const sourceFile = (name: string) => files.find((file) => file.file === name)?.payload
+      const routes = sourceFile("routes.json") as { geometry_status?: string; geometry?: unknown }[]
+      const fields = sourceFile("knowledge/output/current_fields.json") as unknown[]
+      const prices = sourceFile("knowledge/output/prices.json") as unknown[]
+      const bookings = trip.bookings as { status: string; confirmationCode: string | null }[]
+      return {
+        days: days.length,
+        activities: activities.length,
+        places: (trip.places as unknown[]).length,
+        routes: routes.length,
+        evidence: (trip.evidence as unknown[]).length,
+        bookings: bookings.length,
+        confirmedBookings: bookings.filter((item) => item.status === "confirmed" || item.status === "reserved" || item.confirmationCode !== null).length,
+        fieldRecords: fields.length,
+        priceRecords: prices.length,
+        routesWithGeometry: routes.filter((route) => Array.isArray(route.geometry) && route.geometry.length > 1).length,
+        transportWithGeometry: activities.filter((activity) => activity.kind === "transport" && (activity.transport as Record<string, unknown> | undefined)?.geometryQuality !== "unknown").length,
+        sourceFileCount: files.length,
+      }
+    })
+    expect(imported).toMatchObject({
+      days: 5, activities: 133, places: 65, routes: 85, evidence: 348, bookings: 13,
+      confirmedBookings: 0, fieldRecords: 968, priceRecords: 455,
+      routesWithGeometry: 0, transportWithGeometry: 0,
+    })
+    expect(imported.sourceFileCount).toBeGreaterThan(30)
+    await page.locator(".mobile-nav button").nth(4).click()
+    const sourceSearch = page.locator(".source-search input")
+    await sourceSearch.fill("knowledge/output/current_fields.json")
+    await expect(page.locator(".source-file-toggle").filter({ hasText: "knowledge/output/current_fields.json" })).toHaveCount(1)
+  })
+
   test("Sapporo date tabs keep compact dates readable at 390px and 320px", async ({ page }) => {
     test.skip(!privatePackagePath, "Requires the local Hokkaido package path.")
     const dateChips = page.locator(".date-chip:not(.all-days)")

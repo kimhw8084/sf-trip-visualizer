@@ -4,8 +4,10 @@ import { importV11TripZip } from "../src/domain/fieldtrip-interchange"
 import { createConditionalScenario, createScenario, diffFromBaseline, setActivityStatus } from "../src/domain/scenarios"
 import { nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
+import { decryptPrivateBackup, encryptPrivateBackup } from "../src/domain/private-backup"
 
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
+const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
 
 describe.skipIf(!packagePath)("private family trip acceptance package", () => {
   it("validates the local V11 package and keeps unverified routes and reservations conservative", async () => {
@@ -74,5 +76,63 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
     expect(conditional.conditionalPlanId).toBe(alternative.id)
     expect(conditional.parentScenarioId).toBe(baseline.id)
     expect(conditional.days.flatMap((day) => day.legs).filter((leg) => leg.reconnectRequired).every((leg) => leg.segments.every((segment) => segment.geometry === null && segment.durationMinutes === null))).toBe(true)
+  })
+})
+
+describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research package", () => {
+  it("imports the current five-day plan and retains its selected field-research sources without upgrading unknowns", async () => {
+    let imported: ReturnType<typeof importV11TripZip>
+    try {
+      imported = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
+      appStoreSchema.parse({ schemaVersion: 1, activeTripId: imported.id, trips: [imported] })
+    } catch {
+      throw new Error("The local latest Hokkaido package failed import or schema validation; package details are redacted.")
+    }
+    const baseline = imported.scenarios.find((item) => item.id === imported.baseScenarioId)!
+    const activities = baseline.days.flatMap((day) => day.activities)
+    const sourceFile = (name: string) => imported.legacySource?.files.find((file) => file.file === name)?.payload
+    const sourceRoutes = sourceFile("routes.json") as { geometry_status?: string; geometry?: unknown }[] | undefined
+    const fields = sourceFile("knowledge/output/current_fields.json") as unknown[] | undefined
+    const prices = sourceFile("knowledge/output/prices.json") as unknown[] | undefined
+    expect({
+      days: baseline.days.length,
+      activities: activities.length,
+      places: imported.places.length,
+      routes: sourceRoutes?.length,
+      evidence: imported.evidence.length,
+      bookings: imported.bookings.length,
+      costs: imported.costs.length,
+      alternatives: imported.conditionalPlans?.length,
+      fieldRecords: fields?.length,
+      priceRecords: prices?.length,
+    }).toEqual({
+      days: 5,
+      activities: 133,
+      places: 65,
+      routes: 85,
+      evidence: 348,
+      bookings: 13,
+      costs: 13,
+      alternatives: 39,
+      fieldRecords: 968,
+      priceRecords: 455,
+    })
+    expect(sourceRoutes?.every((route) => route.geometry_status === "not_measured" && !Array.isArray(route.geometry))).toBe(true)
+    expect(imported.bookings.every((booking) => booking.status === "planned" && booking.confirmationCode === null)).toBe(true)
+    expect(activities.filter((activity) => activity.kind === "transport").every((activity) => activity.transport?.geometryQuality === "unknown")).toBe(true)
+    expect(imported.legacySource?.files.length).toBeLessThanOrEqual(100)
+  })
+
+  it("fits the full imported trip in the encrypted family backup and restores its research records", async () => {
+    const imported = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
+    const source = JSON.stringify({ schemaVersion: 1, activeTripId: imported.id, trips: [imported] })
+    expect(new TextEncoder().encode(source).byteLength).toBeLessThanOrEqual(10_000_000)
+    const envelope = await encryptPrivateBackup(source, "local-only-test-passphrase")
+    const restored = JSON.parse(await decryptPrivateBackup(envelope, "local-only-test-passphrase")) as {
+      trips: Array<{ legacySource?: { files: Array<{ file: string; payload: unknown }> } }>
+    }
+    const files = restored.trips[0].legacySource?.files ?? []
+    expect(files.find((file) => file.file === "knowledge/output/current_fields.json")?.payload).toBeDefined()
+    expect(envelope.length).toBeLessThan(15_000_000)
   })
 })
