@@ -238,6 +238,52 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
       offsets[member] = [Math.round(destinationX - positions[member].x), Math.round(destinationY - positions[member].y)]
     })
   }
+
+  // Keep tappable map targets clear of the controls that float above the map.
+  // This matters after focusing a single place, when the map may no longer use
+  // the wider padding from fitBounds and a pin can land under the provider pill.
+  const mapBounds = map.getContainer().getBoundingClientRect()
+  const targetHalf = 22
+  const targetGap = 24
+  const obstacles = Array.from(document.querySelectorAll<HTMLElement>(
+    ".map-top-controls > *, .map-provider-note, .map-route-tray, .time-scrubber, .maplibregl-ctrl",
+  )).flatMap((element) => {
+    const style = window.getComputedStyle(element)
+    const bounds = element.getBoundingClientRect()
+    if (style.display === "none" || style.visibility === "hidden" || !bounds.width || !bounds.height) return []
+    const left = Math.max(bounds.left, mapBounds.left) - mapBounds.left
+    const top = Math.max(bounds.top, mapBounds.top) - mapBounds.top
+    const right = Math.min(bounds.right, mapBounds.right) - mapBounds.left
+    const bottom = Math.min(bounds.bottom, mapBounds.bottom) - mapBounds.top
+    return right > left && bottom > top ? [{ left, top, right, bottom }] : []
+  })
+  const centers = positions.map((position, index) => ({ x: position.x + offsets[index][0], y: position.y + offsets[index][1] }))
+  const clearsControls = (x: number, y: number) => obstacles.every((obstacle) =>
+    x + targetHalf + targetGap <= obstacle.left ||
+    x - targetHalf - targetGap >= obstacle.right ||
+    y + targetHalf + targetGap <= obstacle.top ||
+    y - targetHalf - targetGap >= obstacle.bottom,
+  )
+  centers.forEach((center, index) => {
+    if (clearsControls(center.x, center.y)) return
+    for (let radius = 48; radius <= 288; radius += 24) {
+      let replacement: { x: number; y: number } | undefined
+      for (let step = 0; step < 16; step += 1) {
+        const angle = (Math.PI * 2 * step) / 16
+        const x = center.x + Math.cos(angle) * radius
+        const y = center.y + Math.sin(angle) * radius
+        if (x < targetHalf + 4 || x > mapBounds.width - targetHalf - 4 || y < targetHalf + 4 || y > mapBounds.height - targetHalf - 4) continue
+        if (!clearsControls(x, y)) continue
+        if (centers.some((other, otherIndex) => otherIndex !== index && Math.hypot(other.x - x, other.y - y) < clearance)) continue
+        replacement = { x, y }
+        break
+      }
+      if (!replacement) continue
+      centers[index] = replacement
+      offsets[index] = [Math.round(replacement.x - positions[index].x), Math.round(replacement.y - positions[index].y)]
+      return
+    }
+  })
   return offsets
 }
 
