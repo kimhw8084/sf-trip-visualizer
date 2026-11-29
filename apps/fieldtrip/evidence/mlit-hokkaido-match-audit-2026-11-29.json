@@ -1,0 +1,26 @@
+{
+  "auditDate": "2026-11-29",
+  "candidateSourceSha": "472fbadf762c615a91297a148dd9cb7ca7b35761",
+  "officialDataset": {
+    "name": "National Land Numerical Information Railway Data N02-25",
+    "url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+    "license": "CC BY 4.0",
+    "archiveSha256": "aaf76af133b2e771e538fabc4646d2e443dc1d5a67b221382a28d744e706cc9f",
+    "railSectionFeatures": 21933,
+    "stationFeatures": 10234
+  },
+  "localPrivatePackageAggregate": {
+    "railAndMetroRouteReferences": 11,
+    "placeNamesMatchingAStationNameExactly": 8,
+    "sourceAcceptedPlacePointsWithin250mOfAnyStationGeometry": 3
+  },
+  "conservativeMatching": {
+    "normalization": "Unicode NFKC, Japanese lowercase, remove terminal 駅 and whitespace/common punctuation",
+    "routeEndpointNamesMatchingOfficialStationNames": 0,
+    "routeTextMatchingAnOfficialLineNameExactly": 0,
+    "routePairsMatchingDistinctStationsOnTheSameOfficialLine": 0,
+    "tripRouteGeometryUpgrades": 0
+  },
+  "interpretation": "Some place-name and proximity candidates exist, but they do not establish ordered trip endpoints on the same line. The comparisons are not sufficient to promote geometry. All private route geometry remains unknown.",
+  "privacy": "Private package strings and coordinates were processed locally and are not included in this artifact."
+}
