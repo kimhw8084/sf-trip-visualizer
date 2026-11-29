@@ -1,7 +1,9 @@
 {
-  "qualification_sha": "0f08cb894ca2419496510c7f819639129148db1a",
-  "repo_tree": "d9b05e46bb8386c2ba434c302a148c949432434d",
-  "app_tree": "de188341d8e0b856780cb332c06454ea4f316c94",
+  "qualification_sha": "f6229930fbb26a36e4f55c91d10a604d4543b834",
+  "repo_tree": "5beea6ce9e16a9bf081f2a6a4c4e7cca4b26d7b7",
+  "app_tree": "bb88c2753db3bd3083929a90cb001e95aef180bb",
+  "src_tree": "b79cca15ecd8df22e75bc2379cf2acc4cec2d0c2",
+  "tests_tree": "b23c218d3bc635508a5707306ee38199e64e24ec",
   "date": "2026-11-29",
   "node": "22.23.2",
   "clean_install": {
@@ -13,29 +15,30 @@
   "lint": "passed",
   "typecheck": "passed",
   "unit": {
-    "passed": 68,
-    "skipped": 4,
+    "passed": 69,
+    "skipped": 3,
     "failed": 0
   },
   "browser": {
     "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
     "scheduled": 210,
-    "passed": 160,
-    "skipped": 50,
+    "passed": 175,
+    "skipped": 35,
     "failed": 0,
-    "duration_seconds": 144,
     "local_inputs": [
       "owner-supplied Hokkaido V11 package",
+      "private Hokkaido V4 acceptance table from supplied handoff",
       "latest local Hokkaido research package",
       "local Hokkaido regional PMTiles pack"
     ],
-    "skip_note": "Includes V4 Markdown-dependent cases because that file was unavailable, plus browser/platform-conditional cases."
+    "skip_note": "V4 acceptance table, V11 package, latest research package, and local regional map pack were available. Remaining skips are browser/platform/input-conditional."
   },
   "privacy": {
     "trip_inputs_uploaded": false,
     "trip_screenshots_committed": false,
-    "test_report_location": "/tmp/fieldtrip-private-report",
+    "test_report_location": "/tmp/fieldtrip-private-test-results",
     "test_artifacts_location": "/tmp/fieldtrip-private-test-results",
+    "private_screenshot_location": "/tmp/fieldtrip-private-review",
     "test_modified_tracked_screenshots": true,
     "tracked_screenshots_restored": true
   },
@@ -52,6 +55,6 @@
       "sha256": "50ab942a2079573dd461d20242c7d56ea8db30674265224adb4621050951b0bd",
       "review": "captured from current production build and inspected"
     },
-    "private_hokkaido_views": "Previously inspected from /tmp/fieldtrip-private-review; not committed"
+    "private_hokkaido_views": "Inspected after the f622993 run from /tmp/fieldtrip-private-review; screenshots not committed. Imported package shows 0 sourced route lines and 0/85 routes with measured geometry; blank basemap is the default privacy setting until a map pack is installed or OSM is explicitly loaded. The mobile map labels local map privacy and 0/16 mapped connections in Japanese/Korean UI state."
   }
 }
