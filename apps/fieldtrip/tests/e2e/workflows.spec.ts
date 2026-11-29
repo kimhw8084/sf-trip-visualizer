@@ -2477,7 +2477,7 @@ test("licensed local PMTiles pack works without network requests", async ({ page
   const shellCacheState = await page.evaluate(async () => {
     const manifest = await fetch("asset-manifest.json").then((response) => response.json()) as Record<string, { file?: string; css?: string[]; assets?: string[] }>
     const paths = Object.values(manifest).flatMap((entry) => [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]).filter((path): path is string => typeof path === "string")
-    const cache = await caches.open("fieldtrip-shell-v2")
+    const cache = await caches.open("fieldtrip-shell-v3")
     const missing = await Promise.all([...new Set(paths)].map(async (path) => await cache.match(new URL(path, location.href).href, { ignoreVary: true }) ? null : path)).then((items) => items.filter((path): path is string => path !== null))
     return missing
   })
