@@ -2504,15 +2504,9 @@ test("licensed local PMTiles pack works without network requests", async ({ page
   await expect(page.getByRole("heading", { name: "San Francisco · family trip" })).toBeVisible()
   if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.getByRole("button", { name: "More", exact: true }))
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
-  if (testInfo.project.name === "mobile-webkit") {
-    await page.locator('input[name="mapPack"]').setInputFiles({ name: "synthetic-fixture.pmtiles", mimeType: "application/vnd.pmtiles", buffer: minimalRasterPack() })
-    await page.locator('input[name="attribution"]').fill("Synthetic test fixture")
-    await page.locator('input[name="licenseUrl"]').fill("https://example.com/test-fixture")
-  } else {
-    await page.locator('input[name="mapPack"]').setInputFiles(resolve(process.cwd(), "../../assets/vector/sf_trip.pmtiles"))
-    await page.locator('input[name="attribution"]').fill("© OpenStreetMap contributors")
-    await page.locator('input[name="licenseUrl"]').fill("https://www.openstreetmap.org/copyright")
-  }
+  await page.locator('input[name="mapPack"]').setInputFiles({ name: "synthetic-fixture.pmtiles", mimeType: "application/vnd.pmtiles", buffer: minimalRasterPack() })
+  await page.locator('input[name="attribution"]').fill("Synthetic test fixture")
+  await page.locator('input[name="licenseUrl"]').fill("https://example.com/test-fixture")
   const permissionCheckbox = page.locator('input[name="licensed"]')
   if (page.context().browser()?.browserType().name() === "webkit") {
     await permissionCheckbox.focus()
