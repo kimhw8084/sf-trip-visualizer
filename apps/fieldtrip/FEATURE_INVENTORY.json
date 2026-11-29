@@ -83,8 +83,8 @@
       "sourcePaths": ["src/app_phase7.js", "src/planner-map.mjs", "data/route_geometry_manifest.json"],
       "baselineBehavior": "Legacy UI shows route summaries and line geometry; overlapping links and label collisions are not comprehensively solved across all dates.",
       "decision": "improve",
-      "migration": "Candidate separates coincident daily geometries and adds direction arrows. Only the selected route label is drawn on the map, using variable-anchor collision avoidance; full depart/arrive/duration/source detail remains in the route tray and inspector. Selecting a sourced coordinate moves the map and the visible viewport is testable; route point focus remains explicitly distinct from a venue entrance. Precise venue insets remain pending.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: day/trip map controls and selected-point focus coordinate across Chromium, Firefox, desktop/tablet WebKit, and iPhone WebKit", "evidence/screenshots/*-desktop-light.png: synthetic map-first views inspected at desktop, tablet, and mobile sizes"],
+      "migration": "Candidate separates coincident daily geometries and adds direction arrows. Only the selected route label is drawn on the map, using variable-anchor collision avoidance; full depart/arrive/duration/source detail remains in the route tray and inspector. Selecting a sourced coordinate moves the map and the visible viewport is testable; route point focus remains explicitly distinct from a venue entrance. Expanded mobile Map keeps its geometry summary and time scrubber in a non-overlapping visible strip below the privacy disclosure. Precise venue insets remain pending.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: day/trip map controls, selected-point focus, and expanded mobile Map route tray/time scrubber separation across Chromium, Firefox, desktop/tablet WebKit, and iPhone WebKit", "evidence/screenshots/*-desktop-light.png: synthetic map-first views inspected at desktop, tablet, and mobile sizes"],
       "status": "partial"
     },
     {
@@ -187,18 +187,18 @@
       "sourcePaths": ["src/map_first.css", "src/app_phase7.css", "src/map_shell_template.html", "scripts/qa_map_first.py"],
       "baselineBehavior": "Legacy includes mobile map-first layouts and a day strip; a prior audit showed the strip could overflow horizontally at narrow widths.",
       "decision": "replace",
-      "migration": "Responsive React layout has a keyboard- and pointer-resizable bottom sheet, mobile navigation and one-handed Today actions. Mobile Bookings opens at a content-sized mid-height with unobscured map chrome; the trip selector prioritizes the family itinerary name at 320px and 390px widths.",
+      "migration": "Responsive React layout has a keyboard- and pointer-resizable bottom sheet, mobile navigation and one-handed Today actions. Mobile Bookings opens at a content-sized mid-height with unobscured map chrome; expanded Map keeps separate route and time controls below the privacy note; the trip selector prioritizes the family itinerary name at 320px and 390px widths, and the standalone iPhone layout respects the top safe area.",
       "acceptance": ["tests/e2e/workflows.spec.ts: mobile Today, 320px/390px header fit, Bookings sheet resize, and no horizontal overflow", "five-project Playwright mobile-webkit run", "DESIGN_SYSTEM.md"],
       "status": "implemented pending cross-device/manual review"
     },
     {
       "id": "TRIP-018",
       "area": "Theme, language and design system",
-      "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "apps/fieldtrip/components.json", "apps/fieldtrip/src/index.css"],
+      "sourcePaths": ["src/app_phase7.css", "src/map_first.css", "apps/fieldtrip/components.json", "apps/fieldtrip/index.html", "apps/fieldtrip/public/manifest.webmanifest", "apps/fieldtrip/src/index.css", "apps/fieldtrip/src/components/theme-provider.tsx"],
       "baselineBehavior": "Legacy has several separate visual systems, light/dark map treatments and English/Korean content.",
       "decision": "replace",
-      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, a shared compact type scale, dark/light/system theme, EN/KO labels, flat connected itinerary rows, visible keyboard focus, responsive controls, and brief reduced-motion-aware feedback.",
-      "acceptance": ["tests/e2e/workflows.spec.ts: Korean labels, dark theme, keyboard focus, legible trip titles, route continuity, touch targets, and mobile header fit", "five-project Playwright screenshot baselines", "Chromium/Firefox/WebKit WCAG checks", "DESIGN_SYSTEM.md"],
+      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, a shared compact type scale, dark/light/system theme with matching browser chrome, EN/KO labels, flat connected itinerary rows, visible keyboard focus, responsive controls, safe-area-aware iPhone viewport, Apple standalone metadata, platform-sized any/maskable PWA icons, and brief reduced-motion-aware feedback.",
+      "acceptance": ["tests/e2e/workflows.spec.ts: Korean labels, dark theme plus browser theme-color, install manifest and PNG icon dimensions, keyboard focus, legible trip titles, route continuity, touch targets, and mobile header fit", "five-project Playwright screenshot baselines", "Chromium/Firefox/WebKit WCAG checks", "DESIGN_SYSTEM.md"],
       "status": "implemented"
     },
     {

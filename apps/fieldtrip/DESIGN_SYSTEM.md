@@ -47,6 +47,12 @@ Use property-specific button transitions for color, border, shadow and position.
 
 Changing sections clears a status message from the previous context so it cannot trail into and obscure the next panel. Imported source material stays in the local trip record. In More, keep the source library as searchable file rows with one opened preview at a time, a bounded scrolling text area, and a visible source hash. Render JSON and GeoJSON as formatted text; render imported HTML as inert text after removing executable or embedded content. Do not create an iframe, attach the original markup to the document, or fetch linked resources. An attached V11 reference ZIP must be labeled as source-only, keep its original per-file hashes, persist through reload/backup and undo cleanly, and leave active trip records unchanged. This library is a reference aid; a candidate coordinate in its GeoJSON must not become an active map point without the normal evidence workflow.
 
+## iPhone install and safe areas
+
+Use `viewport-fit=cover` and include `env(safe-area-inset-top)` above the mobile header so the standalone app can use the full display without placing controls under the status area. Keep the mobile navigation fixed to the screen edge and include the bottom safe inset in its own height. The manifest's `any` PNG icons cover common install sizes; the separate maskable icon keeps the mark inside the platform crop-safe region. Keep the manifest and browser theme colors aligned with the active monochrome theme. Verify the served PNG dimensions and theme-color updates in browser tests; an emulated iPhone screenshot is not a substitute for physical-device install qualification.
+
+When the mobile Map sheet is expanded, reserve the visible map strip for a side-by-side route summary and time scrubber below the privacy disclosure. Use concise visual labels there while keeping complete geometry status and schedule-only wording available to assistive technology and in the supporting text. Hide these overlays when the sheet is full height; do not let controls slide behind the sheet or compete with one another.
+
 If an offline map fails its integrity check, keep the trip usable and put a compact alert over the map with direct repair and removal actions. Repair opens the map section in More and scrolls the damaged pack details into view; the file can then be reinstalled or removed. Removing a map pack never removes itinerary data. Do not present a damaged map as simply offline or leave an endless loading state after its backing data fails.
 
 ## Regression evidence

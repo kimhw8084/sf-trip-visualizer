@@ -1569,7 +1569,7 @@ export default function App() {
         </div>
         {!offlineMapPack && <div className="map-provider-note" id="map-provider-note" role="note">{onlineBasemap ? activeTrip.locale === "ko" ? <>열린 지도 영역의 타일 요청이 OpenStreetMap으로 전송됩니다. 여행 정보는 이 기기에 남습니다. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">타일 정책 ↗</a></> : <>OpenStreetMap receives tile requests for the map area in view. Trip details stay on this device. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">Tile policy ↗</a></> : activeTrip.locale === "ko" ? <>지도와 여행 정보는 이 기기에 남습니다. 온라인 지도를 불러오면 현재 보이는 지도 영역이 타일 서버에 전달됩니다. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">타일 정책 ↗</a></> : <>Map and trip details stay on this device. Loading OpenStreetMap shares the visible map area with its tile servers. <a href="https://operations.osmfoundation.org/policies/tiles/" target="_blank" rel="noopener noreferrer">Tile policy ↗</a></>}</div>}
         {selectedDay.activities.length > 0 && <div className="time-scrubber">
-          <div className="scrubber-heading"><span><Clock3 size={14} /> {t("timeScrub")}</span><strong>{clockValue(scrubTime)}</strong></div>
+          <div className="scrubber-heading"><span><Clock3 size={14} /><span className="scrubber-label-full">{t("timeScrub")}</span><span className="scrubber-label-short">{t("timeShort")}</span></span><strong>{clockValue(scrubTime)}</strong></div>
           <input type="range" min={0} max={1439} step={15} value={scrubTime} aria-label={t("timeScrub")} onChange={(event) => scrubToTime(Number(event.target.value))} />
           <small>{t("plannedOnly")}</small>
         </div>}

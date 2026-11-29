@@ -111,6 +111,12 @@ export function ThemeProvider({
 
       root.classList.remove("light", "dark")
       root.classList.add(resolvedTheme)
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute("content", resolvedTheme === "dark" ? "#25282a" : "#fafaf8")
+      document
+        .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+        ?.setAttribute("content", resolvedTheme === "dark" ? "black" : "default")
 
       if (restoreTransitions) {
         restoreTransitions()

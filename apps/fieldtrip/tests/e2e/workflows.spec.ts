@@ -276,6 +276,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library")
   const isLatestResearchImport = testInfo.title.includes("latest private Hokkaido research ZIP")
   if (isLatestResearchImport) return
+  if (testInfo.title === "install metadata and platform icons are complete") return
   if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment && !isSapporoFamilyTransfer) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button:nth-child(5)").click()
@@ -288,6 +289,42 @@ test.beforeEach(async ({ page }, testInfo) => {
   if (isSapporoFamilyTransfer) return
   await seedPortlandFamilyTrip(page)
   await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
+})
+
+test("install metadata and platform icons are complete", async ({ page }) => {
+  const install = await page.evaluate(async () => {
+    const manifest = await fetch("/manifest.webmanifest").then((response) => response.json()) as {
+      display: string
+      theme_color: string
+      icons: Array<{ src: string; sizes: string; type: string; purpose: string }>
+    }
+    const icons = await Promise.all(manifest.icons.map(async (icon) => {
+      const response = await fetch(icon.src)
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const png = icon.type === "image/png" && bytes.length > 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71
+      const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      return {
+        src: icon.src,
+        purpose: icon.purpose,
+        ok: response.ok,
+        type: response.headers.get("content-type")?.split(";")[0],
+        width: png ? header.getUint32(16) : null,
+        height: png ? header.getUint32(20) : null,
+      }
+    }))
+    const apple = await fetch("/fieldtrip-apple-touch.png")
+    const appleBytes = new Uint8Array(await apple.arrayBuffer())
+    const appleHeader = new DataView(appleBytes.buffer, appleBytes.byteOffset, appleBytes.byteLength)
+    return { display: manifest.display, themeColor: manifest.theme_color, icons, apple: { ok: apple.ok, width: appleHeader.getUint32(16), height: appleHeader.getUint32(20) } }
+  })
+  expect(install.display).toBe("standalone")
+  expect(install.themeColor).toBe("#fafaf8")
+  expect(install.icons).toEqual(expect.arrayContaining([
+    expect.objectContaining({ src: "/fieldtrip-192.png", purpose: "any", ok: true, type: "image/png", width: 192, height: 192 }),
+    expect.objectContaining({ src: "/fieldtrip-512.png", purpose: "any", ok: true, type: "image/png", width: 512, height: 512 }),
+    expect.objectContaining({ src: "/fieldtrip-maskable-512.png", purpose: "maskable", ok: true, type: "image/png", width: 512, height: 512 }),
+  ]))
+  expect(install.apple).toEqual({ ok: true, width: 180, height: 180 })
 })
 
 test("fresh install starts with a neutral empty trip", async ({ page }) => {
@@ -2413,6 +2450,10 @@ test("weather forecast is an explicit, privacy-limited action", async ({ page },
 })
 
 test("theme, Korean labels and local offline shell remain usable", async ({ page }, testInfo) => {
+  const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute("content")
+  expect(viewportMeta).toContain("viewport-fit=cover")
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", "/fieldtrip-apple-touch.png")
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute("content", "yes")
   await activate(page, page.getByRole("button", { name: /Language · KO/ }))
   await expect(page.locator("html")).toHaveAttribute("lang", "ko")
   await expect(page.getByRole("navigation", { name: "날짜" })).toBeVisible()
@@ -2420,9 +2461,12 @@ test("theme, Korean labels and local offline shell remain usable", async ({ page
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
   await activate(page, page.getByRole("button", { name: "dark", exact: true }))
   await expect(page.locator("html")).toHaveClass(/dark/)
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#25282a")
   const darkPanel = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
   expect(darkPanel.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
   await page.screenshot({ path: `evidence/screenshots/${testInfo.project.name}-dark-ko.png`, fullPage: false })
+  await activate(page, page.getByRole("button", { name: "light", exact: true }))
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#fafaf8")
 })
 
 test("tablet detail mode gives the map room and restores the plan on close", async ({ page, isMobile }) => {
@@ -2484,6 +2528,26 @@ test("mobile map itinerary sheet expands and collapses with a drag", async ({ pa
   await expect(shell).toHaveAttribute("data-sheet", "expanded")
   await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(compactHeight + 100)
   expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("")
+  const expandedMapControls = await page.evaluate(() => {
+    const route = document.querySelector(".map-route-tray")?.getBoundingClientRect()
+    const scrubber = document.querySelector(".time-scrubber")?.getBoundingClientRect()
+    const disclosure = document.querySelector(".map-provider-note")?.getBoundingClientRect()
+    const sheet = document.querySelector(".plan-pane")?.getBoundingClientRect()
+    if (!route || !scrubber || !disclosure || !sheet) return null
+    return {
+      routeVisible: route.width > 0 && route.height > 0,
+      scrubberVisible: scrubber.width > 0 && scrubber.height > 0,
+      separatedHorizontally: route.right <= scrubber.left || scrubber.right <= route.left,
+      belowDisclosure: route.top >= disclosure.bottom && scrubber.top >= disclosure.bottom,
+      aboveSheet: route.bottom <= sheet.top && scrubber.bottom <= sheet.top,
+      withinViewport: route.left >= 0 && scrubber.left >= 0 && route.right <= window.innerWidth && scrubber.right <= window.innerWidth,
+    }
+  })
+  expect(expandedMapControls).toEqual({ routeVisible: true, scrubberVisible: true, separatedHorizontally: true, belowDisclosure: true, aboveSheet: true, withinViewport: true })
+  await expect(page.locator(".map-route-geometry-compact")).toBeVisible()
+  await expect(page.locator(".map-route-geometry-compact")).toHaveText("2/2 mapped")
+  await expect(page.locator(".scrubber-label-short")).toBeVisible()
+  await expect(page.locator(".scrubber-label-short")).toHaveText("Time")
   await page.screenshot({ path: "evidence/screenshots/mobile-map-sheet-expanded.png", fullPage: false })
   const expandedBounds = await grip.boundingBox()
   if (!expandedBounds) throw new Error("The expanded itinerary sheet grip is not visible.")
@@ -2558,7 +2622,7 @@ test("licensed local PMTiles pack works without network requests", async ({ page
     await activate(page, page.getByRole("button", { name: "Trip map" }))
     await expect(page.getByRole("button", { name: "Trip map" })).toHaveClass(/active/)
     await activate(page, page.locator(".date-chip:not(.all-days)").nth(4))
-    await expect(page.getByTestId("map-route-geometry-status")).toHaveText("4 of 4 connections have geometry")
+    await expect(page.getByTestId("map-route-geometry-status")).toHaveAttribute("aria-label", "4 of 4 connections have geometry")
     await activate(page, page.locator(".route-tray-row").first())
     await expect(page.locator(".route-tray-row.active")).toHaveCount(1)
     await page.waitForTimeout(600)

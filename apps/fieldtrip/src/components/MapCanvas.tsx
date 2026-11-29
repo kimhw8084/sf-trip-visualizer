@@ -272,6 +272,12 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const routeCount = day.legs.length + transportActivities.length
   const renderableRouteCount = day.legs.filter((leg) => leg.segments.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
     + transportActivities.filter((activity) => activity.segments?.some((segment) => segment.geometry?.length && segment.geometry.length > 1)).length
+  const routeGeometrySummary = routeCount > 0
+    ? locale === "ko" ? `경로 ${renderableRouteCount}/${routeCount}개 지도화` : `${renderableRouteCount} of ${routeCount} connections have geometry`
+    : `${renderableRouteCount} sourced line${renderableRouteCount === 1 ? "" : "s"} · map view`
+  const compactRouteGeometrySummary = routeCount > 0
+    ? locale === "ko" ? `${renderableRouteCount}/${routeCount} 지도화` : `${renderableRouteCount}/${routeCount} mapped`
+    : locale === "ko" ? `${renderableRouteCount}개 경로` : `${renderableRouteCount} lines`
   const hasPlanEntries = shownDays.some((shownDay) => shownDay.activities.length > 0 || shownDay.legs.length > 0)
   const hasSourcedMapFeatures = activePlaces.length > 0 || geojson.features.length > 0
 
@@ -582,7 +588,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : onlineBasemap ? "OpenStreetMap · route references" : "Local map · no basemap requests"}
       </div>
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
-        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status">{routeCount > 0 ? locale === "ko" ? `경로 ${renderableRouteCount}/${routeCount}개 지도화` : `${renderableRouteCount} of ${routeCount} connections have geometry` : `${renderableRouteCount} sourced line${renderableRouteCount === 1 ? "" : "s"} · map view`}</small></div>
+        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small></div>
         {routeCount ? <>
           {day.legs.slice(0, 3).map((leg) => {
           const segment = leg.segments[0]

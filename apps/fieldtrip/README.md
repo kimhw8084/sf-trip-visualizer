@@ -22,6 +22,8 @@ npm run preview     # serve the last production build locally
 
 `package-lock.json` pins the dependency tree; install with `npm ci`. The official shadcn CLI initialized this app with the Nova preset, Radix base, neutral palette, and Lucide icons. Configuration is in `components.json`.
 
+On iPhone, Fieldtrip opts into the safe-area viewport and reserves the top inset for the app header. Safari's Add to Home Screen uses a dedicated 180px touch icon; the web manifest supplies 192px, 512px, and safe-area maskable PNG icons for standalone installs. The browser's theme-color follows the selected light/dark theme. Install metadata and declared icon dimensions are checked in the production-browser suite.
+
 The enduring density, hierarchy, touch, focus, motion and screenshot rules are documented in [`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) and enforced where practical by Playwright visual and interaction checks.
 
 ## Data and privacy
