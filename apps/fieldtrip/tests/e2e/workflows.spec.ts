@@ -581,11 +581,12 @@ test("timeline design stays legible, connected, and touch-ready", async ({ page 
     return {
       microToken: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ft-type-micro")),
       activityTime: size(".activity-time"),
+      activityTitle: size(".activity-copy strong"),
       activityMeta: size(".activity-meta"),
       routeMeta: size(".route-row small"),
     }
   })
-  expect(typeSizes).toEqual({ microToken: 10, activityTime: 11, activityMeta: 10, routeMeta: 10 })
+  expect(typeSizes).toEqual({ microToken: 11, activityTime: 12, activityTitle: 14, activityMeta: 11, routeMeta: 11 })
   await expect(page.locator(".route-row").first()).toBeVisible()
   expect(await page.locator(".activity-card").first().evaluate((element) => getComputedStyle(element).borderRadius)).toBe("0px")
   const activityActions = page.locator(".activity-actions").first()
@@ -607,6 +608,7 @@ test("timeline design stays legible, connected, and touch-ready", async ({ page 
     const originalViewport = page.viewportSize() ?? { width: 390, height: 844 }
     await expect(page.getByRole("button", { name: "fieldtrip", exact: true })).toBeVisible()
     expect((await page.locator(".trip-select-wrap").boundingBox())?.width ?? 0).toBeGreaterThan(220)
+    expect(await page.locator(".date-chip.all-days").evaluate((element) => getComputedStyle(element).whiteSpace)).toBe("nowrap")
     await page.setViewportSize({ width: 320, height: 700 })
     expect(await page.locator(".topbar").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     expect((await page.locator(".trip-select-wrap").boundingBox())?.width ?? 0).toBeGreaterThan(150)

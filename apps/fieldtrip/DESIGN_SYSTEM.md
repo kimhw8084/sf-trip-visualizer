@@ -8,11 +8,11 @@ The compact type scale is shared across desktop and mobile:
 
 | Token | Size | Use |
 | --- | ---: | --- |
-| `--ft-type-micro` | 10px | Secondary map metadata, counts, and evidence freshness |
-| `--ft-type-caption` | 11px | Form labels, itinerary times, route details, and supporting copy |
-| `--ft-type-control` | 12px | Inputs, compact controls, and utility text |
+| `--ft-type-micro` | 11px | Secondary map metadata, counts, and evidence freshness |
+| `--ft-type-caption` | 12px | Form labels, itinerary times, route details, and supporting copy |
+| `--ft-type-control` | 13px | Inputs, compact controls, and utility text |
 
-Body copy starts at 13px. Keep titles distinct through weight, spacing, and size rather than shrinking their surrounding information. Text below 10px is reserved for non-reading decoration such as dot dimensions, never for user-facing labels or evidence.
+Body copy starts at 14px on desktop and 13px on mobile. Itinerary stop names use 14px, with times at 12px and secondary metadata at 11px. Keep titles distinct through weight, spacing, and size rather than shrinking their surrounding information. Text below 11px is reserved for non-reading decoration such as dot dimensions, never for user-facing labels or evidence.
 
 The trip name is the plan's single identity heading; do not prefix it with a generic family-plan eyebrow. It may use two lines before truncating. On mobile, keep the Fieldtrip mark as the home affordance and let the trip selector take the available header width. Keep privacy and saved/offline state visible where it informs the current workflow; on narrow mobile headers, the steady-state local-save label yields space to the trip name and controls, while saving and offline states remain visible.
 
@@ -59,4 +59,4 @@ If an offline map fails its integrity check, keep the trip usable and put a comp
 
 ## Regression evidence
 
-`tests/e2e/workflows.spec.ts` checks the type scale, route continuity, title legibility, flat row treatment, touch target dimensions, mobile header overflow, keyboard sheet resizing, status-message separation from the plan and inspector scrollers, local GTFS route disclosure, imported-source search and inert preview, map-pin clearance in compact Map and expanded Plan states, expanded Map overlay clearance and its offline-map action using the private Sapporo import, map-pack integrity recovery, and encrypted family-sync contrast after state changes. Playwright screenshots cover the synthetic plan, selected keyboard-focused stop, map-point selection, mobile map-point editor, booking list, booking form, local GTFS route evidence, imported source library on desktop/mobile, encrypted family sync on desktop/mobile, and damaged-map recovery on desktop/mobile. Keep test fixtures synthetic. Never place a private itinerary, booking, photo, or coordinate in committed screenshots or visual baselines.
+`tests/e2e/workflows.spec.ts` checks the type scale, route continuity, title legibility, flat row treatment, touch target dimensions, single-line mobile date navigation, mobile header overflow, keyboard sheet resizing, status-message separation from the plan and inspector scrollers, local GTFS route disclosure, imported-source search and inert preview, map-pin clearance in compact Map and expanded Plan states, expanded Map overlay clearance and its offline-map action using the private Sapporo import, map-pack integrity recovery, and encrypted family-sync contrast after state changes. Playwright screenshots cover the synthetic plan, selected keyboard-focused stop, map-point selection, mobile map-point editor, booking list, booking form, local GTFS route evidence, imported source library on desktop/mobile, encrypted family sync on desktop/mobile, and damaged-map recovery on desktop/mobile. Keep test fixtures synthetic. Never place a private itinerary, booking, photo, or coordinate in committed screenshots or visual baselines.

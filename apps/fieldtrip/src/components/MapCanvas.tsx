@@ -291,6 +291,12 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         : offlineMapPack ? (locale === "ko" ? "오프라인 지역 지도 · 경로 참조" : "Offline regional map · route references")
           : onlineBasemap ? "OpenStreetMap · route references"
             : label(locale, "mapNoBasemap")
+  const compactMapStatus = status === "loading" ? (locale === "ko" ? "지도 불러오는 중" : "Loading map")
+    : status === "offline" ? (locale === "ko" ? "오프라인" : "Offline")
+      : status === "error" ? (locale === "ko" ? "지도 사용 불가" : "Map unavailable")
+        : offlineMapPack ? (locale === "ko" ? "오프라인 지도" : "Offline map")
+          : onlineBasemap ? "OpenStreetMap"
+            : (locale === "ko" ? "배경 지도 없음" : "No basemap")
 
   useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
@@ -625,7 +631,8 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       </div>}
       <div className={`map-status${missingBasemap && status === "ready" ? " map-status-missing" : ""}`} role="status" data-testid="map-status">
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
-        <span>{mapStatus}</span>
+        <span className="map-status-label-full">{mapStatus}</span>
+        <span className="map-status-label-compact" aria-hidden="true">{compactMapStatus}</span>
         {showOfflineMapAction && <button type="button" className="map-status-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")}>{label(locale, "offlineMaps")}</button>}
       </div>
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
