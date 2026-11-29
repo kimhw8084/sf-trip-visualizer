@@ -1,0 +1,123 @@
+{
+  "candidate": {
+    "commit": "1039c88ff877022f8e2a74d230c89072a3b42986",
+    "repositoryTree": "d17a391f6319931567413694bf91c4d292d86a0f",
+    "appTree": "e38b16a1268a83920e2c0ac7223fe2a6bcc452e6",
+    "sourceTree": "43371468247e5f8e0060471b4934952ae5027c3c",
+    "testTree": "adebf34e9f2a38b80b530031d8a25121db85f4d1"
+  },
+  "date": "2026-11-29",
+  "officialRailAsset": {
+    "source": "National Land Numerical Information Railway Data N02-25",
+    "sourceUrl": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+    "license": "CC BY 4.0",
+    "sourceArchiveSha256": "aaf76af133b2e771e538fabc4646d2e443dc1d5a67b221382a28d744e706cc9f",
+    "filteredAssetSha256": "bd44e6f28e90ec53079d4e5771d6583b4c793dcba71504bce1291632c22df0c1",
+    "sections": 400,
+    "stations": 176,
+    "rebuild": "Byte-for-byte rebuild from the downloaded official archive passed."
+  },
+  "privateV11Aggregate": {
+    "dates": 5,
+    "activities": 133,
+    "places": 65,
+    "sourceRouteRows": 85,
+    "chronologicalDayLegs": 93,
+    "uniqueExactSameLineOperatorCandidates": 3,
+    "candidateRoutesAppliedAutomatically": 0,
+    "baselineGeometryPromoted": 0,
+    "privateNamesIdsCoordinatesAndBookingContentStored": false
+  },
+  "implementationChecks": {
+    "unit": {
+      "passed": 82,
+      "skipped": 0,
+      "failed": 0,
+      "privateV4V11V16Enabled": true
+    },
+    "build": "passed; main app 754.42 KB, MapCanvas 1,099.45 KB and map worker 550.21 KB still exceed the 500 KB warning threshold",
+    "lint": "passed",
+    "typecheck": "passed",
+    "encryptedBackup": "gzip version 2 round-trip passed for the greater-than-10 MB V16.22 trip; legacy uncompressed version 1 decrypt test passed",
+    "productionChunkWarning": "Main app, MapCanvas and map worker remain above the 500 KB warning threshold."
+  },
+  "browserQualification": {
+    "projects": [
+      "Chromium",
+      "tablet WebKit",
+      "Firefox",
+      "desktop WebKit",
+      "mobile WebKit"
+    ],
+    "scheduled": 230,
+    "passed": 188,
+    "conditionalSkips": 42,
+    "failed": 0,
+    "privateInputsEnabled": [
+      "Hokkaido V4 handoff acceptance table",
+      "Hokkaido V11 compatibility package",
+      "Hokkaido V16.22 current trip and research ZIP"
+    ],
+    "mapPackIncludedInMatrix": false,
+    "focusedSapporoRailApply": {
+      "passed": 5,
+      "projects": 5
+    },
+    "checks": [
+      "V4 handoff acceptance table imports as a separate five-day planning draft without inferred coordinates or route geometry.",
+      "V16.22 trip/research package preserves all unknown route geometry, durations, hours and booking state.",
+      "V11 source attachment does not mutate the plan; V4+V11 encrypted sync and backup transfers reconcile in clean stores.",
+      "Three exact official station-pair candidates are reviewable locally and explicit apply writes to an editable scenario only.",
+      "The immutable maximum plan remains unchanged; departure, arrival and duration are not inferred by the rail corridor matcher.",
+      "No basemap request occurs during private import or corridor matching; desktop/mobile scoped axe WCAG 2.2 AA checks pass."
+    ]
+  },
+  "visualInspection": {
+    "desktopViewport": "1440x900",
+    "mobileViewport": "390x844",
+    "actualTripAndOfflineMap": "Private local V11 plan/map screens with the actual regional pack were inspected under /tmp; Day 1 shows 0/34 connections with geometry.",
+    "privateScreenshotsCommitted": false,
+    "syntheticScreenshotsCommitted": true
+  },
+  "releaseBoundary": {
+    "ownerPrivateSiteDeployed": false,
+    "legacyProductionChanged": false,
+    "privateItineraryCommitted": false
+  },
+  "qualificationDate": "2026-11-29",
+  "privateV16Aggregate": {
+    "dates": 5,
+    "activities": 133,
+    "places": 65,
+    "sourceRouteRows": 85,
+    "evidenceRecords": 348,
+    "bookings": 13,
+    "confirmedBookings": 0,
+    "costLines": 13,
+    "conditionalAlternatives": 39,
+    "currentFieldRecords": 968,
+    "priceObservations": 455,
+    "mealResearchSlots": 80,
+    "mealResearchOptions": 314,
+    "optionsWithWebSources": 258,
+    "routesWithGeometry": 0,
+    "transportActivitiesWithGeometry": 0,
+    "privateNamesIdsCoordinatesAndBookingContentStored": false
+  },
+  "regionalMapQualification": {
+    "sha": "7ddf32f383d34a1a29d9ca4d2672ac135dca8f2debf48ee16f617810db60a1fa",
+    "bytes": 123745726,
+    "date": "2026-11-27",
+    "tests": {
+      "passed": 2,
+      "scheduled": 2,
+      "browser": "Chromium"
+    },
+    "workflows": [
+      "Install and render the actual local pack; save an estimate without claiming a venue entrance.",
+      "Block network, reload locally, then reconcile all five trip dates and place markers."
+    ],
+    "freshness": "Unknown; no trusted vendor build ID or matching BLAKE3 checksum was present.",
+    "privateTripScreenshotCommitted": false
+  }
+}

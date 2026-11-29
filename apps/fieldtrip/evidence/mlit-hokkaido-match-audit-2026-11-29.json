@@ -1,6 +1,6 @@
 {
   "auditDate": "2026-11-29",
-  "candidateSourceSha": "472fbadf762c615a91297a148dd9cb7ca7b35761",
+  "candidateSourceSha": "1039c88ff877022f8e2a74d230c89072a3b42986",
   "officialDataset": {
     "name": "National Land Numerical Information Railway Data N02-25",
     "url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
@@ -35,5 +35,8 @@
     "activeTripDataChangedDuringAudit": false
   },
   "interpretation": "The prior audit incorrectly compared route endpoint IDs to station names. After resolving IDs through the private package's Japanese place-name dictionary, exactly three unique station-pair references share a unique official line/operator corridor. This produces reviewable local candidates only. The private package was not changed; schedules, duration, platforms, service, fares and access remain unknown.",
-  "privacy": "Private package names, IDs, coordinates, routes and bookings are excluded. This aggregate record stores only counts and the official public archive metadata."
+  "privacy": "Private package names, IDs, coordinates, routes and bookings are excluded. This aggregate record stores only counts and the official public archive metadata.",
+  "repositoryTree": "d17a391f6319931567413694bf91c4d292d86a0f",
+  "sourceTree": "43371468247e5f8e0060471b4934952ae5027c3c",
+  "testTree": "adebf34e9f2a38b80b530031d8a25121db85f4d1"
 }
