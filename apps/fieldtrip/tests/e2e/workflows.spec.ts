@@ -1456,8 +1456,16 @@ test.describe("private local acceptance (package path only)", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     }
 
-    const labels = await dateChips.evaluateAll((chips) => chips.map((chip) => ({ date: chip.querySelector("strong")?.textContent, accessibleName: chip.getAttribute("aria-label") })))
-    expect(labels.every(({ date, accessibleName }) => /^\d{1,2}\/\d{1,2}$/.test(date ?? "") && Boolean(accessibleName?.includes(" · ") && /\d{4}/.test(accessibleName)))).toBe(true)
+    const labels = await dateChips.evaluateAll((chips) => chips.map((chip) => ({
+      date: chip.querySelector("strong")?.textContent,
+      visibleLabel: [chip.querySelector("span")?.textContent, chip.querySelector("strong")?.textContent].filter(Boolean).join(" "),
+      descriptionId: chip.getAttribute("aria-describedby"),
+    })))
+    expect(labels.every(({ date, visibleLabel, descriptionId }) => /^(?:\d{1,2}\/\d{1,2}|[A-Za-z]{3} \d{1,2})$/.test(date ?? "") && Boolean(visibleLabel && descriptionId))).toBe(true)
+    for (const [index, { visibleLabel }] of labels.entries()) {
+      await expect(dateChips.nth(index)).toHaveAccessibleName(visibleLabel!)
+      await expect(dateChips.nth(index)).toHaveAccessibleDescription(/\d{4}/)
+    }
   })
 
   test("attaches the private V11 sources to the V4 planning draft without merging trip records", async ({ page }) => {

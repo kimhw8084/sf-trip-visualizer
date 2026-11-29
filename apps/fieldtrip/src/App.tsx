@@ -1427,9 +1427,14 @@ export default function App() {
             <p>{activeTrip.locale === "ko" ? `${days.length}일` : `${days.length} ${days.length === 1 ? "day" : "days"}`} · {activeTrip.timezone} · <span className="local-pill">{t("private")}</span></p>
           </div>
           <nav className="date-strip" aria-label={t("days")}>
-            {days.map((day, index) => <button type="button" aria-label={`${activeTrip.locale === "ko" ? `일 ${index + 1}` : `Day ${index + 1}`} · ${fullDate(day.date, activeTrip.locale)}`} aria-current={day.id === selectedDay.id ? "date" : undefined} className={`date-chip ${day.id === selectedDay.id ? "active" : ""}`} key={day.id} onClick={() => { setSelectedDayId(day.id); setMapAllDates(false); setSelectedLegId(null); setSelectedActivityId(null) }}>
-              <span>{activeTrip.locale === "ko" ? `일 ${index + 1}` : `DAY ${String(index + 1).padStart(2, "0")}`}</span><strong>{compactDate(day.date, activeTrip.locale)}</strong>
-            </button>)}
+            {days.map((day, index) => {
+              const dayLabel = activeTrip.locale === "ko" ? `일 ${index + 1}` : `DAY ${String(index + 1).padStart(2, "0")}`
+              const dateLabel = compactDate(day.date, activeTrip.locale)
+              return <button type="button" aria-describedby={`trip-date-description-${index}`} aria-current={day.id === selectedDay.id ? "date" : undefined} className={`date-chip ${day.id === selectedDay.id ? "active" : ""}`} key={day.id} onClick={() => { setSelectedDayId(day.id); setMapAllDates(false); setSelectedLegId(null); setSelectedActivityId(null) }}>
+                <span>{dayLabel}</span><strong>{dateLabel}</strong>
+              </button>
+            })}
+            {days.map((day, index) => <span className="visually-hidden" id={`trip-date-description-${index}`} key={`description-${day.id}`}>{fullDate(day.date, activeTrip.locale)}</span>)}
             {days.length > 1 && <button type="button" className={`date-chip all-days ${mapAllDates ? "active" : ""}`} onClick={() => setMapAllDates((value) => !value)} aria-pressed={mapAllDates}>{t("allDates")}</button>}
           </nav>
           <div className="plan-body">
