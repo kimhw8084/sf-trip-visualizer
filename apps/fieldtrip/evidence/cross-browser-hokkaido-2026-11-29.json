@@ -1,0 +1,51 @@
+{
+  "qualification_sha": "df4dabef7c0e869b4d60fb94f0805d4fd3a8dac5",
+  "repo_tree": "427006d575328cbb9660389cfead14f38ff2f83f",
+  "app_tree": "340b9330972410f72c9129734ce2fcfb4614677a",
+  "date": "2026-11-29",
+  "build": "passed",
+  "lint": "passed",
+  "typecheck": "passed",
+  "unit": {
+    "passed": 68,
+    "skipped": 4,
+    "failed": 0
+  },
+  "browser": {
+    "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+    "scheduled": 210,
+    "passed": 160,
+    "skipped": 50,
+    "failed": 0,
+    "duration_seconds": 138,
+    "local_inputs": [
+      "owner-supplied Hokkaido V11 package",
+      "latest local Hokkaido research package",
+      "local Hokkaido regional PMTiles pack"
+    ],
+    "skip_note": "Includes V4 Markdown-dependent cases because that file was unavailable, plus browser/platform-conditional cases."
+  },
+  "privacy": {
+    "trip_inputs_uploaded": false,
+    "trip_screenshots_committed": false,
+    "test_report_location": "/tmp/fieldtrip-private-report",
+    "test_artifacts_location": "/tmp/fieldtrip-private-test-results",
+    "test_modified_tracked_screenshots": true,
+    "tracked_screenshots_restored": true
+  },
+  "visual_review": {
+    "empty_trip_desktop": {
+      "file": "screenshots/first-run-empty-desktop.png",
+      "viewport": "1440x900",
+      "sha256": "63d3972c51286d1e2b5b0498117e5e2a9ba6970ffc362c604662917eb05f8a42",
+      "review": "captured from current production build and inspected"
+    },
+    "empty_trip_mobile": {
+      "file": "screenshots/first-run-empty-mobile.png",
+      "viewport": "390x844",
+      "sha256": "50ab942a2079573dd461d20242c7d56ea8db30674265224adb4621050951b0bd",
+      "review": "captured from current production build and inspected"
+    },
+    "private_hokkaido_views": "Previously inspected from /tmp/fieldtrip-private-review; not committed"
+  }
+}

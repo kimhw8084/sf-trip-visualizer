@@ -2,9 +2,9 @@
 
 **Candidate branch:** `codex/fieldtrip-v3`
 **Candidate root:** `apps/fieldtrip`
-**Verified app source SHA:** `472fbadf762c615a91297a148dd9cb7ca7b35761` (tree `94331916d579f32cdd9aaaa9d5cfadf757549627`)
-**Verified browser test SHA:** `472fbadf762c615a91297a148dd9cb7ca7b35761` (tree `94331916d579f32cdd9aaaa9d5cfadf757549627`)
-**Screenshot capture source/test SHA:** committed synthetic product screenshots remain at earlier reviewed commits. The latest local Hokkaido desktop, mobile Map, and expanded Plan views were inspected from temporary files under `/tmp/fieldtrip-private-review`; these private screenshots are not in the repository.
+**Latest qualification run SHA:** `df4dabef7c0e869b4d60fb94f0805d4fd3a8dac5` (repo tree `427006d575328cbb9660389cfead14f38ff2f83f`; app subtree `340b9330972410f72c9129734ce2fcfb4614677a`)
+**Previous full app code SHA:** `472fbadf762c615a91297a148dd9cb7ca7b35761` (tree `94331916d579f32cdd9aaaa9d5cfadf757549627`); subsequent commits refreshed docs/evidence.
+**Screenshot capture source:** the latest local Hokkaido desktop, mobile Map, and expanded Plan views were inspected from temporary files under `/tmp/fieldtrip-private-review`; these private screenshots are not in the repository. On 2026-11-29, actual empty-trip screenshots were recaptured from the current build at 1440×900 and 390×844 and inspected; those contain no itinerary data.
 **Performance evidence:** [`evidence/performance-smoke-472fbad-2026-11-29.json`](./evidence/performance-smoke-472fbad-2026-11-29.json), seven fresh contexts each on Chromium desktop and iPhone 13 WebKit emulation at the verified source/test SHA. The host was unthrottled and external basemap requests were blocked.
 **Verification:** the candidate at source SHA `472fbadf762c615a91297a148dd9cb7ca7b35761` passed production build, lint, typecheck, and 68 unit tests (four environment-gated skips). Its five-project browser run passed 154 checks with 56 path/platform/input-dependent skips, including unavailable private V4 import and V4+V11 handoff. It imported the latest local Hokkaido ZIP and the earlier V11 ZIP across Chromium, Firefox, desktop/tablet WebKit, and mobile WebKit. The local Hokkaido mobile Map/Plan layouts were also reviewed visually; regression checks assert marker clearance from all mobile overlays and sheet-transition stability. The actual Hokkaido regional pack passed five-project map-point use and a Chromium network-disabled cold reload (six passes, four intentional project skips); aggregate evidence is in `evidence/hokkaido-pack-smoke-472fbad-2026-11-29.json`. The 267,911,782-byte padded archive flow confirms file handling only, not map coverage. Private test reports and screenshots stayed under `/tmp`; generated synthetic screenshots were restored. The build still emits a 1.10 MB MapCanvas chunk and a 550 KB map worker. Physical-device storage/use checks were not completed.
 **Reference repository:** `https://github.com/kimhw8084/sf-trip-visualizer`
@@ -12,6 +12,12 @@
 **Date:** 2026-11-29 (America/Chicago)
 
 The implementation is an independent React + TypeScript + Vite application. It uses the actual shadcn CLI Nova preset (`components.json`: Radix base, neutral palette, Lucide). The legacy app's UI, DOM wiring, CSS/layout, iframe shell, planner runtime and production workflow are not reused as the new architecture. The source inspection and per-feature decisions are in [`FEATURE_INVENTORY.json`](./FEATURE_INVENTORY.json) and [`FEATURE_INVENTORY.md`](./FEATURE_INVENTORY.md).
+
+## Latest verification and visual inspection
+
+At the latest qualification run SHA above, production build, ESLint, TypeScript, and unit tests passed (68 passed, four environment-gated skips). The five-project Chromium, Firefox, desktop/tablet WebKit, and mobile WebKit browser suite ran with the owner-supplied V11 ZIP, latest local Hokkaido research ZIP, and local Hokkaido PMTiles pack: 160 passed, 50 skipped, zero failed in 2.3 minutes. The skips include tests requiring the unavailable V4 Markdown input and tests intentionally limited by browser capability or project. The private test report and trip-specific screenshots stayed under `/tmp`; test-generated tracked screenshots were restored. Fresh empty-trip screenshots were then captured and inspected from the current app renderer. Aggregate details are in [`evidence/cross-browser-hokkaido-2026-11-29.json`](./evidence/cross-browser-hokkaido-2026-11-29.json).
+
+The owner-private HTTPS Site still points at the prior source (`15be1f899c6f8353444eb26be1519b7d2a0b6911`) at this point in the report. Its access policy is custom with the owner as the sole allowed account and no groups or external visitors. The candidate preview has not yet completed owner-browser local ZIP import; no family access or family sync endpoint is configured.
 
 ## Which trip drives the candidate
 
