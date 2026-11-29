@@ -1447,7 +1447,6 @@ test.describe("private local acceptance (package path only)", () => {
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(latestResearchPackagePath!))
     await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
     expect(basemapRequestCount(page)).toBe(0)
-
     const imported = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
         const request = indexedDB.open("fieldtrip-v1")
@@ -1491,10 +1490,76 @@ test.describe("private local acceptance (package path only)", () => {
       routesWithGeometry: 0, transportWithGeometry: 0,
     })
     expect(imported.sourceFileCount).toBeGreaterThan(30)
+    await page.locator(".mobile-nav button").nth(0).click()
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
+    await expect.poll(async () => (await page.locator("#plan-pane").boundingBox())?.y ?? 0).toBeGreaterThan(500)
+    await expect(page.locator(".map-route-tray")).toBeVisible()
+    await expect.poll(async () => {
+      const [sheet, mapRegion, providerNote, scrubber, mapStatus, routeTray] = await Promise.all([
+        page.locator("#plan-pane").boundingBox(),
+        page.locator(".map-region").boundingBox(),
+        page.locator(".map-provider-note").boundingBox(),
+        page.locator(".time-scrubber").boundingBox(),
+        page.locator(".map-status").boundingBox(),
+        page.locator(".map-route-tray").boundingBox(),
+      ])
+      const markers = await page.locator(".map-place-hit").all()
+      const targetStates = await Promise.all(markers.map(async (marker) => {
+        const box = await marker.boundingBox()
+        const clearsProviderNote = !providerNote || !box
+          || box.x + box.width <= providerNote.x || box.x >= providerNote.x + providerNote.width
+          || box.y + box.height <= providerNote.y || box.y >= providerNote.y + providerNote.height
+        const clearsScrubber = !scrubber || !box
+          || box.x + box.width <= scrubber.x || box.x >= scrubber.x + scrubber.width
+          || box.y + box.height <= scrubber.y || box.y >= scrubber.y + scrubber.height
+        const clearsMapStatus = !mapStatus || !box
+          || box.x + box.width <= mapStatus.x || box.x >= mapStatus.x + mapStatus.width
+          || box.y + box.height <= mapStatus.y || box.y >= mapStatus.y + mapStatus.height
+        const clearsRouteTray = !routeTray || !box
+          || box.x + box.width <= routeTray.x || box.x >= routeTray.x + routeTray.width
+          || box.y + box.height <= routeTray.y || box.y >= routeTray.y + routeTray.height
+        const insideMap = Boolean(box && mapRegion
+          && box.x >= mapRegion.x && box.x + box.width <= mapRegion.x + mapRegion.width
+          && box.y >= mapRegion.y)
+        const aboveSheet = Boolean(box && sheet && box.y + box.height <= sheet.y)
+        return { box: box && { x: box.x, y: box.y, width: box.width, height: box.height }, insideMap, aboveSheet, clearsProviderNote, clearsScrubber, clearsMapStatus, clearsRouteTray }
+      }))
+      const allVisible = targetStates.length > 0 && targetStates.every((state) => state.insideMap && state.aboveSheet && state.clearsProviderNote && state.clearsScrubber && state.clearsMapStatus && state.clearsRouteTray)
+      if (allVisible) return { allVisible: true }
+      return {
+        allVisible: false,
+        mapRegion: mapRegion && { x: mapRegion.x, y: mapRegion.y, width: mapRegion.width, height: mapRegion.height },
+        sheetTop: sheet?.y,
+        providerNote: providerNote && { x: providerNote.x, y: providerNote.y, width: providerNote.width, height: providerNote.height },
+        scrubber: scrubber && { x: scrubber.x, y: scrubber.y, width: scrubber.width, height: scrubber.height },
+        mapStatus: mapStatus && { x: mapStatus.x, y: mapStatus.y, width: mapStatus.width, height: mapStatus.height },
+        routeTray: routeTray && { x: routeTray.x, y: routeTray.y, width: routeTray.width, height: routeTray.height },
+        targetStates,
+      }
+    }).toEqual({ allVisible: true })
     await page.locator(".mobile-nav button").nth(4).click()
     const sourceSearch = page.locator(".source-search input")
     await sourceSearch.fill("knowledge/output/current_fields.json")
     await expect(page.locator(".source-file-toggle").filter({ hasText: "knowledge/output/current_fields.json" })).toHaveCount(1)
+    const screenshotDirectory = process.env.FIELDTRIP_PRIVATE_SCREENSHOT_DIR
+    if (screenshotDirectory) {
+      await page.locator(".mobile-nav button").nth(0).click()
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
+      await expect.poll(async () => (await page.locator("#plan-pane").boundingBox())?.y ?? 0).toBeGreaterThan(500)
+      await page.screenshot({ path: `${screenshotDirectory}/fieldtrip-hokkaido-mobile-map.png`, fullPage: false })
+      await page.locator(".mobile-nav button").nth(1).click()
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "expanded")
+      await expect.poll(async () => (await page.locator("#plan-pane").boundingBox())?.y ?? 0).toBeGreaterThan(250)
+      await expect.poll(async () => (await page.locator("#plan-pane").boundingBox())?.y ?? 1000).toBeLessThan(330)
+      await page.locator(".toast-message").waitFor({ state: "hidden" })
+      await page.screenshot({ path: `${screenshotDirectory}/fieldtrip-hokkaido-mobile-plan.png`, fullPage: false })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.reload()
+      await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+      await expect(page.locator(".map-frame")).toHaveAttribute("data-map-center", /./)
+      await page.screenshot({ path: `${screenshotDirectory}/fieldtrip-hokkaido-desktop.png`, fullPage: false })
+    }
   })
 
   test("Sapporo date tabs keep compact dates readable at 390px and 320px", async ({ page }) => {

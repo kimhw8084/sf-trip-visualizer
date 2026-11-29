@@ -13,6 +13,7 @@ import type { Locale } from "@/domain/labels"
 type Props = {
   day: DayPlan
   allDays?: DayPlan[]
+  layoutKey: string
   places: Place[]
   selectedActivityId: string | null
   selectedLegId: string | null
@@ -208,11 +209,10 @@ function initialCenter(day: DayPlan, places: Place[], offlineMapPack: OfflineMap
   ]
 }
 
-function collisionOffsets(map: MapLibreMap, places: Place[]): [number, number][] {
+function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [number, number][] {
   const positions = places.map((place) => map.project(place.coordinate!))
   const visited = new Set<number>()
   const offsets = places.map((): [number, number] => [0, 0])
-  const clearance = 56
   for (let index = 0; index < places.length; index += 1) {
     if (visited.has(index)) continue
     const group = [index]
@@ -240,7 +240,7 @@ function collisionOffsets(map: MapLibreMap, places: Place[]): [number, number][]
   return offsets
 }
 
-export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onOfflinePackError, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange }: Props) {
+export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onOfflinePackError, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
@@ -257,6 +257,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     return places.filter((place) => ids.has(place.id) && place.coordinate)
   }, [places, shownDays])
   const activePlacesRef = useRef(activePlaces)
+  const layoutKeyRef = useRef(layoutKey)
   const selectedActivity = shownDays.flatMap((shownDay) => shownDay.activities).find((activity) => activity.id === selectedActivityId) ?? null
   const selectedPlace = selectedActivity?.placeId ? activePlaces.find((place) => place.id === selectedActivity.placeId) ?? null : null
   const selectedCoordinateEvidence = selectedPlace?.evidence.find((item) => item.field === "coordinate")
@@ -420,17 +421,63 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
 
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
     const points = activePlaces.flatMap((place) => place.coordinate ? [place.coordinate] : [])
-    if (points.length === 1) {
-      map.flyTo({ center: points[0], zoom: 14, duration: 500 })
-      return
-    }
-    if (points.length > 1) {
+    const layoutChanged = layoutKeyRef.current !== layoutKey
+    layoutKeyRef.current = layoutKey
+    if (!map || points.length === 0) return
+    const fitActivePlaces = () => {
+      map.resize()
+      if (selectedPlace?.coordinate && selectedPlaceZoom !== null) {
+        map.flyTo({ center: selectedPlace.coordinate, zoom: selectedPlaceZoom, duration: 500 })
+        return
+      }
+      if (points.length === 1) {
+        map.flyTo({ center: points[0], zoom: 14, duration: 500 })
+        return
+      }
       const bounds = points.reduce((value, point) => value.extend(point as [number, number]), new LngLatBounds(points[0], points[0]))
-      map.fitBounds(bounds, { padding: { top: 100, right: 100, bottom: 180, left: 100 }, maxZoom: 14, duration: 500 })
+      const mobile = window.matchMedia("(max-width: 720px)").matches
+      const mapRect = map.getContainer().getBoundingClientRect()
+      const sheetRect = mobile ? document.getElementById("plan-pane")?.getBoundingClientRect() : undefined
+      const providerNoteRect = mobile ? document.querySelector(".map-provider-note")?.getBoundingClientRect() : undefined
+      const scrubberRect = mobile && layoutKey === "map" ? document.querySelector(".time-scrubber")?.getBoundingClientRect() : undefined
+      const routeTrayRect = mobile && layoutKey === "map" ? document.querySelector(".map-route-tray")?.getBoundingClientRect() : undefined
+      const visibleBottom = Math.min(sheetRect?.top ?? mapRect.bottom, scrubberRect?.top ?? mapRect.bottom, routeTrayRect?.top ?? mapRect.bottom)
+      const visibleHeight = Math.max(0, Math.min(mapRect.height, visibleBottom - mapRect.top))
+      const topPadding = providerNoteRect && providerNoteRect.height > 0 ? Math.max(24, providerNoteRect.bottom - mapRect.top + 34) : 24
+      const padding = mobile
+        ? { top: topPadding, right: 24, bottom: mapRect.height - visibleHeight + 34, left: 24 }
+        : { top: 100, right: 100, bottom: 180, left: 100 }
+      map.fitBounds(bounds, { padding, maxZoom: 14, duration: 500, ...(mobile ? { offset: [0, -27] as [number, number] } : {}) })
     }
-  }, [activePlaces, day.id])
+    const fitWhenReady = () => {
+      if (map.loaded()) fitActivePlaces()
+      else map.once("idle", fitWhenReady)
+    }
+    const mobile = window.matchMedia("(max-width: 720px)").matches
+    const sheet = mobile && layoutChanged ? document.getElementById("plan-pane") : null
+    if (sheet) {
+      let completed = false
+      const finish = () => {
+        if (completed) return
+        completed = true
+        sheet.removeEventListener("transitionend", onTransitionEnd)
+        fitWhenReady()
+      }
+      const onTransitionEnd = (event: TransitionEvent) => {
+        if (event.target === sheet && event.propertyName === "height") finish()
+      }
+      sheet.addEventListener("transitionend", onTransitionEnd)
+      const fallback = window.setTimeout(finish, 240)
+      return () => {
+        sheet.removeEventListener("transitionend", onTransitionEnd)
+        window.clearTimeout(fallback)
+        map.off("idle", fitWhenReady)
+      }
+    }
+    fitWhenReady()
+    return () => { map.off("idle", fitWhenReady) }
+  }, [activePlaces, day.id, layoutKey, selectedPlace?.coordinate, selectedPlaceZoom])
 
   useEffect(() => {
     const map = mapRef.current
@@ -442,7 +489,7 @@ export function MapCanvas({ day, allDays, places, selectedActivityId, selectedLe
     const map = mapRef.current
     if (!map) return
     markerRefs.current.forEach((marker) => marker.remove())
-    const offsets = collisionOffsets(map, activePlaces)
+    const offsets = collisionOffsets(map, activePlaces, window.matchMedia("(max-width: 720px)").matches ? 44 : 56)
     markerRefs.current = activePlaces.map((place, index) => {
       const element = document.createElement("button")
       element.type = "button"
