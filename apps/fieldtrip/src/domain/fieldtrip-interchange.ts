@@ -22,6 +22,7 @@ const supportedSourceFiles = new Set([
   "V15_21_ACCEPTANCE.md", "V15_17_ACCEPTANCE.md", "V15_FINAL_RECHECK.md", "V15_FOOD_BOOK.md",
   "V15_FINAL_FOOD_GUIDE.md", "V16_README.md", "V16_6_README.md", "V16_6_START.html",
   "V16_6_RELEASE_SHA256SUMS.txt", "V15_FINAL_COVERAGE.tsv",
+  "v1622/README.md", "v1622/coverage.json", "v1622/meal_dossier.json",
   "knowledge/README.md", "knowledge/output/summary.json", "knowledge/output/current_fields.json",
   "knowledge/output/history.json", "knowledge/output/prices.json", "knowledge/output/tasks.json",
   "knowledge/output/sources.json", "knowledge/output/nonfood_sources.json",

@@ -42,6 +42,7 @@ const routeProviderStorageKey = "fieldtrip.valhalla-endpoint"
 const familySyncEndpointStorageKey = "fieldtrip.family-sync-endpoint"
 
 const MapCanvas = lazy(() => import("@/components/MapCanvas").then((module) => ({ default: module.MapCanvas })))
+const HokkaidoMealResearch = lazy(() => import("@/components/HokkaidoMealResearch").then((module) => ({ default: module.HokkaidoMealResearch })))
 
 const id = () => crypto.randomUUID()
 const clockValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
@@ -1789,6 +1790,9 @@ function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[];
     <div className="source-library-heading"><h3>{locale === "ko" ? "가져온 원본 자료" : "Imported source material"}</h3><span>{files.length} {locale === "ko" ? "개 파일" : "files"}</span></div>
     <p>{locale === "ko" ? "이 자료는 이 기기에 보관되며 백업에 포함됩니다." : "Stored on this device and included in your trip backup."}</p>
     <label className="source-search">{locale === "ko" ? "원본 자료 검색" : "Search source material"}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={locale === "ko" ? "장소, 운행, 메모 검색" : "Find a place, route, or note"} /></label>
+    <Suspense fallback={<p className="form-note" role="status">{locale === "ko" ? "식사 조사 불러오는 중…" : "Loading meal research…"}</p>}>
+      <HokkaidoMealResearch files={files} locale={locale} query={query} />
+    </Suspense>
     <div className="source-file-list">
       {visibleDocuments.map(({ file, text }) => {
         const isOpen = openFile === file.file

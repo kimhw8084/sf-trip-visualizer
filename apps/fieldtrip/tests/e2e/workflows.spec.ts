@@ -1546,7 +1546,7 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 })
 
 test.describe("private local acceptance (package path only)", () => {
-  test("imports the latest private Hokkaido research ZIP and exposes its field index", async ({ page }) => {
+  test("imports the latest private Hokkaido research ZIP and exposes its field index", async ({ page }, testInfo) => {
     test.skip(!latestResearchPackagePath, "Requires the latest local Hokkaido research package path.")
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator(".mobile-nav button").nth(4).click()
@@ -1574,6 +1574,7 @@ test.describe("private local acceptance (package path only)", () => {
       const routes = sourceFile("routes.json") as { geometry_status?: string; geometry?: unknown }[]
       const fields = sourceFile("knowledge/output/current_fields.json") as unknown[]
       const prices = sourceFile("knowledge/output/prices.json") as unknown[]
+      const mealResearch = sourceFile("v1622/meal_dossier.json") as { candidates?: unknown[] }[] | undefined
       const bookings = trip.bookings as { status: string; confirmationCode: string | null }[]
       return {
         days: days.length,
@@ -1585,6 +1586,8 @@ test.describe("private local acceptance (package path only)", () => {
         confirmedBookings: bookings.filter((item) => item.status === "confirmed" || item.status === "reserved" || item.confirmationCode !== null).length,
         fieldRecords: fields.length,
         priceRecords: prices.length,
+        mealResearchSlots: mealResearch?.length ?? 0,
+        mealResearchOptions: mealResearch?.reduce((total, slot) => total + (slot.candidates?.length ?? 0), 0) ?? 0,
         routesWithGeometry: routes.filter((route) => Array.isArray(route.geometry) && route.geometry.length > 1).length,
         transportWithGeometry: activities.filter((activity) => activity.kind === "transport" && (activity.transport as Record<string, unknown> | undefined)?.geometryQuality !== "unknown").length,
         sourceFileCount: files.length,
@@ -1593,9 +1596,33 @@ test.describe("private local acceptance (package path only)", () => {
     expect(imported).toMatchObject({
       days: 5, activities: 133, places: 65, routes: 85, evidence: 348, bookings: 13,
       confirmedBookings: 0, fieldRecords: 968, priceRecords: 455,
+      mealResearchSlots: 80, mealResearchOptions: 314,
       routesWithGeometry: 0, transportWithGeometry: 0,
     })
     expect(imported.sourceFileCount).toBeGreaterThan(30)
+    await page.locator(".mobile-nav button").nth(4).click()
+    await expect(page.getByTestId("hokkaido-meal-research")).toBeVisible()
+    await expect(page.getByTestId("hokkaido-research-count")).toContainText("80")
+    await expect(page.getByTestId("hokkaido-meal-research")).toContainText("258/314")
+    const initialResearchSlotCount = await page.locator(".hokkaido-meal-slot").count()
+    await page.getByRole("searchbox", { name: "원본 자료 검색" }).fill("D1")
+    await expect(page.locator(".hokkaido-meal-slot")).not.toHaveCount(initialResearchSlotCount)
+    await page.getByRole("searchbox", { name: "원본 자료 검색" }).clear()
+    const firstSlot = page.locator(".hokkaido-meal-slot").first()
+    await firstSlot.locator(":scope > summary").click()
+    const firstCandidate = firstSlot.locator(".hokkaido-meal-option").first()
+    await firstCandidate.locator(":scope > summary").click()
+    await expect(firstCandidate.getByRole("link", { name: "Google 지도 경로" })).toBeVisible()
+    await expect(firstCandidate).not.toContainText("https://")
+    if (testInfo.project.name === "chromium" && process.env.FIELDTRIP_PRIVATE_REVIEW_SCREENSHOT) {
+      await page.locator(".hokkaido-meal-research").evaluate((element) => element.scrollIntoView({ block: "start" }))
+      await page.screenshot({ path: process.env.FIELDTRIP_PRIVATE_REVIEW_SCREENSHOT, fullPage: false })
+      const desktopScreenshotPath = process.env.FIELDTRIP_PRIVATE_REVIEW_SCREENSHOT.replace("-mobile.png", "-desktop.png")
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.locator(".hokkaido-meal-research").evaluate((element) => element.scrollIntoView({ block: "start" }))
+      await page.screenshot({ path: desktopScreenshotPath, fullPage: false })
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
     await page.locator(".mobile-nav button").nth(0).click()
     await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
     await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
@@ -1753,6 +1780,67 @@ test.describe("private local acceptance (package path only)", () => {
       await expect(dateChips.nth(index)).toHaveAccessibleName(visibleLabel!)
       await expect(dateChips.nth(index)).toHaveAccessibleDescription(/\d{4}/)
     }
+  })
+
+  test("attaches the V16.22 meal research to the private V11 trip without changing itinerary data", async ({ page }) => {
+    test.skip(!privatePackagePath || !latestResearchPackagePath, "Requires the local Hokkaido V11 and V16.22 packages.")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+    await page.locator(".mobile-nav button").nth(4).click()
+    const readActive = () => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<{ activeTripId: string; trips: Record<string, unknown>[] }>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const digest = async (value: unknown) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(value))
+        const hash = await crypto.subtle.digest("SHA-256", bytes)
+        return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("")
+      }
+      const trip = store.trips.find((item) => item.id === store.activeTripId)!
+      const bundles = trip.sourceBundles as { files: { file: string; payload: unknown }[] }[] | undefined
+      const dossier = bundles?.flatMap((bundle) => bundle.files).find((file) => file.file === "v1622/meal_dossier.json")?.payload as { candidates?: unknown[] }[] | undefined
+      const unchangedTrip = { ...trip }
+      delete unchangedTrip.sourceBundles
+      return {
+        id: trip.id,
+        tripWithoutResearchBundles: await digest(unchangedTrip),
+        scenarios: await digest(trip.scenarios),
+        places: await digest(trip.places),
+        bookings: await digest(trip.bookings),
+        costs: await digest(trip.costs),
+        legacySource: await digest(trip.legacySource),
+        tripCount: store.trips.length,
+        sourceBundleCount: bundles?.length ?? 0,
+        mealSlotCount: dossier?.length ?? 0,
+        mealOptionCount: dossier?.reduce((total, slot) => total + (slot.candidates?.length ?? 0), 0) ?? 0,
+      }
+    })
+    const before = await readActive()
+    if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
+    else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+    await page.locator(".reference-attach-button").click()
+    await page.locator('input[aria-label="참고 자료 패키지 첨부"]').setInputFiles(resolve(latestResearchPackagePath!))
+    await expect(page.locator(".toast-message")).toContainText("첨부했습니다")
+    const after = await readActive()
+    expect(after).toMatchObject({
+      id: before.id, tripWithoutResearchBundles: before.tripWithoutResearchBundles,
+      scenarios: before.scenarios, places: before.places, bookings: before.bookings, costs: before.costs,
+      legacySource: before.legacySource, tripCount: before.tripCount, sourceBundleCount: 1, mealSlotCount: 80, mealOptionCount: 314,
+    })
+    await expect(page.getByTestId("hokkaido-meal-research")).toBeVisible()
+    await expect(page.getByTestId("hokkaido-research-count")).toContainText("80")
+    await expect(page.getByTestId("hokkaido-meal-research")).toContainText("258/314")
+    const accessibility = await new AxeBuilder({ page }).include(".hokkaido-meal-research").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(accessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    expect(basemapRequestCount(page)).toBe(0)
   })
 
   test("attaches the private V11 sources to the V4 planning draft without merging trip records", async ({ page }) => {
