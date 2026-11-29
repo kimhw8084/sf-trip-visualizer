@@ -198,6 +198,7 @@ export default function App() {
   const [offlineMapPack, setOfflineMapPack] = useState<OfflineMapPack | null>(null)
   const [damagedOfflineMapPack, setDamagedOfflineMapPack] = useState<OfflineMapPack | null>(null)
   const [mapPackStatus, setMapPackStatus] = useState("")
+  const [focusOfflineMapSection, setFocusOfflineMapSection] = useState(false)
   const [isInstallingMapPack, setIsInstallingMapPack] = useState(false)
   const [isFamilySyncing, setIsFamilySyncing] = useState(false)
   const [search, setSearch] = useState("")
@@ -252,11 +253,23 @@ export default function App() {
     const frame = window.requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-testid="offline-map-recovery-details"]')?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        block: "center",
+        block: "start",
       })
     })
     return () => window.cancelAnimationFrame(frame)
   }, [section, damagedOfflineMapPack])
+
+  useEffect(() => {
+    if (section !== "more" || !focusOfflineMapSection) return
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-testid="offline-map-section"]')?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      })
+      setFocusOfflineMapSection(false)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [section, focusOfflineMapSection])
 
   const activeTrip = store?.trips.find((trip) => trip.id === store.activeTripId) ?? null
   const scenario = activeTrip?.scenarios.find((item) => item.id === activeTrip.activeScenarioId) ?? null
@@ -308,6 +321,12 @@ export default function App() {
   const navigateToSection = (nextSection: Section) => {
     setToast("")
     setSection(nextSection)
+  }
+
+  const openOfflineMapTools = () => {
+    setFocusOfflineMapSection(true)
+    setSheet("full")
+    navigateToSection("more")
   }
 
   const queueUndoPersistence = (operation: () => Promise<void>) => {
@@ -1549,7 +1568,7 @@ export default function App() {
       </aside>
 
       <main className="map-region" aria-label={t("map")}>
-        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} layoutKey={section} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} coordinatePicking={Boolean(coordinatePickPlaceId && (offlineMapPack || onlineBasemap))} previewCoordinate={pendingMapCoordinate} onOfflinePackError={reportOfflineMapPackError} onPickCoordinate={(coordinate) => setPendingMapCoordinate(coordinate)} onMapCenterChange={setMapCenter} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null); setInspectorOpen(true) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId); setInspectorOpen(true) }} /></Suspense>
+        <Suspense fallback={<div className="map-loading" role="status">Loading map renderer…</div>}><MapCanvas key={`${offlineMapPack?.sha256 ?? "local-map"}:${onlineBasemap}`} day={selectedDay} allDays={mapAllDates ? mapDays : undefined} layoutKey={section} places={activeTrip.places} selectedActivityId={selectedActivityId} selectedLegId={selectedLegId} dark={isDark} locale={activeTrip.locale} offlineMapPack={offlineMapPack} onlineBasemap={onlineBasemap} coordinatePicking={Boolean(coordinatePickPlaceId && (offlineMapPack || onlineBasemap))} previewCoordinate={pendingMapCoordinate} onOfflinePackError={reportOfflineMapPackError} onPickCoordinate={(coordinate) => setPendingMapCoordinate(coordinate)} onMapCenterChange={setMapCenter} onOpenOfflineMaps={openOfflineMapTools} onSelectActivity={(activityId) => { setSelectedActivityId(activityId); setSelectedLegId(null); setInspectorOpen(true) }} onSelectLeg={(legId) => { setSelectedLegId(legId); const leg = selectedDay.legs.find((item) => item.id === legId); if (leg) setSelectedActivityId(leg.toActivityId); setInspectorOpen(true) }} /></Suspense>
         {damagedOfflineMapPack && (section === "map" || section === "plan") && <div className="map-pack-alert" role="alert" data-testid="offline-map-recovery"><span>{activeTrip.locale === "ko" ? "오프라인 지도를 복구해야 합니다. 여행 일정은 계속 사용할 수 있습니다." : "Offline map needs repair. Your itinerary remains available."}</span><Button size="sm" variant="outline" onClick={() => navigateToSection("more")}>{activeTrip.locale === "ko" ? "복구" : "Repair"}</Button><Button size="sm" variant="outline" onClick={() => void uninstallOfflineMapPack()}>{activeTrip.locale === "ko" ? "지도 제거" : "Remove map"}</Button></div>}
         {coordinatePickPlaceId && <section className="map-pick-banner" role="region" aria-label={activeTrip.locale === "ko" ? "지도 점 선택" : "Pick a map point"}>
           <div className="map-pick-copy"><strong>{pendingMapCoordinate ? (activeTrip.locale === "ko" ? "이 점을 저장할까요?" : "Save this point?") : (activeTrip.locale === "ko" ? "지도에서 점 선택" : "Choose a point on the map")}</strong><span>{pendingMapCoordinate ? (activeTrip.locale === "ko" ? "추정 대표 지점 · 장소 입구 확인 안 됨" : "Estimated representative point · entrance not confirmed") : offlineMapPack || onlineBasemap ? (activeTrip.locale === "ko" ? "눌러 위치를 선택하거나 지도 중심 사용을 누르세요. 저장 시 추정치로 표시됩니다." : "Tap the map, or choose its center with the button. The point is saved as an estimate.") : (activeTrip.locale === "ko" ? "오프라인 팩을 설치하거나 온라인 지도를 불러오세요. 온라인 지도는 보이는 영역을 OSM에 요청하며 일정은 기기에 남습니다." : "Install an offline pack or load an online map. Online tiles share the visible map area with OSM; trip details stay on this device.")}</span>
@@ -1875,7 +1894,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
         <Button type="submit" disabled={isFamilySyncing}>{isFamilySyncing ? (locale === "ko" ? "동기화 중…" : "Syncing…") : locale === "ko" ? "가족 여행 동기화" : "Sync family trips"}</Button>
       </form>
     </section>
-    <section className="tool-section"><h3>{locale === "ko" ? "오프라인 및 지도" : "Offline & maps"}</h3>
+    <section className="tool-section" data-testid="offline-map-section"><h3>{locale === "ko" ? "오프라인 및 지도" : "Offline & maps"}</h3>
       {offlineMapPack ? <>
         <p>{offlineMapPack.originalName} · {formatMapPackSize(offlineMapPack.sizeBytes)} · {offlineMapPack.tileType} · {offlineMapPack.minZoom}–{offlineMapPack.maxZoom} zoom</p>
         <p>{offlineMapPack.attribution.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'")}</p>

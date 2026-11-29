@@ -471,7 +471,8 @@ test("the supplied Hokkaido V4 itinerary stays private and unverified on import"
   await page.getByRole("button", { name: "Import draft" }).click()
   await expect(page.getByRole("heading", { name: preview.suggestedName })).toBeVisible()
   await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
-  await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests", { timeout: 30_000 })
+  await expect(page.getByTestId("map-status")).toContainText("No basemap loaded · trip data stays on this device", { timeout: 30_000 })
+  await expect(page.getByTestId("map-status").getByRole("button", { name: "Offline maps" })).toBeVisible()
   await expect(page.getByTestId("map-no-sourced-geometry")).toContainText("Names alone do not create pins")
   const facts = await page.evaluate(async (expectedSourceHash) => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -646,7 +647,8 @@ test("timeline design stays legible, connected, and touch-ready", async ({ page 
 })
 
 test("online map tiles stay off until the user opts in", async ({ page }) => {
-  await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests")
+  await expect(page.getByTestId("map-status")).toContainText("No basemap loaded · trip data stays on this device")
+  await expect(page.getByTestId("map-status")).toContainText("Offline maps")
   await expect(page.locator("#map-provider-note")).toContainText("visible map area")
   expect(basemapRequestCount(page)).toBe(0)
 
@@ -654,11 +656,78 @@ test("online map tiles stay off until the user opts in", async ({ page }) => {
   await expect(onlineMapButton).toBeVisible()
   await activate(page, onlineMapButton)
   await expect.poll(() => basemapRequestCount(page)).toBeGreaterThan(0)
-  await expect(page.locator(".map-status")).toContainText(/OpenStreetMap · route references|Basemap offline · itinerary remains available/)
+  await expect(page.getByTestId("map-status")).toContainText(/OpenStreetMap · route references|Basemap unavailable · trip data stays available/)
   await expect(page.locator("#map-provider-note")).toContainText("Trip details stay on this device")
 
   await activate(page, page.getByRole("button", { name: "OpenStreetMap · online" }))
-  await expect(page.locator(".map-status")).toContainText("Local map · no basemap requests")
+  await expect(page.getByTestId("map-status")).toContainText("No basemap loaded · trip data stays on this device")
+})
+
+test("the missing basemap status opens offline map installation directly", async ({ page }, testInfo) => {
+  const status = page.getByTestId("map-status")
+  await expect(status).toContainText("No basemap loaded · trip data stays on this device")
+  const offlineMaps = status.getByRole("button", { name: "Offline maps" })
+  await expect(offlineMaps).toBeVisible()
+  expect(basemapRequestCount(page)).toBe(0)
+  if (testInfo.project.name === "chromium") {
+    const statusBounds = await status.boundingBox()
+    const trayBounds = await page.locator(".map-route-tray").boundingBox()
+    expect(statusBounds).not.toBeNull()
+    expect(trayBounds).not.toBeNull()
+    const overlapsTray = statusBounds!.x < trayBounds!.x + trayBounds!.width && statusBounds!.x + statusBounds!.width > trayBounds!.x && statusBounds!.y < trayBounds!.y + trayBounds!.height && statusBounds!.y + statusBounds!.height > trayBounds!.y
+    expect(overlapsTray).toBe(false)
+    await page.screenshot({ path: "evidence/screenshots/offline-map-no-basemap-desktop.png", fullPage: false })
+  }
+  if (testInfo.project.name === "mobile-webkit") {
+    await activate(page, page.locator(".mobile-nav button").nth(0))
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
+      await expect(page.locator(".scrubber-label-short")).toBeVisible()
+      await expect(page.locator(".scrubber-label-full")).not.toBeVisible()
+      const readBounds = async () => {
+        const [statusBounds, trayBounds, scrubberBounds, sheetBounds] = await Promise.all([
+          status.boundingBox(),
+          page.locator(".map-route-tray").boundingBox(),
+          page.locator(".time-scrubber").boundingBox(),
+          page.locator("#plan-pane").boundingBox(),
+        ])
+        return { statusBounds, trayBounds, scrubberBounds, sheetBounds }
+      }
+      await expect.poll(async () => {
+        const { statusBounds, trayBounds, scrubberBounds, sheetBounds } = await readBounds()
+        return Boolean(statusBounds && trayBounds && scrubberBounds && sheetBounds
+          && statusBounds.y + statusBounds.height <= sheetBounds.y
+          && trayBounds.y + trayBounds.height <= sheetBounds.y
+          && scrubberBounds.y + scrubberBounds.height <= sheetBounds.y)
+      }).toBe(true)
+      const { statusBounds, trayBounds, scrubberBounds, sheetBounds } = await readBounds()
+      expect(statusBounds).not.toBeNull()
+      expect(trayBounds).not.toBeNull()
+      expect(scrubberBounds).not.toBeNull()
+      expect(sheetBounds).not.toBeNull()
+      const overlaps = (first: NonNullable<typeof statusBounds>, second: NonNullable<typeof trayBounds>) => first.x < second.x + second.width && first.x + first.width > second.x && first.y < second.y + second.height && first.y + first.height > second.y
+      expect(overlaps(statusBounds!, trayBounds!)).toBe(false)
+      expect(overlaps(statusBounds!, scrubberBounds!)).toBe(false)
+      expect(overlaps(trayBounds!, scrubberBounds!)).toBe(false)
+      if (width === 390) await page.screenshot({ path: "evidence/screenshots/offline-map-no-basemap-mobile.png", fullPage: false })
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
+  await activate(page, offlineMaps)
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
+  const section = page.getByTestId("offline-map-section")
+  await expect(section).toBeVisible()
+  await expect(section).toContainText("Install a PMTiles regional pack")
+  const sectionHeading = section.getByRole("heading", { name: /Offline & maps|오프라인 및 지도/ })
+  await expect(sectionHeading).toBeInViewport({ ratio: 1 })
+  await expect.poll(async () => (await section.boundingBox())?.y ?? Number.POSITIVE_INFINITY, { timeout: 5_000 }).toBeLessThan((page.viewportSize()?.height ?? 844) * 0.85)
+  const bounds = await section.boundingBox()
+  expect(bounds).not.toBeNull()
+  expect(basemapRequestCount(page)).toBe(0)
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/offline-map-installation-desktop.png", fullPage: false })
+  if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/offline-map-installation-mobile.png", fullPage: false })
 })
 
 test("readiness opens with issue messages and severity labels", async ({ page }) => {
@@ -1563,10 +1632,14 @@ test.describe("private local acceptance (package path only)", () => {
         const aboveSheet = Boolean(box && sheet && box.y + box.height <= sheet.y)
         return { box: box && { x: box.x, y: box.y, width: box.width, height: box.height }, insideMap, aboveSheet, clearsProviderNote, clearsScrubber, clearsMapStatus, clearsRouteTray }
       }))
-      const allVisible = targetStates.length > 0 && targetStates.every((state) => state.insideMap && state.aboveSheet && state.clearsProviderNote && state.clearsScrubber && state.clearsMapStatus && state.clearsRouteTray)
+      const routeTrayAboveSheet = Boolean(routeTray && sheet && routeTray.y + routeTray.height <= sheet.y)
+      const scrubberAboveSheet = Boolean(scrubber && sheet && scrubber.y + scrubber.height <= sheet.y)
+      const allVisible = targetStates.length > 0 && routeTrayAboveSheet && scrubberAboveSheet && targetStates.every((state) => state.insideMap && state.aboveSheet && state.clearsProviderNote && state.clearsScrubber && state.clearsMapStatus && state.clearsRouteTray)
       if (allVisible) return { allVisible: true }
       return {
         allVisible: false,
+        routeTrayAboveSheet,
+        scrubberAboveSheet,
         mapRegion: mapRegion && { x: mapRegion.x, y: mapRegion.y, width: mapRegion.width, height: mapRegion.height },
         sheetTop: sheet?.y,
         providerNote: providerNote && { x: providerNote.x, y: providerNote.y, width: providerNote.width, height: providerNote.height },
@@ -1576,6 +1649,57 @@ test.describe("private local acceptance (package path only)", () => {
         targetStates,
       }
     }).toEqual({ allVisible: true })
+    await page.mouse.move(180, 300)
+    await page.locator(".mobile-nav button").nth(0).click()
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
+    const grip = page.locator(".sheet-grip")
+    const gripBox = await grip.boundingBox()
+    expect(gripBox).not.toBeNull()
+    await page.mouse.move(gripBox!.x + gripBox!.width / 2, gripBox!.y + gripBox!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(gripBox!.x + gripBox!.width / 2, gripBox!.y - 90, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "expanded")
+    const expandedMapOverlays = [".map-provider-note", ".map-route-tray", ".time-scrubber"] as const
+    for (const selector of expandedMapOverlays) await expect(page.locator(selector)).toBeVisible()
+    const mapStatus = page.getByTestId("map-status")
+    await expect(mapStatus).toContainText(/No basemap loaded · trip data stays on this device|배경 지도 없음 · 여행 정보는 이 기기에 저장됩니다/)
+    const expandedStatusAction = mapStatus.locator(".map-status-action")
+    const expandedStatusActionStyle = await expandedStatusAction.evaluate((button) => ({ display: getComputedStyle(button).display, sheet: button.closest(".app-shell")?.getAttribute("data-sheet"), section: button.closest(".app-shell")?.getAttribute("data-section"), narrowViewport: matchMedia("(max-width: 720px)").matches }))
+    expect(expandedStatusActionStyle).toMatchObject({ display: "none", sheet: "expanded", section: "map", narrowViewport: true })
+    const trayOfflineAction = page.locator(".map-tray-offline-action")
+    await expect(trayOfflineAction).toBeVisible()
+    await expect(trayOfflineAction).toHaveAccessibleName(/Offline maps|오프라인 지도/)
+    const trayActionBox = await trayOfflineAction.boundingBox()
+    const expandedTrayBox = await page.locator(".map-route-tray").boundingBox()
+    expect(trayActionBox).not.toBeNull()
+    expect(expandedTrayBox).not.toBeNull()
+    expect(trayActionBox!.width).toBeGreaterThanOrEqual(40)
+    expect(trayActionBox!.height).toBeGreaterThanOrEqual(40)
+    expect(trayActionBox!.x).toBeGreaterThanOrEqual(expandedTrayBox!.x)
+    expect(trayActionBox!.x + trayActionBox!.width).toBeLessThanOrEqual(expandedTrayBox!.x + expandedTrayBox!.width)
+    const expandedOverlayBounds = await Promise.all(expandedMapOverlays.map(async (selector) => {
+      const box = await page.locator(selector).boundingBox()
+      expect(box, `${selector} should have a visible hit region in expanded Map`).not.toBeNull()
+      return { selector, ...box! }
+    }))
+    const overlaps = (a: typeof expandedOverlayBounds[number], b: typeof expandedOverlayBounds[number]) =>
+      a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+    for (let first = 0; first < expandedOverlayBounds.length; first += 1) {
+      for (let second = first + 1; second < expandedOverlayBounds.length; second += 1) {
+        expect(overlaps(expandedOverlayBounds[first]!, expandedOverlayBounds[second]!), `${expandedOverlayBounds[first]!.selector} overlaps ${expandedOverlayBounds[second]!.selector}: ${JSON.stringify(expandedOverlayBounds)}`).toBe(false)
+      }
+    }
+    const expandedSheet = await page.locator("#plan-pane").boundingBox()
+    expect(expandedSheet).not.toBeNull()
+    expect(expandedOverlayBounds.every((box) => box.y + box.height <= expandedSheet!.y)).toBe(true)
+    const expandedMapA11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(expandedMapA11y.violations.map((violation) => violation.id)).toEqual([])
+    const expandedScreenshotDirectory = process.env.FIELDTRIP_PRIVATE_SCREENSHOT_DIR
+    if (expandedScreenshotDirectory) await page.screenshot({ path: `${expandedScreenshotDirectory}/fieldtrip-hokkaido-mobile-map-expanded.png`, fullPage: false })
+    await activate(page, trayOfflineAction)
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
+    await expect(page.getByTestId("offline-map-section")).toContainText("PMTiles")
     await page.locator(".mobile-nav button").nth(4).click()
     const sourceSearch = page.locator(".source-search input")
     await sourceSearch.fill("knowledge/output/current_fields.json")
@@ -2095,7 +2219,7 @@ test.describe("private local acceptance (package path only)", () => {
     await page.locator('input[name="licenseUrl"]').fill("https://github.com/protomaps/basemaps/blob/main/LICENSE_DATA.md")
     await page.locator('input[name="licensed"]').check()
     await page.locator(".map-pack-form button[type=submit]").click()
-    await expect(page.getByText("Offline regional map · route references", { exact: true })).toBeVisible({ timeout: 90_000 })
+    await expect(page.getByTestId("map-status")).toContainText(/Offline regional map · route references|오프라인 지역 지도 · 경로 참조/, { timeout: 90_000 })
     const languageButton = page.locator(".language-button")
     if ((await languageButton.innerText()).trim() === "EN") await activate(page, languageButton)
 
@@ -2334,8 +2458,8 @@ test.describe("private local acceptance (package path only)", () => {
     await page.locator(".map-pack-form button[type=submit]").click()
     const mapSettings = page.locator(".tool-section").filter({ has: page.getByRole("heading", { name: /Offline & maps|오프라인 및 지도/ }) })
     await expect(mapSettings.locator(".evidence-pill")).toHaveText(/Offline map stored on this device|이 기기에 저장된 오프라인 지도/, { timeout: 90_000 })
-    const localStatus = page.getByText("Offline regional map · route references", { exact: true })
-    await expect(localStatus).toBeVisible({ timeout: 30_000 })
+    const localStatus = page.getByTestId("map-status")
+    await expect(localStatus).toContainText(/Offline regional map · route references|오프라인 지역 지도 · 경로 참조/, { timeout: 30_000 })
     const serviceWorkerState = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration()
       return { controlled: Boolean(navigator.serviceWorker.controller), active: registration?.active?.state ?? null }
@@ -2351,7 +2475,7 @@ test.describe("private local acceptance (package path only)", () => {
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
       await page.reload()
       await expect(dateChips).toHaveCount(5)
-      await expect(localStatus).toBeVisible({ timeout: 30_000 })
+      await expect(localStatus).toContainText(/Offline regional map · route references|오프라인 지역 지도 · 경로 참조/, { timeout: 30_000 })
       for (let index = 0; index < mappedPlacesByDay.length; index += 1) {
         await activate(page, dateChips.nth(index))
         await expect.poll(() => page.locator(".map-place-dot").count()).toBe(mappedPlacesByDay[index])
@@ -2514,6 +2638,8 @@ test("mobile map itinerary sheet expands and collapses with a drag", async ({ pa
   const pane = page.locator(".plan-pane")
   await activate(page, page.getByRole("button", { name: "Map", exact: true }))
   await expect(shell).toHaveAttribute("data-sheet", "compact")
+  await expect(page.locator(".plan-heading p")).toBeHidden()
+  expect(await page.locator(".plan-title-row h1").evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(20)
   await page.waitForTimeout(250)
   const compactHeight = await pane.evaluate((element) => element.getBoundingClientRect().height)
   const grip = page.getByRole("separator", { name: "Drag to resize itinerary sheet" })

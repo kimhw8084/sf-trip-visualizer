@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { LocateFixed } from "lucide-react"
+import { Download, LocateFixed } from "lucide-react"
 import { addProtocol, AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Point as MapPoint, setWorkerUrl, type GeoJSONSource, type MapMouseEvent, type StyleSpecification } from "maplibre-gl"
 import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { PMTiles, Protocol } from "pmtiles"
@@ -8,7 +8,7 @@ import type { DayPlan, Place } from "@/domain/model"
 import { connectionTiming } from "@/domain/schedule"
 import type { OfflineMapPack } from "@/lib/database"
 import { IndexedDbPackSource } from "@/lib/offline-pmtiles"
-import type { Locale } from "@/domain/labels"
+import { label, type Locale } from "@/domain/labels"
 
 type Props = {
   day: DayPlan
@@ -28,6 +28,7 @@ type Props = {
   onSelectLeg: (id: string) => void
   onPickCoordinate: (coordinate: [number, number]) => void
   onMapCenterChange: (coordinate: [number, number]) => void
+  onOpenOfflineMaps: () => void
 }
 
 const OSM_ATTRIBUTION = "© OpenStreetMap contributors"
@@ -240,7 +241,7 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
   return offsets
 }
 
-export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onOfflinePackError, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange }: Props) {
+export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onOfflinePackError, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange, onOpenOfflineMaps }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const markerRefs = useRef<Marker[]>([])
@@ -280,6 +281,14 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     : locale === "ko" ? `${renderableRouteCount}개 경로` : `${renderableRouteCount} lines`
   const hasPlanEntries = shownDays.some((shownDay) => shownDay.activities.length > 0 || shownDay.legs.length > 0)
   const hasSourcedMapFeatures = activePlaces.length > 0 || geojson.features.length > 0
+  const missingBasemap = !offlineMapPack && !onlineBasemap
+  const showOfflineMapAction = missingBasemap && status !== "loading"
+  const mapStatus = status === "loading" ? (locale === "ko" ? "지도를 불러오는 중" : "Loading map")
+    : status === "offline" ? label(locale, "mapOffline")
+      : status === "error" ? (locale === "ko" ? "지도를 사용할 수 없습니다 · 일정은 계속 이용 가능" : "Map unavailable · itinerary remains available")
+        : offlineMapPack ? (locale === "ko" ? "오프라인 지역 지도 · 경로 참조" : "Offline regional map · route references")
+          : onlineBasemap ? "OpenStreetMap · route references"
+            : label(locale, "mapNoBasemap")
 
   useEffect(() => { shownDaysRef.current = shownDays }, [shownDays])
   useEffect(() => { selectedLegIdRef.current = selectedLegId }, [selectedLegId])
@@ -287,6 +296,35 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   useEffect(() => { coordinatePickingRef.current = coordinatePicking }, [coordinatePicking])
   useEffect(() => { activePlacesRef.current = activePlaces }, [activePlaces])
   useEffect(() => { geojsonRef.current = geojson }, [geojson])
+
+  useEffect(() => {
+    const frame = container.current?.closest<HTMLElement>(".map-frame")
+    const sheet = document.getElementById("plan-pane")
+    if (!frame || !sheet) return
+    const overlayRegion = frame.closest<HTMLElement>(".map-region") ?? frame
+    const updateSheetClearance = () => {
+      if (!window.matchMedia("(max-width: 720px)").matches) {
+        overlayRegion.style.removeProperty("--map-sheet-clearance")
+        return
+      }
+      const frameBounds = frame.getBoundingClientRect()
+      const sheetBounds = sheet.getBoundingClientRect()
+      overlayRegion.style.setProperty("--map-sheet-clearance", `${Math.max(0, frameBounds.bottom - sheetBounds.top)}px`)
+    }
+    const observer = new ResizeObserver(updateSheetClearance)
+    observer.observe(frame)
+    observer.observe(overlayRegion)
+    observer.observe(sheet)
+    window.addEventListener("resize", updateSheetClearance, { passive: true })
+    updateSheetClearance()
+    const frameRequest = window.requestAnimationFrame(updateSheetClearance)
+    return () => {
+      window.cancelAnimationFrame(frameRequest)
+      window.removeEventListener("resize", updateSheetClearance)
+      observer.disconnect()
+      overlayRegion.style.removeProperty("--map-sheet-clearance")
+    }
+  }, [layoutKey])
 
   useEffect(() => {
     if (!container.current || mapRef.current) return
@@ -565,7 +603,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   }, [dark])
 
   return (
-    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom}>
+    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom} data-has-route-tray={day.activities.length > 0 || day.legs.length > 0}>
       <div ref={container} className="map-canvas" />
       {selectedPlace?.coordinate && selectedPlaceZoom !== null && <button
         type="button"
@@ -583,12 +621,13 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         <strong>{locale === "ko" ? "아직 지도에 표시할 근거가 없습니다" : "Nothing is mapped yet"}</strong>
         <span>{locale === "ko" ? "출처가 있는 좌표나 경로 형태를 추가하면 표시됩니다. 이름만으로 핀을 만들지 않습니다." : "Add sourced coordinates or route geometry to place this itinerary on the map. Names alone do not create pins."}</span>
       </div>}
-      <div className="map-status" role="status">
+      <div className={`map-status${missingBasemap && status === "ready" ? " map-status-missing" : ""}`} role="status" data-testid="map-status">
         <span className={status === "ready" ? "status-dot is-ready" : "status-dot"} />
-        {status === "loading" ? "Loading map" : status === "offline" ? "Basemap offline · itinerary remains available" : status === "error" ? "Map unavailable · itinerary remains available" : offlineMapPack ? "Offline regional map · route references" : onlineBasemap ? "OpenStreetMap · route references" : "Local map · no basemap requests"}
+        <span>{mapStatus}</span>
+        {showOfflineMapAction && <button type="button" className="map-status-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")}>{label(locale, "offlineMaps")}</button>}
       </div>
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
-        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small></div>
+        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small>{showOfflineMapAction && <button type="button" className="map-tray-offline-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={15} aria-hidden="true" /></button>}</div>
         {routeCount ? <>
           {day.legs.slice(0, 3).map((leg) => {
           const segment = leg.segments[0]
