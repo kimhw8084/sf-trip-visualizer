@@ -20,7 +20,13 @@
     "failed": 0
   },
   "browser": {
-    "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+    "projects": [
+      "chromium",
+      "tablet-webkit",
+      "firefox",
+      "webkit",
+      "mobile-webkit"
+    ],
     "scheduled": 210,
     "passed": 175,
     "skipped": 35,
@@ -56,5 +62,15 @@
       "review": "captured from current production build and inspected"
     },
     "private_hokkaido_views": "Inspected after the f622993 run from /tmp/fieldtrip-private-review; screenshots not committed. Imported package shows 0 sourced route lines and 0/85 routes with measured geometry; blank basemap is the default privacy setting until a map pack is installed or OSM is explicitly loaded. The mobile map labels local map privacy and 0/16 mapped connections in Japanese/Korean UI state."
+  },
+  "private_preview": {
+    "version": 5,
+    "source_commit": "e0c841f41bc614a8f1bdf79ac1b849c52618f328",
+    "deployment_id": "appgprj_6b0b70f7d45c8191a0a7365b6c286a11~appgdep_d1d7af7afca08191b10196c69cf741bd",
+    "status": "succeeded",
+    "app_src_tree": "b79cca15ecd8df22e75bc2379cf2acc4cec2d0c2",
+    "app_tests_tree": "b23c218d3bc635508a5707306ee38199e64e24ec",
+    "audience": "owner-only",
+    "private_trip_uploaded": false
   }
 }
