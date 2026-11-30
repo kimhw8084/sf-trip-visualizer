@@ -1,0 +1,61 @@
+{
+  "date": "2026-11-29",
+  "scope": "Standalone private source PDF attachment increment",
+  "rootCommit": "49b1d27fc1e1e025d5a91121f35e7b7874b34204",
+  "rootTree": "49546d593046010ee64b40764cbc5c09553c4c4a",
+  "appTree": "69a38b4167400fa5f69eb20a64e93ff27ad23dc0",
+  "sourceTree": "a0dc13c8e7dd885bf6007010bfcd7837f6818e32",
+  "testTree": "7e1287d9bb6e17129fb4959d21fc664fb9d4d82e",
+  "build": "passed; large-chunk warning remains",
+  "lint": "passed",
+  "typecheck": "passed",
+  "unit": {
+    "synthetic": { "passed": 79, "skipped": 6, "failed": 0 },
+    "privateHokkaido": { "passed": 83, "skipped": 2, "failed": 0 }
+  },
+  "syntheticBrowser": {
+    "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+    "scheduled": 250,
+    "passed": 128,
+    "conditionalSkips": 122,
+    "failed": 0
+  },
+  "privateHokkaidoBrowser": {
+    "project": "chromium",
+    "scheduled": 16,
+    "passed": 15,
+    "conditionalSkips": 1,
+    "failed": 0,
+    "standaloneRoutebookPdf": "attached from local input and opened as source-only PDF; itinerary, places, bookings and baseline scenario unchanged",
+    "skipReason": "The ZIP-contained field-book case requires a ZIP input; the supplied standalone PDF case ran."
+  },
+  "sourcePdfContract": {
+    "maximumBytes": 25000000,
+    "signatureValidated": true,
+    "sha256Deduplicated": true,
+    "storedOnDevice": true,
+    "includedInTripBackup": true,
+    "parsedIntoItineraryFacts": false,
+    "baselinePlacesBookingsChanged": false,
+    "syntheticAxeWcag22Aa": "passed",
+    "basemapRequestsDuringAttachment": 0
+  },
+  "visualEvidence": {
+    "syntheticMobileScreenshot": "evidence/screenshots/pdf-source-attachment.png",
+    "privateHokkaidoScreenshotsCommitted": false,
+    "syntheticScreenshotsRefreshedByFiveProjectRun": true
+  },
+  "privacy": {
+    "privateTripOrBookingDataInRepository": false,
+    "privateScreenshotOrTraceCommitted": false,
+    "privateTestReportsStoredUnderTmp": true,
+    "legacyProductionChanged": false,
+    "upstreamMainChanged": false,
+    "publicOrFamilyAccessChanged": false
+  },
+  "remainingLimits": [
+    "The PDF remains an attached original; text is not extracted into structured trip facts or route geometry.",
+    "The updated private routebook was qualified in Chromium; the full synthetic matrix covers five browser projects.",
+    "Sapporo route geometry, live transit, confirmed bookings and family-device access remain unqualified."
+  ]
+}
