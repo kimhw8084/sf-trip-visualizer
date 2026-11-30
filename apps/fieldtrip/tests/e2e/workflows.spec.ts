@@ -1873,6 +1873,13 @@ test.describe("private local acceptance (package path only)", () => {
         page.locator(".maplibregl-ctrl-top-right").boundingBox(),
       ])
       const markers = await page.locator(".map-place-hit").all()
+      const displacedMarkerLabels = await Promise.all(markers.map((marker) => marker.evaluate((element) => {
+        const length = Number.parseFloat(element.style.getPropertyValue("--leader-length"))
+        return length > 0 ? element.getAttribute("aria-label") ?? "" : null
+      })))
+      const offsetLabels = displacedMarkerLabels.filter((value): value is string => value !== null)
+      expect(offsetLabels.length).toBeGreaterThan(0)
+      expect(offsetLabels.every((value) => /small dot marks the stored coordinate|작은 점이 저장된 좌표입니다/.test(value))).toBe(true)
       const targetStates = await Promise.all(markers.map(async (marker) => {
         const box = await marker.boundingBox()
         const clearsProviderNote = !providerNote || !box

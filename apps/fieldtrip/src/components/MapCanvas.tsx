@@ -614,9 +614,13 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       const element = document.createElement("button")
       element.type = "button"
       element.className = "map-place-hit"
-      element.setAttribute("aria-label", `${index + 1}. ${place.name}`)
-      element.title = place.name
       const [offsetX, offsetY] = offsets[index]
+      const isDisplaced = offsetX !== 0 || offsetY !== 0
+      const offsetDescription = locale === "ko"
+        ? "겹치는 점을 분리하려고 핀을 이동했습니다. 작은 점이 저장된 좌표입니다."
+        : "Pin offset to separate overlapping points; the small dot marks the stored coordinate."
+      element.setAttribute("aria-label", `${index + 1}. ${place.name}${isDisplaced ? `. ${offsetDescription}` : ""}`)
+      element.title = isDisplaced ? `${place.name} · ${offsetDescription}` : place.name
       const leaderX = -offsetX
       const leaderY = -offsetY
       element.style.setProperty("--leader-x", `${leaderX}px`)
@@ -635,7 +639,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       })
       return new Marker({ element, anchor: "center", offset: new MapPoint(offsetX, offsetY) }).setLngLat(place.coordinate!).addTo(map)
     })
-  }, [activePlaces, day.activities, mapViewport.zoom, onSelectActivity, selectedActivityId, shownDays])
+  }, [activePlaces, day.activities, locale, mapViewport.zoom, onSelectActivity, selectedActivityId, shownDays])
 
   useEffect(() => {
     const map = mapRef.current
