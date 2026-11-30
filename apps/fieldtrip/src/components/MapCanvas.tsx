@@ -243,7 +243,9 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
   // This matters after focusing a single place, when the map may no longer use
   // the wider padding from fitBounds and a pin can land under the provider pill.
   const mapBounds = map.getContainer().getBoundingClientRect()
+  const targetSize = 44
   const targetHalf = 22
+  const targetSeparation = targetSize + 8
   const targetGap = 24
   const obstacles = Array.from(document.querySelectorAll<HTMLElement>(
     ".map-top-controls > *, .map-provider-note, .map-route-tray, .time-scrubber, .maplibregl-ctrl",
@@ -264,8 +266,11 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
     y + targetHalf + targetGap <= obstacle.top ||
     y - targetHalf - targetGap >= obstacle.bottom,
   )
+  const clearsTargets = (x: number, y: number, index: number) => centers.every((other, otherIndex) =>
+    otherIndex === index || Math.abs(other.x - x) >= targetSeparation || Math.abs(other.y - y) >= targetSeparation,
+  )
   centers.forEach((center, index) => {
-    if (clearsControls(center.x, center.y)) return
+    if (clearsControls(center.x, center.y) && clearsTargets(center.x, center.y, index)) return
     for (let radius = 48; radius <= 288; radius += 24) {
       let replacement: { x: number; y: number } | undefined
       for (let step = 0; step < 16; step += 1) {
@@ -274,7 +279,7 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
         const y = center.y + Math.sin(angle) * radius
         if (x < targetHalf + 4 || x > mapBounds.width - targetHalf - 4 || y < targetHalf + 4 || y > mapBounds.height - targetHalf - 4) continue
         if (!clearsControls(x, y)) continue
-        if (centers.some((other, otherIndex) => otherIndex !== index && Math.hypot(other.x - x, other.y - y) < clearance)) continue
+        if (!clearsTargets(x, y, index)) continue
         replacement = { x, y }
         break
       }
@@ -300,6 +305,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const [mapIdle, setMapIdle] = useState(false)
   const [retryVersion, setRetryVersion] = useState(0)
   const [mapViewport, setMapViewport] = useState<{ center: string; zoom: string }>({ center: "", zoom: "" })
+  const [mapDimensions, setMapDimensions] = useState("")
   const [expandedRouteDayId, setExpandedRouteDayId] = useState<string | null>(null)
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
   const shownDaysRef = useRef(shownDays)
@@ -441,7 +447,10 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     const resizeMap = () => {
       cancelAnimationFrame(resizeFrame)
       resizeFrame = requestAnimationFrame(() => {
-        if (mapContainer.isConnected && mapContainer.clientWidth > 0 && mapContainer.clientHeight > 0) map.resize()
+        if (mapContainer.isConnected && mapContainer.clientWidth > 0 && mapContainer.clientHeight > 0) {
+          map.resize()
+          setMapDimensions(`${mapContainer.clientWidth}x${mapContainer.clientHeight}`)
+        }
       })
     }
     const resizeObserver = new ResizeObserver(resizeMap)
@@ -639,7 +648,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       })
       return new Marker({ element, anchor: "center", offset: new MapPoint(offsetX, offsetY) }).setLngLat(place.coordinate!).addTo(map)
     })
-  }, [activePlaces, day.activities, locale, mapViewport.zoom, onSelectActivity, selectedActivityId, shownDays])
+  }, [activePlaces, day.activities, locale, mapDimensions, mapViewport.center, mapViewport.zoom, onSelectActivity, selectedActivityId, shownDays])
 
   useEffect(() => {
     const map = mapRef.current
@@ -683,7 +692,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   }, [dark])
 
   return (
-    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom} data-has-route-tray={day.activities.length > 0 || day.legs.length > 0}>
+    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom} data-map-dimensions={mapDimensions} data-has-route-tray={day.activities.length > 0 || day.legs.length > 0}>
       <div ref={container} className="map-canvas" />
       {selectedPlace?.coordinate && selectedPlaceZoom !== null && <button
         type="button"

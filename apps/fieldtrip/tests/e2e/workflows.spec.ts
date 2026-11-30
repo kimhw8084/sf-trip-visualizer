@@ -1860,6 +1860,7 @@ test.describe("private local acceptance (package path only)", () => {
     await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
     await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "compact")
     await expect.poll(async () => (await page.locator("#plan-pane").boundingBox())?.y ?? 0).toBeGreaterThan(500)
+    await expect(page.getByTestId("map-status")).toHaveAttribute("data-map-idle", "true")
     await expect(page.locator(".map-route-tray")).toBeVisible()
     await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
     await expect.poll(async () => {
@@ -1873,6 +1874,23 @@ test.describe("private local acceptance (package path only)", () => {
         page.locator(".maplibregl-ctrl-top-right").boundingBox(),
       ])
       const markers = await page.locator(".map-place-hit").all()
+      if (process.env.FIELDTRIP_PRIVATE_MARKER_LAYOUT_SCREENSHOT && ["chromium", "mobile-webkit"].includes(testInfo.project.name)) {
+        await page.screenshot({ path: process.env.FIELDTRIP_PRIVATE_MARKER_LAYOUT_SCREENSHOT.replace(".png", `-${testInfo.project.name}.png`), fullPage: false })
+      }
+      const canvasMetrics = await page.evaluate(() => {
+        const region = document.querySelector(".map-region")?.getBoundingClientRect()
+        const canvas = document.querySelector<HTMLCanvasElement>(".maplibregl-canvas")
+        const canvasRect = canvas?.getBoundingClientRect()
+        return {
+          mapDimensions: document.querySelector(".map-frame")?.getAttribute("data-map-dimensions"),
+          regionWidth: region?.width,
+          regionHeight: region?.height,
+          canvasCssWidth: canvasRect?.width,
+          canvasCssHeight: canvasRect?.height,
+          canvasBufferWidth: canvas?.width,
+          devicePixelRatio: window.devicePixelRatio,
+        }
+      })
       const displacedMarkerLabels = await Promise.all(markers.map((marker) => marker.evaluate((element) => {
         const length = Number.parseFloat(element.style.getPropertyValue("--leader-length"))
         return length > 0 ? element.getAttribute("aria-label") ?? "" : null
@@ -1880,6 +1898,27 @@ test.describe("private local acceptance (package path only)", () => {
       const offsetLabels = displacedMarkerLabels.filter((value): value is string => value !== null)
       expect(offsetLabels.length).toBeGreaterThan(0)
       expect(offsetLabels.every((value) => /small dot marks the stored coordinate|작은 점이 저장된 좌표입니다/.test(value))).toBe(true)
+      const markerBoxes = async () => Promise.all(markers.map((marker) => marker.boundingBox()))
+      const targetRectanglesClear = async () => {
+        const boxes = await markerBoxes()
+        return boxes.every((a, first) => boxes.slice(first + 1).every((b) => Boolean(a && b && (
+          Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)) >= 52
+          || Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) >= 52
+        ))))
+      }
+      await expect.poll(targetRectanglesClear, { timeout: 10_000, message: "map target rectangles should settle with an 8px gap" }).toBe(true)
+      const stableMarkerBoxes = await markerBoxes()
+      for (let first = 0; first < stableMarkerBoxes.length; first += 1) {
+        for (let second = first + 1; second < stableMarkerBoxes.length; second += 1) {
+          const a = stableMarkerBoxes[first]
+          const b = stableMarkerBoxes[second]
+          expect(a).not.toBeNull()
+          expect(b).not.toBeNull()
+          const xGap = Math.abs(a!.x + a!.width / 2 - (b!.x + b!.width / 2))
+          const yGap = Math.abs(a!.y + a!.height / 2 - (b!.y + b!.height / 2))
+          expect(xGap >= 52 || yGap >= 52, `map targets ${first} and ${second} overlap: ${JSON.stringify({ a, b, xGap, yGap, viewport: page.viewportSize(), mapRegion, canvasMetrics })}`).toBe(true)
+        }
+      }
       const targetStates = await Promise.all(markers.map(async (marker) => {
         const box = await marker.boundingBox()
         const clearsProviderNote = !providerNote || !box
@@ -2701,6 +2740,7 @@ test.describe("private local acceptance (package path only)", () => {
     })
     expect(saved.geometryPointCount).toBeGreaterThan(2)
 
+    await expect(page.getByTestId("map-status")).toHaveAttribute("data-map-idle", "true")
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
     expect(axe.violations.map((violation) => violation.id), JSON.stringify(axe.violations, null, 2)).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
