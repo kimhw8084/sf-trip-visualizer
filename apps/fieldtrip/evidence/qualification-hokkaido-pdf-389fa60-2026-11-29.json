@@ -1,0 +1,69 @@
+{
+  "date": "2026-11-29",
+  "scope": "Latest Sapporo trip plus standalone routebook source attachment",
+  "rootCommit": "389fa601ce5dc9f52e10c3fe73981dd7e1c8c021",
+  "rootTree": "b564fc75187b08bd96acbdf1f312257e76243bc6",
+  "appTree": "5421df6d35ff3be8a1d15b98aaa0f457fe27c84d",
+  "sourceTree": "a0dc13c8e7dd885bf6007010bfcd7837f6818e32",
+  "testTree": "d72ce9a67f7bf7315ce49f36f5353aa643739516",
+  "build": "passed; large-chunk warning remains",
+  "lint": "passed",
+  "typecheck": "passed",
+  "unit": {
+    "synthetic": { "passed": 79, "skipped": 6, "failed": 0 },
+    "privateHokkaido": { "passed": 83, "skipped": 2, "failed": 0 }
+  },
+  "syntheticBrowser": {
+    "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+    "scheduled": 250,
+    "passed": 128,
+    "conditionalSkips": 122,
+    "failed": 0
+  },
+  "privateHokkaidoBrowser": {
+    "project": "chromium",
+    "scheduled": 16,
+    "passed": 15,
+    "conditionalSkips": 1,
+    "failed": 0,
+    "routebookFlow": "Imports the current five-day V16.38 Sapporo trip, verifies 133 activities, 65 places and 13 bookings, then attaches the supplied standalone PDF to that trip.",
+    "immutability": "Baseline scenario, places and bookings remain unchanged after attachment.",
+    "skipReason": "The ZIP-contained field-book case requires a ZIP input; the supplied standalone PDF case ran."
+  },
+  "sourcePdfContract": {
+    "maximumBytes": 25000000,
+    "signatureValidated": true,
+    "sha256Deduplicated": true,
+    "storedOnDevice": true,
+    "includedInTripBackup": true,
+    "parsedIntoItineraryFacts": false,
+    "routeGeometryPromoted": false,
+    "syntheticAxeWcag22Aa": "passed",
+    "basemapRequestsDuringAttachment": 0
+  },
+  "localSourceReview": {
+    "filenameFooterVersionMismatch": true,
+    "structuredTripScheduleConflict": "A day-one schedule-window conflict exists between the PDF and structured ZIP itinerary; source artifacts remain separate pending reconciliation.",
+    "routeDiagramMeaning": "The PDF says its drawn lines are schematic and not actual roads or rail; no route geometry is promoted.",
+    "privateItineraryValuesCommitted": false
+  },
+  "visualEvidence": {
+    "syntheticMobileScreenshot": "evidence/screenshots/pdf-source-attachment.png",
+    "privateHokkaidoScreenshotsCommitted": false,
+    "syntheticScreenshotsRefreshedByFiveProjectRun": true
+  },
+  "privacy": {
+    "privateTripOrBookingDataInRepository": false,
+    "privateScreenshotOrTraceCommitted": false,
+    "privateTestReportsStoredUnderTmp": true,
+    "legacyProductionChanged": false,
+    "upstreamMainChanged": false,
+    "publicOrFamilyAccessChanged": false
+  },
+  "remainingLimits": [
+    "The PDF remains an attached original; text is not extracted into structured trip facts or route geometry.",
+    "The routebook and structured itinerary schedule conflict remains unresolved; the PDF was not silently merged into the baseline.",
+    "The updated private routebook case ran in Chromium; broad private-data cross-browser evidence is from the earlier candidate.",
+    "Sapporo route geometry, live transit, confirmed bookings and family-device access remain unqualified."
+  ]
+}
