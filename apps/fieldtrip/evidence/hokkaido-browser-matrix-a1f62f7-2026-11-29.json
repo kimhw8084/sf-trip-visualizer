@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "scope": "Private Sapporo/Hokkaido and synthetic cross-browser acceptance",
+  "branch": "codex/fieldtrip-v3",
+  "rootCommit": "a1f62f7f3f929f3d81fef787c8bc1aa6b71deee9",
+  "appTree": "ac3b9acd0fdbe58d46f70bff38bea910afa8d676",
+  "date": "2026-11-29",
+  "inputs": [
+    "Private Hokkaido V4.0 acceptance table with test-only 2027 date anchor",
+    "Private V11 compatibility/source package",
+    "Private V16.38 typed Sapporo trip and research ZIP",
+    "Private V16.42 field-book and route-source ZIP"
+  ],
+  "browserMatrix": {
+    "scheduled": 255,
+    "passed": 199,
+    "skipped": 56,
+    "failed": 0,
+    "projects": [
+      "Chromium desktop",
+      "Firefox desktop",
+      "WebKit desktop",
+      "WebKit tablet",
+      "WebKit mobile"
+    ],
+    "skipPolicy": "Conditional path/platform cases were skipped; no failures were reported."
+  },
+  "coverage": [
+    "V4.0 lossless private import with unverified fields and unknown feasibility preserved",
+    "V11 compatibility import, source attachment and encrypted family-library transfer",
+    "V16.38 typed trip/research import, booking and cost immutability",
+    "V16.42 source-only route records without invented geometry or freshness",
+    "Scenario/replanning, Today, itinerary/map synchronization, privacy and accessibility flows",
+    "Synthetic Portland regression journeys across the same five projects"
+  ],
+  "localRegionalMapPack": {
+    "includedInThisRun": false,
+    "reason": "No .pmtiles or .mbtiles file was found in the current user workspace, temporary directory or Downloads during this run.",
+    "lastSeparateEvidence": "evidence/hokkaido-pack-smoke-472fbad-2026-11-29.json",
+    "currentPackInstallRequalified": false
+  },
+  "privacy": {
+    "privateTripRowsInRepository": false,
+    "privateScreenshotsOrTracesCommitted": false,
+    "privateInputSentToExternalProvider": false,
+    "generatedTrackedScreenshotsRestored": true
+  },
+  "deployment": {
+    "candidateSiteVersion": 4,
+    "containsThisIncrement": false,
+    "legacyProductionOrMainChanged": false
+  },
+  "limitations": [
+    "Physical iPhone Safari and VoiceOver are not qualified.",
+    "The browser run uses emulated mobile WebKit and does not qualify family devices or a real WebDAV provider.",
+    "The hosted candidate does not contain this exact source SHA and does not preload the Sapporo trip."
+  ]
+}
