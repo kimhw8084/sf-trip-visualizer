@@ -1,0 +1,46 @@
+{
+  "recordedAt": "2026-11-30T02:52:24.421795Z",
+  "rootCandidateShaAtPublication": "afe1ad551a21b7a63eadebd3e32a203cae0b5003",
+  "siteSourceSha": "461435b67f90eedfc8866057bca0022862f24298",
+  "site": {
+    "title": "Fieldtrip · family travel OS",
+    "versionNumber": 4,
+    "deploymentId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgdep_7b5a52bc65ec8191b571290c3becc946",
+    "deploymentStatus": "succeeded",
+    "publicationStage": "ready",
+    "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "updatedAt": "2026-11-30T02:52:24.421795+00:00"
+  },
+  "access": {
+    "mode": "custom",
+    "ownerOnly": true,
+    "allowedAccountUsers": 1,
+    "externalVisitors": 0,
+    "groups": 0,
+    "changed": false
+  },
+  "build": {
+    "install": "npm ci",
+    "installResult": "470 packages added; 477 audited; zero vulnerabilities",
+    "productionBuild": "passed",
+    "chunkWarningsKb": {
+      "app": 757,
+      "mapCanvas": 1102,
+      "mapWorker": 550
+    }
+  },
+  "archive": {
+    "contents": "dist/** only",
+    "privateHokkaidoZipOrPdfIncluded": false,
+    "privateTripOrBookingRecordsIncluded": false,
+    "publicDataAsset": "dist/data/mlit-sapporo-rail.json"
+  },
+  "runtimeData": {
+    "persistence": "browser IndexedDB",
+    "sapporoTripPreloaded": false,
+    "familyAccessEnabled": false,
+    "realFamilySyncProviderQualified": false
+  },
+  "publicLegacyMainChanged": false,
+  "legacyProductionOrReleasePipelineChanged": false
+}
