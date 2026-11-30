@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "scope": "Hokkaido field-book route-source preview",
+  "branch": "codex/fieldtrip-v3",
+  "rootCommit": "cc5d9a7b5e1ac61cbe91aed880c26acaa8606be7",
+  "appTree": "b7ce27fae5a77a6032125f7607e561e4f3a3488d",
+  "date": "2026-11-29",
+  "inputs": {
+    "currentSapporoTrip": "Private local V16.38 typed trip and research archive",
+    "routeReferences": "Private local V16.42 field-book PDF and routes.json",
+    "retainedSeparately": true
+  },
+  "qualification": [
+    {
+      "command": "npm run typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "npm run lint",
+      "result": "passed"
+    },
+    {
+      "command": "npm run test:unit",
+      "result": "83 passed, 6 skipped, 0 failed"
+    },
+    {
+      "command": "npm run test:unit -- tests/private-package.test.ts (local Hokkaido V11, V16.38, and V16.42 inputs)",
+      "result": "4 passed, 0 failed"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed with existing bundle-size warnings",
+      "bundleWarningsKb": {
+        "app": 763.14,
+        "mapCanvas": 1102.33,
+        "mapWorker": 550.21
+      }
+    },
+    {
+      "command": "npm run test:e2e -- --grep 'field-book route rows'",
+      "result": "5 passed, 0 failed",
+      "projects": [
+        "Chromium desktop",
+        "Firefox desktop",
+        "WebKit desktop",
+        "WebKit tablet",
+        "WebKit mobile"
+      ],
+      "checks": [
+        "route row search",
+        "HTTPS-only external links",
+        "embedded HTML remains inert",
+        "itinerary, places, bookings, and costs unchanged",
+        "axe WCAG 2.2 AA",
+        "synthetic desktop and mobile screenshots"
+      ]
+    },
+    {
+      "command": "npm run test:e2e -- --grep 'extends latest private Hokkaido research ZIP' --project=chromium (local-only inputs)",
+      "result": "1 passed, 0 failed",
+      "checks": [
+        "imports the private five-day Sapporo trip",
+        "attaches the V16.42 field-book PDF and routes.json",
+        "renders 32 source-only route references",
+        "reports geometry and freshness as unknown",
+        "keeps itinerary, places, bookings, and costs unchanged",
+        "axe WCAG 2.2 AA",
+        "zero basemap requests during import and attachment"
+      ]
+    }
+  ],
+  "screenshots": [
+    "evidence/screenshots/route-reference-source-desktop.png",
+    "evidence/screenshots/route-reference-source-mobile.png"
+  ],
+  "privacy": {
+    "privateTripRowsInRepository": false,
+    "privateBookingsOrCoordinatesInScreenshots": false,
+    "privateTestTraceOrReportCommitted": false,
+    "routeRowsPromotedToItineraryOrMap": false
+  },
+  "deployment": {
+    "candidateSiteVersion": 4,
+    "containsThisIncrement": false,
+    "legacyProductionOrMainChanged": false
+  },
+  "limitations": [
+    "The current source increment has not been deployed to the owner-private preview.",
+    "The private route-list interaction was qualified in Chromium; cross-browser private-trip testing remains separate from the synthetic five-project route preview test.",
+    "Physical iPhone Safari, VoiceOver, and family-device review remain outstanding."
+  ]
+}
