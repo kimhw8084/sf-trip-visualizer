@@ -1,0 +1,68 @@
+{
+  "date": "2026-11-29",
+  "repository": "https://github.com/kimhw8084/sf-trip-visualizer",
+  "sourceCommit": "b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
+  "sourceTree": "8d7e632b3e502b5a6bcb40603730ff8807bf2b59",
+  "checkout": "Clean detached clone of upstream main; Git LFS initialized and the canonical vector bundle hydrated.",
+  "runtime": {
+    "python": "3.11.18",
+    "playwright": "1.62.0",
+    "platform": "macOS 26.6.2 Apple Silicon"
+  },
+  "command": "python3 scripts/pipeline.py qualify --revision b6be80c93c47a8d3341be9b15ed0d24e69508e4a",
+  "fastGuard": "PASS; exact revision bound and checkout clean before qualification",
+  "pipelineStatus": "PASS",
+  "components": {
+    "scheduled": 25,
+    "passed": 24,
+    "verifyRequired": 1,
+    "failed": 0,
+    "checks": [
+      "public_asset_rights",
+      "editable_planner",
+      "canonical_truth",
+      "photo_integrity",
+      "maplibre_security",
+      "map_first_smoke",
+      "decision_workbench",
+      "accessibility_reflow",
+      "map_geometry",
+      "sheet_geometry",
+      "route_key_camera",
+      "map_first_full",
+      "map_first_p0",
+      "standalone",
+      "location_gap",
+      "interaction_dynamics",
+      "route_continuity",
+      "matched_comparison",
+      "route_panel",
+      "place_list_membership",
+      "exhaustive_states",
+      "cross_browser",
+      "visual_spots",
+      "gate4_runtime"
+    ],
+    "externalVerification": {
+      "name": "gate5_field_quality",
+      "status": "VERIFY_REQUIRED",
+      "reasons": [
+        "Native Safari remote automation is unavailable; Playwright WebKit is not a native Safari substitute.",
+        "No verifiably real iPhone or iPad is available in this execution environment.",
+        "Independent candidate-bound multimodal visual/usability review is not supplied."
+      ]
+    }
+  },
+  "build": {
+    "files": 270,
+    "manifestSha256": "ee9a66068a58c8d8d19b8b08b533476455369d74fac1fcc9746a34b3e589b877",
+    "modularIndexSha256": "560cec05d234d0497e82142ca07f7f0650cef3991e8c8be5f33c2f1f360b95d8",
+    "standaloneSha256": "d53111c048bd8c0d8c230a79e620a29437b01c79e6ec54328249f35201fd9fb1"
+  },
+  "privacy": {
+    "rawQualificationReportCopied": false,
+    "privateFutureItineraryUsed": false,
+    "productionReleaseOrDeploymentRun": false
+  },
+  "interpretation": "The upstream qualification pipeline completed successfully on its exact current main revision. Native Safari, physical iPhone/iPad and independent visual review remain unverified; this is not a claim that those external checks passed."
+}
