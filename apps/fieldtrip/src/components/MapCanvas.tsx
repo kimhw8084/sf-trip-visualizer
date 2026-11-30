@@ -248,7 +248,7 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
   const targetSeparation = targetSize + 8
   const targetGap = 24
   const obstacles = Array.from(document.querySelectorAll<HTMLElement>(
-    ".map-top-controls > *, .map-provider-note, .map-route-tray, .time-scrubber, .maplibregl-ctrl",
+    ".map-top-controls > *, .map-provider-note, .map-status, .map-route-tray, .time-scrubber, .maplibregl-ctrl",
   )).flatMap((element) => {
     const style = window.getComputedStyle(element)
     const bounds = element.getBoundingClientRect()

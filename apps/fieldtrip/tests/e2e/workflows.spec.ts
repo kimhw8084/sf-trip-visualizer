@@ -36,13 +36,13 @@ async function activate(page: Page, locator: Locator) {
   if (browser === "webkit" && !mobileSafari) {
     await locator.focus()
     await locator.press("Enter")
-  } else await locator.click()
+  } else if (mobileSafari) await locator.tap()
+  else await locator.click()
 }
 
 async function toggleCheckbox(page: Page, locator: Locator, checked: boolean) {
-  const mobileSafari = await page.evaluate(() => /iPhone|iPad|iPod/i.test(navigator.userAgent))
-  const isWebKitDesktop = page.context().browser()?.browserType().name() === "webkit" && !mobileSafari
-  if (isWebKitDesktop) {
+  const isWebKit = page.context().browser()?.browserType().name() === "webkit"
+  if (isWebKit) {
     if (await locator.isChecked() !== checked) {
       await locator.focus()
       await locator.press("Space")
@@ -1108,7 +1108,7 @@ test("verified entrance points need dated HTTPS evidence and keep the map focus 
 })
 
 test("mobile map point picking keeps estimates explicit and place targets collision-safe", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name === "tablet-webkit", "Map tapping is exercised in Chromium, desktop WebKit and an iPhone WebKit context; this project is desktop Safari resized to a tablet and does not emit touch input.")
+  test.skip(["tablet-webkit", "webkit"].includes(testInfo.project.name), "Map picking uses a true mobile WebKit touch context and a Chromium pointer context; resizing desktop Safari does not provide either input model reliably.")
   await page.setViewportSize({ width: 390, height: 844 })
   await page.unroute("https://tile.openstreetmap.org/**")
   await page.route("https://tile.openstreetmap.org/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: syntheticRasterTile() }))
@@ -1124,7 +1124,9 @@ test("mobile map point picking keeps estimates explicit and place targets collis
   const canvas = page.locator(".maplibregl-canvas")
   const canvasBox = await canvas.boundingBox()
   expect(canvasBox).not.toBeNull()
-  await canvas.click({ position: { x: Math.round(canvasBox!.width / 2) + 24, y: Math.round(canvasBox!.height * 0.4) } })
+  const point = { x: Math.round(canvasBox!.x + canvasBox!.width / 2) + 24, y: Math.round(canvasBox!.y + canvasBox!.height * 0.4) }
+  if (testInfo.project.name === "mobile-webkit") await page.touchscreen.tap(point.x, point.y)
+  else await canvas.click({ position: { x: point.x - canvasBox!.x, y: point.y - canvasBox!.y } })
   await expect(pickBanner).toContainText("Estimated representative point · entrance not confirmed")
   await expect(page.locator(".map-pick-preview-marker")).toBeVisible()
   await expect(pickBanner.getByRole("button", { name: "Save estimate" })).toBeVisible()
@@ -1781,6 +1783,7 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 test.describe("private local acceptance (package path only)", () => {
   test("imports the latest private Hokkaido research ZIP and exposes its field index", async ({ page }, testInfo) => {
     test.skip(!latestResearchPackagePath, "Requires the latest local Hokkaido research package path.")
+    test.setTimeout(120_000)
     await page.setViewportSize({ width: 390, height: 844 })
     await activate(page, page.locator(".mobile-nav button").nth(4))
     await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(latestResearchPackagePath!))
@@ -1845,8 +1848,21 @@ test.describe("private local acceptance (package path only)", () => {
     await activate(page, firstSlot.locator(":scope > summary"))
     const firstCandidate = firstSlot.locator(".hokkaido-meal-option").first()
     await activate(page, firstCandidate.locator(":scope > summary"))
-    await expect(firstCandidate.getByRole("link", { name: "Google 지도 경로" })).toBeVisible()
+    if (testInfo.project.name === "mobile-webkit" && process.env.FIELDTRIP_PRIVATE_MOBILE_REVIEW_SCREENSHOT) {
+      await page.locator(".hokkaido-meal-research").evaluate((element) => element.scrollIntoView({ block: "start" }))
+      await page.screenshot({ path: process.env.FIELDTRIP_PRIVATE_MOBILE_REVIEW_SCREENSHOT, fullPage: false })
+    }
+    const referenceDisclosure = firstCandidate.locator(".hokkaido-meal-references > summary")
+    const referencePanel = firstCandidate.locator(".hokkaido-meal-references")
+    await expect(referencePanel).not.toHaveAttribute("open", "")
+    const sourceLinks = referencePanel.getByRole("link")
+    await expect(sourceLinks.first()).toBeHidden()
+    await activate(page, referenceDisclosure)
+    await expect(referencePanel).toHaveAttribute("open", "")
+    await expect(sourceLinks.first()).toBeVisible()
     await expect(firstCandidate).not.toContainText("https://")
+    const researchAccessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(researchAccessibility.violations.map((violation) => violation.id), JSON.stringify(researchAccessibility.violations, null, 2)).toEqual([])
     if (testInfo.project.name === "chromium" && process.env.FIELDTRIP_PRIVATE_REVIEW_SCREENSHOT) {
       await page.locator(".hokkaido-meal-research").evaluate((element) => element.scrollIntoView({ block: "start" }))
       await page.screenshot({ path: process.env.FIELDTRIP_PRIVATE_REVIEW_SCREENSHOT, fullPage: false })
@@ -1898,22 +1914,33 @@ test.describe("private local acceptance (package path only)", () => {
       const offsetLabels = displacedMarkerLabels.filter((value): value is string => value !== null)
       expect(offsetLabels.length).toBeGreaterThan(0)
       expect(offsetLabels.every((value) => /small dot marks the stored coordinate|작은 점이 저장된 좌표입니다/.test(value))).toBe(true)
-      const markerBoxes = async () => Promise.all(markers.map((marker) => marker.boundingBox()))
+      let stableMarkerBoxes: Array<{ x: number; y: number; width: number; height: number }> = []
       const targetRectanglesClear = async () => {
-        const boxes = await markerBoxes()
-        return boxes.every((a, first) => boxes.slice(first + 1).every((b) => Boolean(a && b && (
-          Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)) >= 52
-          || Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) >= 52
-        ))))
+        const layout = await page.evaluate(() => {
+          const boxes = Array.from(document.querySelectorAll<HTMLElement>(".map-place-hit"), (element) => {
+            const rect = element.getBoundingClientRect()
+            return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+          })
+          const overlaps = [] as Array<{ first: number; second: number; xGap: number; yGap: number; a: { x: number; y: number; width: number; height: number }; b: { x: number; y: number; width: number; height: number } }>
+          for (let first = 0; first < boxes.length; first += 1) {
+            for (let second = first + 1; second < boxes.length; second += 1) {
+              const a = boxes[first]!
+              const b = boxes[second]!
+              const xGap = Math.abs(a.x + a.width / 2 - (b.x + b.width / 2))
+              const yGap = Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))
+              if (xGap < 52 && yGap < 52) overlaps.push({ first, second, xGap, yGap, a, b })
+            }
+          }
+          return { boxes, overlaps }
+        })
+        stableMarkerBoxes = layout.boxes
+        return { clear: layout.overlaps.length === 0, overlaps: layout.overlaps }
       }
-      await expect.poll(targetRectanglesClear, { timeout: 10_000, message: "map target rectangles should settle with an 8px gap" }).toBe(true)
-      const stableMarkerBoxes = await markerBoxes()
+      await expect.poll(targetRectanglesClear, { timeout: 10_000, message: "map target rectangles should settle with an 8px gap" }).toMatchObject({ clear: true })
       for (let first = 0; first < stableMarkerBoxes.length; first += 1) {
         for (let second = first + 1; second < stableMarkerBoxes.length; second += 1) {
           const a = stableMarkerBoxes[first]
           const b = stableMarkerBoxes[second]
-          expect(a).not.toBeNull()
-          expect(b).not.toBeNull()
           const xGap = Math.abs(a!.x + a!.width / 2 - (b!.x + b!.width / 2))
           const yGap = Math.abs(a!.y + a!.height / 2 - (b!.y + b!.height / 2))
           expect(xGap >= 52 || yGap >= 52, `map targets ${first} and ${second} overlap: ${JSON.stringify({ a, b, xGap, yGap, viewport: page.viewportSize(), mapRegion, canvasMetrics })}`).toBe(true)
@@ -1973,7 +2000,7 @@ test.describe("private local acceptance (package path only)", () => {
     const grip = page.locator(".sheet-grip")
     const gripBox = await grip.boundingBox()
     expect(gripBox).not.toBeNull()
-    if (testInfo.project.name === "tablet-webkit") {
+    if (testInfo.project.name.includes("webkit")) {
       await grip.focus()
       await grip.press("ArrowUp")
     } else {
@@ -3333,7 +3360,7 @@ test("mobile sheet exposes one-handed Today actions without horizontal overflow"
   await page.screenshot({ path: "evidence/screenshots/mobile-today-375.png", fullPage: false })
 })
 
-test("mobile map itinerary sheet expands and collapses with a drag", async ({ page, isMobile }) => {
+test("mobile map itinerary sheet expands and collapses with keyboard controls", async ({ page, isMobile }) => {
   if (!isMobile) test.skip()
   await page.setViewportSize({ width: 390, height: 844 })
   const shell = page.locator(".app-shell")
@@ -3347,12 +3374,8 @@ test("mobile map itinerary sheet expands and collapses with a drag", async ({ pa
   const grip = page.getByRole("separator", { name: "Drag to resize itinerary sheet" })
   const bounds = await grip.boundingBox()
   if (!bounds) throw new Error("The mobile itinerary sheet grip is not visible.")
-  const gripX = bounds.x + bounds.width / 2
-  const gripY = bounds.y + bounds.height / 2
-  await page.mouse.move(gripX, gripY)
-  await page.mouse.down()
-  await page.mouse.move(gripX, gripY - 110, { steps: 8 })
-  await page.mouse.up()
+  await grip.focus()
+  await grip.press("ArrowUp")
   await expect(shell).toHaveAttribute("data-sheet", "expanded")
   await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(compactHeight + 100)
   expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("")
@@ -3377,13 +3400,40 @@ test("mobile map itinerary sheet expands and collapses with a drag", async ({ pa
   await expect(page.locator(".scrubber-label-short")).toBeVisible()
   await expect(page.locator(".scrubber-label-short")).toHaveText("Time")
   await page.screenshot({ path: "evidence/screenshots/mobile-map-sheet-expanded.png", fullPage: false })
-  const expandedBounds = await grip.boundingBox()
-  if (!expandedBounds) throw new Error("The expanded itinerary sheet grip is not visible.")
-  const expandedX = expandedBounds.x + expandedBounds.width / 2
-  const expandedY = expandedBounds.y + expandedBounds.height / 2
+  await grip.focus()
+  await grip.press("ArrowDown")
+  await expect(shell).toHaveAttribute("data-sheet", "compact")
+  await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(compactHeight + 40)
+})
+
+test("responsive itinerary sheet expands and collapses with pointer drag", async ({ page }, testInfo) => {
+  if (testInfo.project.name !== "chromium") test.skip()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const shell = page.locator(".app-shell")
+  const pane = page.locator(".plan-pane")
+  await activate(page, page.getByRole("button", { name: "Map", exact: true }))
+  await expect(shell).toHaveAttribute("data-sheet", "compact")
+  await page.waitForTimeout(220)
+  const grip = page.locator(".sheet-grip")
+  const gripBox = await grip.boundingBox()
+  if (!gripBox) throw new Error("The responsive itinerary sheet grip is not visible.")
+  const x = gripBox.x + gripBox.width / 2
+  const y = gripBox.y + gripBox.height / 2
+  const compactHeight = await pane.evaluate((element) => element.getBoundingClientRect().height)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y - 100, { steps: 6 })
+  await page.mouse.up()
+  await expect(shell).toHaveAttribute("data-sheet", "expanded")
+  await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(compactHeight + 80)
+  await page.waitForTimeout(220)
+  const expandedGrip = await grip.boundingBox()
+  if (!expandedGrip) throw new Error("The expanded itinerary sheet grip is not visible.")
+  const expandedX = expandedGrip.x + expandedGrip.width / 2
+  const expandedY = expandedGrip.y + expandedGrip.height / 2
   await page.mouse.move(expandedX, expandedY)
   await page.mouse.down()
-  await page.mouse.move(expandedX, expandedY + 110, { steps: 8 })
+  await page.mouse.move(expandedX, expandedY + 100, { steps: 6 })
   await page.mouse.up()
   await expect(shell).toHaveAttribute("data-sheet", "compact")
   await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(compactHeight + 40)

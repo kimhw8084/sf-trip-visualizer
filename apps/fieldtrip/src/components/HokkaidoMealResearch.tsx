@@ -71,6 +71,9 @@ function MealCandidateRow({ candidate, locale }: { candidate: HokkaidoMealCandid
   const facts: [string, string | null][] = locale === "ko"
     ? [["운영 메모", candidate.hours], ["아이 동반", candidate.family], ["접근", candidate.approach], ["주의·절충", candidate.tradeoff], ["경로 상태", candidate.routeStatus], ["검토 메모", candidate.reviewStatus], ["추가 메모", candidate.note], ["선정 이유", candidate.why]]
     : [["Hours note", candidate.hours], ["With children", candidate.family], ["Approach", candidate.approach], ["Tradeoff", candidate.tradeoff], ["Route status", candidate.routeStatus], ["Review note", candidate.reviewStatus], ["Source note", candidate.note], ["Why considered", candidate.why]]
+  const primaryFacts = facts.slice(0, 5).filter(([, value]) => value)
+  const referenceFacts = facts.slice(5).filter(([, value]) => value)
+  const referenceCount = referenceFacts.length + candidate.menuNotes.length + sources.length + Number(Boolean(candidate.mapUrl))
   return <details className="hokkaido-meal-option">
     <summary>
       <span className="hokkaido-meal-option-name">{candidate.name}</span>
@@ -79,19 +82,29 @@ function MealCandidateRow({ candidate, locale }: { candidate: HokkaidoMealCandid
       <ChevronDown size={14} aria-hidden="true" />
     </summary>
     <div className="hokkaido-meal-option-body">
-      {facts.filter(([, value]) => value).map(([label, value]) => <p key={label}><strong>{label}</strong><span><ResearchText value={value!} locale={locale} /></span></p>)}
-      {candidate.menuNotes.length > 0 && <div className="hokkaido-meal-menus">
+      {primaryFacts.map(([label, value]) => <p key={label}><strong>{label}</strong><span><ResearchText value={value!} locale={locale} /></span></p>)}
+      {referenceCount > 0 && <details className="hokkaido-meal-references">
+        <summary>
+          <span>{locale === "ko" ? "출처·검토 자료" : "Sources & review notes"}</span>
+          <small>{referenceCount}</small>
+          <ChevronDown size={13} aria-hidden="true" />
+        </summary>
+        <div className="hokkaido-meal-reference-body">
+          {referenceFacts.map(([label, value]) => <p key={label}><strong>{label}</strong><span><ResearchText value={value!} locale={locale} /></span></p>)}
+          {candidate.menuNotes.length > 0 && <div className="hokkaido-meal-menus">
         <strong>{locale === "ko" ? "메뉴·가격 출처 메모" : "Menu and price source notes"}</strong>
         {candidate.menuNotes.slice(0, 4).map((menu, index) => <p key={`${menu.item}:${index}`}>
           <span>{menu.item}{menu.yen !== null ? ` · ¥${new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US").format(menu.yen)}` : ""}{menu.condition ? ` · ${menu.condition}` : ""}</span>
           {menu.sourceUrl && <a href={menu.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`${sourceLabel(menu.sourceUrl, locale)} — ${menu.item}`}><ExternalLink size={13} aria-hidden="true" /></a>}
         </p>)}
         <small>{locale === "ko" ? "출처에 적힌 관찰값입니다. 날짜·재고·현재 가격을 보장하지 않으므로 방문 전에 다시 확인하세요." : "Values transcribed from sources; date, availability and current price are not guaranteed. Recheck before visiting."}</small>
-      </div>}
-      {sources.length > 0 && <div className="hokkaido-meal-sources" aria-label={locale === "ko" ? "출처 링크" : "Source links"}>
+          </div>}
+          {sources.length > 0 && <div className="hokkaido-meal-sources" aria-label={locale === "ko" ? "출처 링크" : "Source links"}>
         {sources.map((url) => <a href={url} key={url} target="_blank" rel="noopener noreferrer">{sourceLabel(url, locale)} <ExternalLink size={12} aria-hidden="true" /></a>)}
-      </div>}
-      {candidate.mapUrl && <a className="hokkaido-meal-map-link" href={candidate.mapUrl} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "지도 검색 출처 열기" : "Open map listing reference"} <ExternalLink size={12} aria-hidden="true" /></a>}
+          </div>}
+          {candidate.mapUrl && <a className="hokkaido-meal-map-link" href={candidate.mapUrl} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "지도 검색 출처 열기" : "Open map listing reference"} <ExternalLink size={12} aria-hidden="true" /></a>}
+        </div>
+      </details>}
     </div>
   </details>
 }
@@ -110,12 +123,9 @@ export function HokkaidoMealResearch({ files, locale, query }: { files: Research
       <h3>{locale === "ko" ? "식사·간식 조사" : "Meals & snacks"}</h3>
       <span data-testid="hokkaido-research-count">{research.slots.length} {locale === "ko" ? "개 시간대" : "slots"} · {research.candidateCount} {locale === "ko" ? "개 후보" : "options"}</span>
     </div>
-    <p>{locale === "ko"
-      ? `첨부된 V16.22 조사 자료 · 후보 ${research.sourceLinkedCandidateCount}/${research.candidateCount}개에 웹 출처가 연결되어 있습니다. 조사 자료이며 일정에 추가되지 않았습니다.`
-      : `Attached V16.22 research · ${research.sourceLinkedCandidateCount} of ${research.candidateCount} options have web sources. These remain research notes and are not on the itinerary.`}</p>
     <p className="hokkaido-research-caveat">{locale === "ko"
-      ? "표시된 날짜·시간은 조사 슬롯입니다. 후보 영업시간·좌석·유아 정책·경로·가격이 실제 방문일에 맞는지 원문에서 확인하세요."
-      : "Dates and times are research slots. Confirm that opening hours, seating, infant policies, routes and prices apply to your actual visit date before relying on them."}</p>
+      ? `V16.22 조사 자료 · 출처 연결 ${research.sourceLinkedCandidateCount}/${research.candidateCount}개 · 일정에는 포함되지 않습니다. 방문일 영업시간·좌석·유아 정책·경로·가격은 원문에서 다시 확인하세요.`
+      : `V16.22 research · ${research.sourceLinkedCandidateCount}/${research.candidateCount} options link to sources · not on the itinerary. Recheck visit-date hours, seating, infant policies, routes and prices at the source.`}</p>
     <div className="hokkaido-meal-slots">
       {visibleSlots.map(({ slot, candidates }) => <details className="hokkaido-meal-slot" key={slot.id}>
         <summary>

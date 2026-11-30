@@ -1895,14 +1895,40 @@ function readableSourceText(file: ImportedSourceFile): string {
     .trim()
 }
 
+function sourceContainsQuery(file: ImportedSourceFile, query: string): boolean {
+  if (file.file.toLocaleLowerCase().includes(query)) return true
+  if (file.mimeType === "application/pdf") return false
+  if (typeof file.payload === "string") return file.payload.toLocaleLowerCase().includes(query)
+
+  const pending: unknown[] = [file.payload]
+  const visited = new WeakSet<object>()
+  while (pending.length) {
+    const value = pending.pop()
+    if (typeof value === "string") {
+      if (value.toLocaleLowerCase().includes(query)) return true
+      continue
+    }
+    if (typeof value === "number" || typeof value === "boolean") {
+      if (String(value).includes(query)) return true
+      continue
+    }
+    if (!value || typeof value !== "object" || visited.has(value)) continue
+    visited.add(value)
+    for (const [key, child] of Object.entries(value)) {
+      if (key.toLocaleLowerCase().includes(query)) return true
+      pending.push(child)
+    }
+  }
+  return false
+}
+
 function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[]; locale: Locale }) {
   const [query, setQuery] = useState("")
   const [openFile, setOpenFile] = useState<string | null>(null)
-  const documents = useMemo(() => files.map((file) => ({ file, text: readableSourceText(file) })), [files])
   const visibleDocuments = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
-    return normalized ? documents.filter(({ file, text }) => file.file.toLocaleLowerCase().includes(normalized) || text.toLocaleLowerCase().includes(normalized)) : documents
-  }, [documents, query])
+    return normalized ? files.filter((file) => sourceContainsQuery(file, normalized)) : files
+  }, [files, query])
   if (!files.length) return null
   return <section className="tool-section package-section source-library" aria-label={locale === "ko" ? "가져온 원본 자료" : "Imported source material"}>
     <div className="source-library-heading"><h3>{locale === "ko" ? "가져온 원본 자료" : "Imported source material"}</h3><span>{files.length} {locale === "ko" ? "개 파일" : "files"}</span></div>
@@ -1912,18 +1938,19 @@ function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[];
       <HokkaidoMealResearch files={files} locale={locale} query={query} />
     </Suspense>
     <div className="source-file-list">
-      {visibleDocuments.map(({ file, text }) => {
+      {visibleDocuments.map((file) => {
         const isOpen = openFile === file.file
         const kind = file.file.split(".").at(-1)?.toUpperCase() ?? "FILE"
         const isPdf = file.mimeType === "application/pdf" && typeof file.payload === "string"
         const pdfPayload = isPdf ? file.payload as string : null
-        const routePreview = file.file.toLowerCase().endsWith("routes.json") ? parseRouteSourcePreview(file.payload) : null
-        const sizeBytes = pdfPayload ? Math.floor(pdfPayload.length * 3 / 4) : new TextEncoder().encode(text).length
+        const text = isOpen ? readableSourceText(file) : null
+        const routePreview = isOpen && file.file.toLowerCase().endsWith("routes.json") ? parseRouteSourcePreview(file.payload) : null
+        const sizeBytes = text === null ? null : pdfPayload ? Math.floor(pdfPayload.length * 3 / 4) : new TextEncoder().encode(text).length
         return <article className="source-file" key={file.file}>
           <button type="button" className="source-file-toggle" aria-expanded={isOpen} onClick={() => setOpenFile(isOpen ? null : file.file)}>
-            <span><strong>{file.file}</strong><small>{kind} · {Math.ceil(sizeBytes / 1024)} KB</small></span><ChevronDown size={15} aria-hidden="true" />
+            <span><strong>{file.file}</strong><small>{kind}{sizeBytes === null ? "" : ` · ${Math.ceil(sizeBytes / 1024)} KB`}</small></span><ChevronDown size={15} aria-hidden="true" />
           </button>
-          {isOpen && <div className="source-file-content">{pdfPayload && <a href={`data:application/pdf;base64,${pdfPayload}`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "원본 PDF 열기 ↗" : "Open original PDF ↗"}</a>}{routePreview ? <RouteSourcePreview preview={routePreview} rawText={text} locale={locale} query={query} /> : <pre>{text}</pre>}<small>SHA-256 · {file.sha256}</small></div>}
+          {isOpen && text !== null && <div className="source-file-content">{pdfPayload && <a href={`data:application/pdf;base64,${pdfPayload}`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "원본 PDF 열기 ↗" : "Open original PDF ↗"}</a>}{routePreview ? <RouteSourcePreview preview={routePreview} rawText={text} locale={locale} query={query} /> : <pre>{text}</pre>}<small>SHA-256 · {file.sha256}</small></div>}
         </article>
       })}
       {!visibleDocuments.length && <p className="source-empty">{locale === "ko" ? "일치하는 원본 자료가 없습니다." : "No source files match this search."}</p>}

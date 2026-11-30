@@ -33,7 +33,7 @@ async function measure(scenario) {
       await page.locator(".maplibregl-canvas").waitFor({ state: "visible", timeout: 15_000 })
       await page.waitForFunction(() => {
         const status = document.querySelector(".map-status")?.textContent ?? ""
-        return status !== "Loading map"
+        return !/loading map/i.test(status)
       }, undefined, { timeout: 15_000 }).catch(() => undefined)
       const measured = await page.evaluate(() => {
         const navigation = performance.getEntriesByType("navigation")[0]
