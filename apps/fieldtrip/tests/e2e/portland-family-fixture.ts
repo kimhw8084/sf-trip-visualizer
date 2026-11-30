@@ -110,6 +110,6 @@ export async function seedPortlandFamilyTrip(page: Page): Promise<void> {
     })
     db.close()
   }, portlandFamilyTestStore)
-  await page.reload()
+  await page.reload({ waitUntil: "domcontentloaded" })
   await page.getByRole("heading", { name: "Portland family weekend · test fixture" }).waitFor({ state: "visible" })
 }

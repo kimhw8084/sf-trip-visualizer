@@ -121,11 +121,12 @@
       ],
       "baselineBehavior": "Legacy map-first Smart view uses a local PMTiles vector pack, fonts and sprites; optional providers include external imagery. The old planner has a separate online map implementation.",
       "decision": "replace",
-      "migration": "MapLibre is used in a newly composed workspace with a neutral base, valid light/dark raster paint, per-day identity color, overlap offsets, selected-line emphasis and direction arrows. It starts with no external basemap source; loading OSM is an explicit opt-in with viewport disclosure, and a user-supplied licensed PMTiles pack renders locally.",
+      "migration": "MapLibre is used in a newly composed workspace with a neutral base, valid light/dark raster paint, per-day identity color, overlap offsets, selected-line emphasis and direction arrows. It starts with no external basemap source; loading OSM is an explicit opt-in with viewport disclosure, and a user-supplied licensed PMTiles pack renders locally. Online map errors expose an in-place retry that preserves the current center and zoom.",
       "acceptance": [
         "tests/e2e/workflows.spec.ts: all five browser projects verify zero OSM tile requests by default and requests only after explicit opt-in",
         "tests/e2e/workflows.spec.ts: Chromium, Firefox and WebKit map workflow",
-        "synthetic Valhalla map-ready assertion and rendered route line evidence/screenshots/valhalla-route-map-desktop.png"
+        "synthetic Valhalla map-ready assertion and rendered route line evidence/screenshots/valhalla-route-map-desktop.png",
+        "tests/e2e/workflows.spec.ts: forced offline transition and retry in Chromium, Firefox, desktop WebKit and mobile WebKit; desktop and mobile screenshots map-recovery-desktop.png and map-recovery-mobile.png; Chromium verifies center and zoom persist"
       ],
       "status": "partial"
     },

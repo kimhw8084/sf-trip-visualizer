@@ -285,7 +285,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   })
   basemapRequestCounts.set(page, () => basemapRequests)
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort())
-  await page.goto("/")
+  await page.goto("/", { waitUntil: "domcontentloaded" })
   const isV4ReferenceAttachment = testInfo.title.includes("attaches the private V11 sources to the V4 planning draft")
   const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library")
   const isLatestResearchImport = testInfo.title.includes("latest private Hokkaido research ZIP")
@@ -679,7 +679,7 @@ test("online map tiles stay off until the user opts in", async ({ page }) => {
   await expect(onlineMapButton).toBeVisible()
   await activate(page, onlineMapButton)
   await expect.poll(() => basemapRequestCount(page)).toBeGreaterThan(0)
-  await expect(page.getByTestId("map-status")).toContainText(/OpenStreetMap · route references|Basemap unavailable · trip data stays available/)
+  await expect(page.getByTestId("map-status")).toContainText(/OpenStreetMap · route references|Map unavailable · trip data stays available/)
   await expect(page.locator("#map-provider-note")).toContainText("Trip details stay on this device")
 
   await activate(page, page.getByRole("button", { name: "OpenStreetMap · online" }))
@@ -758,6 +758,54 @@ test("the missing basemap status opens offline map installation directly", async
   expect(basemapRequestCount(page)).toBe(0)
   if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/offline-map-installation-desktop.png", fullPage: false })
   if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/offline-map-installation-mobile.png", fullPage: false })
+})
+
+test("a failed online map can be retried without toggling the provider or losing the plan", async ({ page }, testInfo) => {
+  if (testInfo.project.name === "tablet-webkit") test.skip()
+  if (testInfo.project.name === "mobile-webkit") {
+    await activate(page, page.locator(".mobile-nav button").nth(0))
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
+    const grip = page.getByRole("separator", { name: "Drag to resize itinerary sheet" })
+    await grip.focus()
+    await grip.press("ArrowUp")
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "expanded")
+  }
+  await page.context().setOffline(true)
+  const onlineMapButton = page.getByRole("button", { name: "Load online map" })
+  await activate(page, onlineMapButton)
+  await expect.poll(() => basemapRequestCount(page)).toBeGreaterThan(0)
+  const status = page.getByTestId("map-status")
+  await expect(status).toContainText("Map unavailable · trip data stays available", { timeout: 30_000 })
+  if (testInfo.project.name === "chromium") await page.screenshot({ path: "evidence/screenshots/map-recovery-desktop.png", fullPage: false })
+  if (testInfo.project.name === "mobile-webkit") await page.screenshot({ path: "evidence/screenshots/map-recovery-mobile.png", fullPage: false })
+  let mapViewBeforeRetry: { center: string | null; zoom: string | null } | null = null
+  if (testInfo.project.name === "chromium") {
+    const zoomIn = page.getByRole("button", { name: "Zoom in" })
+    const frame = page.locator(".map-frame")
+    const initialZoom = await frame.getAttribute("data-map-zoom")
+    await activate(page, zoomIn)
+    await expect.poll(async () => frame.getAttribute("data-map-zoom")).not.toBe(initialZoom)
+    mapViewBeforeRetry = await frame.evaluate((element) => ({ center: element.getAttribute("data-map-center"), zoom: element.getAttribute("data-map-zoom") }))
+  }
+  const beforeRetry = basemapRequestCount(page)
+  const retry = page.getByRole("button", { name: "Retry map" }).first()
+  if (testInfo.project.name === "mobile-webkit") {
+    const trayRetry = page.locator(".map-tray-retry-action")
+    await expect(trayRetry).toBeVisible()
+    await expect(trayRetry).toHaveAccessibleName("Retry map")
+    await activate(page, trayRetry)
+  } else {
+    await expect(retry).toBeVisible()
+    await activate(page, retry)
+  }
+  await expect.poll(() => basemapRequestCount(page)).toBeGreaterThan(beforeRetry)
+  await expect(page.getByRole("heading", { name: "Portland family weekend · test fixture" })).toBeVisible()
+  await expect(page.locator(".map-provider-pill")).toContainText("OpenStreetMap · online")
+  if (mapViewBeforeRetry) {
+    const frame = page.locator(".map-frame")
+    await expect(frame).toHaveAttribute("data-map-center", mapViewBeforeRetry.center ?? "")
+    await expect(frame).toHaveAttribute("data-map-zoom", mapViewBeforeRetry.zoom ?? "")
+  }
 })
 
 test("readiness opens with issue messages and severity labels", async ({ page }) => {

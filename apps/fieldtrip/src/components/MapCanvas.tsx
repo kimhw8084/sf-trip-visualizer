@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Download, LocateFixed } from "lucide-react"
+import { Download, LocateFixed, RefreshCw } from "lucide-react"
 import { addProtocol, AttributionControl, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Point as MapPoint, setWorkerUrl, type GeoJSONSource, type MapMouseEvent, type StyleSpecification } from "maplibre-gl"
 import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { PMTiles, Protocol } from "pmtiles"
@@ -290,6 +290,7 @@ function collisionOffsets(map: MapLibreMap, places: Place[], clearance = 56): [n
 export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId, selectedLegId, dark, locale, offlineMapPack, onlineBasemap, coordinatePicking, previewCoordinate, onOfflinePackError, onSelectActivity, onSelectLeg, onPickCoordinate, onMapCenterChange, onOpenOfflineMaps }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const lastViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null)
   const markerRefs = useRef<Marker[]>([])
   const previewMarkerRef = useRef<Marker | null>(null)
   const selectedLegIdRef = useRef(selectedLegId)
@@ -297,6 +298,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const coordinatePickingRef = useRef(coordinatePicking)
   const [status, setStatus] = useState<"loading" | "ready" | "offline" | "error">("loading")
   const [mapIdle, setMapIdle] = useState(false)
+  const [retryVersion, setRetryVersion] = useState(0)
   const [mapViewport, setMapViewport] = useState<{ center: string; zoom: string }>({ center: "", zoom: "" })
   const [expandedRouteDayId, setExpandedRouteDayId] = useState<string | null>(null)
   const shownDays = useMemo(() => allDays?.length ? allDays : [day], [allDays, day])
@@ -332,6 +334,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const hasSourcedMapFeatures = activePlaces.length > 0 || geojson.features.length > 0
   const missingBasemap = !offlineMapPack && !onlineBasemap
   const showOfflineMapAction = missingBasemap && status !== "loading"
+  const showMapRetryAction = onlineBasemap && (status === "offline" || status === "error")
   const mapStatus = status === "loading" ? (locale === "ko" ? "지도를 불러오는 중" : "Loading map")
     : status === "offline" ? label(locale, "mapOffline")
       : status === "error" ? (locale === "ko" ? "지도를 사용할 수 없습니다 · 일정은 계속 이용 가능" : "Map unavailable · itinerary remains available")
@@ -409,10 +412,11 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         ]
       : offlineMapPack?.tileType === "raster" || onlineBasemap ? [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }] : []
     const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId, activePlaces) }
+    const lastView = lastViewRef.current
     const map = new MapLibreMap({
       container: mapContainer,
-      center: initialCenter(day, places, offlineMapPack),
-      zoom: offlineMapPack ? Math.max(offlineMapPack.minZoom, Math.min(offlineMapPack.maxZoom, activePlaces.length > 2 ? 12 : 13)) : activePlaces.length > 0 ? activePlaces.length > 2 ? 12 : 13 : 1.5,
+      center: lastView?.center ?? initialCenter(day, places, offlineMapPack),
+      zoom: lastView?.zoom ?? (offlineMapPack ? Math.max(offlineMapPack.minZoom, Math.min(offlineMapPack.maxZoom, activePlaces.length > 2 ? 12 : 13)) : activePlaces.length > 0 ? activePlaces.length > 2 ? 12 : 13 : 1.5),
       attributionControl: false,
       style: {
         version: 8,
@@ -451,6 +455,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     }
     const updateViewport = () => {
       const center = map.getCenter()
+      lastViewRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() }
       setMapViewport({ center: `${center.lng.toFixed(5)},${center.lat.toFixed(5)}`, zoom: map.getZoom().toFixed(2) })
       onMapCenterChange([center.lng, center.lat])
     }
@@ -466,7 +471,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     map.on("idle", () => setMapIdle(true))
     map.on("moveend", () => { updateOffsetLabels(); updateViewport() })
     map.on("error", (event) => {
-      if (event.error?.message?.toLowerCase().includes("tile") || event.error?.message?.toLowerCase().includes("fetch")) setStatus("offline")
+      if (onlineBasemap || event.error?.message?.toLowerCase().includes("tile") || event.error?.message?.toLowerCase().includes("fetch")) setStatus("offline")
       else setStatus((current) => current === "ready" ? current : "error")
     })
     map.on("click", "route-lines", (event) => {
@@ -487,7 +492,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     }
     // Map creation owns a stable instance. Data and callbacks update in separate effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [retryVersion])
 
   useEffect(() => {
     const map = mapRef.current
@@ -697,9 +702,10 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         <span className="map-status-label-full">{mapStatus}</span>
         <span className="map-status-label-compact" aria-hidden="true">{compactMapStatus}</span>
         {showOfflineMapAction && <button type="button" className="map-status-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={14} aria-hidden="true" /><span>{label(locale, "offlineMaps")}</span></button>}
+        {showMapRetryAction && <button type="button" className="map-status-action" onClick={() => setRetryVersion((version) => version + 1)} aria-label={label(locale, "retryMap")} title={label(locale, "retryMap")}><RefreshCw size={14} aria-hidden="true" /><span>{label(locale, "retryMap")}</span></button>}
       </div>
       {(day.activities.length > 0 || day.legs.length > 0) && <div className="map-route-tray" aria-label="Route references for this day">
-        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small>{showOfflineMapAction && <button type="button" className="map-tray-offline-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={15} aria-hidden="true" /></button>}</div>
+        <div className="map-tray-title"><span>{day.label}</span><small data-testid="map-route-geometry-status" aria-label={routeGeometrySummary}><span className="map-route-geometry-full">{routeGeometrySummary}</span><span className="map-route-geometry-compact" aria-hidden="true">{compactRouteGeometrySummary}</span></small>{showOfflineMapAction && <button type="button" className="map-tray-offline-action" onClick={onOpenOfflineMaps} aria-label={label(locale, "offlineMaps")} title={label(locale, "offlineMaps")}><Download size={15} aria-hidden="true" /></button>}{showMapRetryAction && <button type="button" className="map-tray-retry-action" onClick={() => setRetryVersion((version) => version + 1)} aria-label={label(locale, "retryMap")} title={label(locale, "retryMap")}><RefreshCw size={15} aria-hidden="true" /></button>}</div>
         {routeCount ? <>
           {(expandedRouteList ? day.legs : day.legs.slice(0, 3)).map((leg) => {
           const segment = leg.segments[0]
