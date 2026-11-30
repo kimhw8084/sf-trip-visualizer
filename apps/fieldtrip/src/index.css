@@ -526,6 +526,28 @@ a { color: inherit; }
 .source-file-content > a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 10px; color: var(--foreground); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .source-file-content pre { max-height: min(48dvh, 420px); overflow: auto; margin: 0; padding: 10px; color: var(--foreground); font: 10px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-file-content > small { display: block; padding: 7px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.route-source-preview { padding: 0 10px 10px; }
+.route-source-caveat { margin: 0 0 8px; padding: 8px 10px; border-left: 2px solid var(--line-strong); }
+.route-source-caveat strong { font-size: var(--ft-type-control); font-weight: 620; }
+.route-source-caveat p { margin: 3px 0 0; color: var(--soft-text); font-size: var(--ft-type-caption); line-height: 1.45; }
+.route-source-list { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.route-source-list > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.route-source-heading { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; align-items: start; }
+.route-source-index { padding-top: 2px; color: var(--soft-text); font: 600 var(--ft-type-caption)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.route-source-heading h4 { margin: 0; font-size: var(--ft-type-control); font-weight: 620; line-height: 1.35; }
+.route-source-heading p { margin: 3px 0 0; color: var(--soft-text); font-size: var(--ft-type-caption); line-height: 1.4; overflow-wrap: anywhere; }
+.route-source-meta, .route-source-details dl { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0 38px; }
+.route-source-meta > div, .route-source-details dl > div { min-width: 0; }
+.route-source-meta dt, .route-source-details dt { color: var(--soft-text); font-size: var(--ft-type-micro); }
+.route-source-meta dd, .route-source-details dd { margin: 1px 0 0; font-size: var(--ft-type-caption); line-height: 1.45; overflow-wrap: anywhere; }
+.route-source-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: 38px; }
+.route-source-links a { min-height: 44px; display: inline-flex; align-items: center; color: var(--foreground); font-size: var(--ft-type-caption); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.route-source-details { margin: 2px 0 0 38px; }
+.route-source-details summary, .route-source-original summary { min-height: 44px; display: flex; align-items: center; color: var(--soft-text); font-size: var(--ft-type-caption); cursor: pointer; }
+.route-source-details dl { margin: 0 0 4px; display: grid; gap: 6px; }
+.route-source-empty { padding: 8px 0; color: var(--soft-text); font-size: var(--ft-type-caption); }
+.route-source-original { margin-top: 6px; border-top: 1px solid var(--line); }
+.route-source-original pre { max-height: min(48dvh, 420px); overflow: auto; margin: 0; padding: 10px 0; color: var(--soft-text); font: 10px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-empty { margin: 0; padding: 10px 0; color: var(--soft-text); font-size: var(--ft-type-caption); }
 .hokkaido-meal-research { padding-top: 10px; }
 .hokkaido-meal-research .source-library-heading > span { font-size: var(--ft-type-caption); }

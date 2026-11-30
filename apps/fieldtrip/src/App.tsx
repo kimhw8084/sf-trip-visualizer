@@ -6,6 +6,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MlitRailReference } from "@/components/MlitRailReference"
+import { RouteSourcePreview } from "@/components/RouteSourcePreview"
 import { FileSource, PMTiles, TileType } from "pmtiles"
 import { useTheme } from "@/components/theme-provider"
 import { boardingCutoffPlan, calculateDay, connectionTiming, dropFirstActivities, nextTravelCheck } from "@/domain/schedule"
@@ -27,6 +28,7 @@ import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelMod
 import { MLIT_RAIL_ATTRIBUTION, MLIT_RAIL_LICENSE_URL, MLIT_RAIL_SOURCE_URL, normalizeMlitStationName, type MlitRailRouteCandidate } from "@/domain/mlit-rail"
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
 import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
+import { parseRouteSourcePreview } from "@/domain/route-source-preview"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
@@ -1915,12 +1917,13 @@ function ImportedSourceLibrary({ files, locale }: { files: ImportedSourceFile[];
         const kind = file.file.split(".").at(-1)?.toUpperCase() ?? "FILE"
         const isPdf = file.mimeType === "application/pdf" && typeof file.payload === "string"
         const pdfPayload = isPdf ? file.payload as string : null
+        const routePreview = file.file.toLowerCase().endsWith("routes.json") ? parseRouteSourcePreview(file.payload) : null
         const sizeBytes = pdfPayload ? Math.floor(pdfPayload.length * 3 / 4) : new TextEncoder().encode(text).length
         return <article className="source-file" key={file.file}>
           <button type="button" className="source-file-toggle" aria-expanded={isOpen} onClick={() => setOpenFile(isOpen ? null : file.file)}>
             <span><strong>{file.file}</strong><small>{kind} · {Math.ceil(sizeBytes / 1024)} KB</small></span><ChevronDown size={15} aria-hidden="true" />
           </button>
-          {isOpen && <div className="source-file-content">{pdfPayload && <a href={`data:application/pdf;base64,${pdfPayload}`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "원본 PDF 열기 ↗" : "Open original PDF ↗"}</a>}<pre>{text}</pre><small>SHA-256 · {file.sha256}</small></div>}
+          {isOpen && <div className="source-file-content">{pdfPayload && <a href={`data:application/pdf;base64,${pdfPayload}`} target="_blank" rel="noopener noreferrer">{locale === "ko" ? "원본 PDF 열기 ↗" : "Open original PDF ↗"}</a>}{routePreview ? <RouteSourcePreview preview={routePreview} rawText={text} locale={locale} query={query} /> : <pre>{text}</pre>}<small>SHA-256 · {file.sha256}</small></div>}
         </article>
       })}
       {!visibleDocuments.length && <p className="source-empty">{locale === "ko" ? "일치하는 원본 자료가 없습니다." : "No source files match this search."}</p>}

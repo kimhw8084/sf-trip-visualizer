@@ -5,6 +5,7 @@ import { createConditionalScenario, createScenario, diffFromBaseline, setActivit
 import { nextTravelCheck } from "../src/domain/schedule"
 import { appStoreSchema } from "../src/domain/schema"
 import { decryptPrivateBackup, encryptPrivateBackup } from "../src/domain/private-backup"
+import { parseRouteSourcePreview } from "../src/domain/route-source-preview"
 
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
@@ -187,6 +188,10 @@ describe.skipIf(!latestResearchPackagePath || !latestFieldBookPackagePath)("late
     expect(atob(String(pdf?.payload)).slice(0, 5)).toBe("%PDF-")
     expect(routes).toHaveLength(32)
     expect(routes?.every((route) => !Array.isArray(route.geometry) && !route.source_ids)).toBe(true)
+    const preview = parseRouteSourcePreview(routes)
+    expect(preview?.rows).toHaveLength(32)
+    expect(preview?.includesGeometry).toBe(false)
+    expect(preview?.includesSourceDate).toBe(false)
     appStoreSchema.parse({ schemaVersion: 1, activeTripId: attached.trip.id, trips: [attached.trip] })
   })
 })

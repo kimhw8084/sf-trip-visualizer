@@ -205,6 +205,39 @@ function valhallaFixtureZip() {
   return zipSync(Object.fromEntries(Object.entries(packageRows).map(([name, value]) => [name, strToU8(JSON.stringify(value))])))
 }
 
+function routeReferenceFixtureZip() {
+  return zipSync({
+    "original.pdf": strToU8("%PDF-1.7\nSynthetic source document\n%%EOF"),
+    "routes.json": strToU8(JSON.stringify([
+      {
+        id: "source-row-1",
+        title: "Synthetic station connection",
+        t: "Source time label",
+        mode: "rail",
+        travelmode: "transit",
+        origin: "Synthetic origin",
+        destination: "Synthetic destination",
+        plan: "Check the operator timetable before travel.",
+        budget: "Fare not verified",
+        notes: "No schedule confirmation.",
+        url: "https://www.google.com/maps/dir/?api=1&origin=Synthetic+origin&destination=Synthetic+destination&travelmode=transit",
+        official: "https://transit.example/route",
+        embed: "<iframe>not rendered</iframe>",
+      },
+      {
+        id: "source-row-2",
+        title: "Synthetic return option",
+        t: "Second source time label",
+        mode: "rail",
+        travelmode: "transit",
+        origin: "Synthetic destination",
+        destination: "Synthetic origin",
+        notes: "Second route is also unverified.",
+      },
+    ])),
+  })
+}
+
 function gtfsFixtureZip() {
   const tables: Record<string, string> = {
     "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\na1,Transit fixture,https://transit.example,Asia/Tokyo\n",
@@ -290,7 +323,12 @@ test.beforeEach(async ({ page }, testInfo) => {
   const isV4ReferenceAttachment = testInfo.title.includes("attaches the private V11 sources to the V4 planning draft")
   const isSapporoFamilyTransfer = testInfo.title.includes("Sapporo trip library")
   const isLatestResearchImport = testInfo.title.includes("latest private Hokkaido research ZIP")
+  const isRouteSourcePreview = testInfo.title.includes("field-book route rows")
   if (isLatestResearchImport) return
+  if (isRouteSourcePreview) {
+    await expect(page.getByRole("heading", { name: "New trip" })).toBeVisible()
+    return
+  }
   if (testInfo.title === "install metadata and platform icons are complete") return
   if (privatePackagePath && testInfo.titlePath.includes("private local acceptance (package path only)") && !isV4ReferenceAttachment && !isSapporoFamilyTransfer) {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -469,6 +507,62 @@ test("a V11 reference package attaches to the current trip without changing its 
     await expect(page.locator(".toast-message")).toContainText("Last change undone")
     expect(await readTripState()).toMatchObject({ sourceBundleCount: 0, scenarios: before.scenarios, places: before.places, bookings: before.bookings })
   }
+})
+
+test("field-book route rows are readable source references and stay out of the plan", async ({ page }, testInfo) => {
+  const before = await privateStoreSnapshot(page)
+  if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
+  else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
+  await activate(page, page.getByRole("button", { name: "Add source file" }))
+  await page.locator('input[aria-label="Add a source file"]').setInputFiles({
+    name: "synthetic-field-book.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(routeReferenceFixtureZip()),
+  })
+  await expect(page.locator(".toast-message")).toContainText("Attached 2 source files on this device")
+
+  const routeSource = page.locator(".source-file-toggle").filter({ hasText: "synthetic-field-book.zip / routes.json" })
+  await expect(routeSource).toBeVisible()
+  await activate(page, routeSource)
+  const preview = page.getByTestId("route-source-preview")
+  await expect(preview).toContainText("2 route references")
+  await expect(preview).toContainText("not matched to a day or activity")
+  await expect(preview).toContainText("No route geometry is included in these rows.")
+  await expect(preview).toContainText("Source freshness is unknown.")
+  await expect(preview.getByRole("heading", { name: "Synthetic station connection" })).toBeVisible()
+  await expect(preview.locator(".route-source-list > li")).toHaveCount(2)
+  const sourceSearch = page.locator(".source-search input")
+  await sourceSearch.fill("return option")
+  await expect(preview.locator(".route-source-list > li")).toHaveCount(1)
+  await expect(preview.getByRole("heading", { name: "Synthetic return option" })).toBeVisible()
+  await sourceSearch.fill("")
+  await expect(preview.locator(".route-source-list > li")).toHaveCount(2)
+  await expect(preview.getByRole("link", { name: "Open directions link" })).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\//)
+  await expect(preview.getByRole("link", { name: "Open source link" })).toHaveAttribute("href", "https://transit.example/route")
+  await expect(preview.locator("iframe")).toHaveCount(0)
+
+  const after = await privateStoreSnapshot(page)
+  const itineraryFields = (snapshot: typeof before) => {
+    const store = JSON.parse(snapshot.json) as { activeTripId: string; trips: Array<{ id: string; scenarios: unknown; places: unknown; bookings: unknown; costs: unknown }> }
+    const trip = store.trips.find((item) => item.id === store.activeTripId)!
+    return { scenarios: trip.scenarios, places: trip.places, bookings: trip.bookings, costs: trip.costs }
+  }
+  expect(itineraryFields(after)).toEqual(itineraryFields(before))
+
+  const accessibility = await new AxeBuilder({ page }).include(".route-source-preview").analyze()
+  expect(accessibility.violations).toEqual([])
+  if (["chromium", "mobile-webkit"].includes(testInfo.project.name)) {
+    await preview.evaluate((node) => node.scrollIntoView({ block: "start" }))
+    await expect(page.locator(".toast-message")).toHaveCount(0)
+    const screenshotPath = testInfo.project.name === "chromium"
+      ? "evidence/screenshots/route-reference-source-desktop.png"
+      : "evidence/screenshots/route-reference-source-mobile.png"
+    await page.screenshot({ path: screenshotPath, fullPage: false })
+  }
+  await activate(page, preview.locator(".route-source-details summary").first())
+  await expect(preview).toContainText("Check the operator timetable before travel.")
+  await activate(page, preview.locator(".route-source-original summary"))
+  await expect(preview.locator(".route-source-original pre")).toContainText("Synthetic origin")
 })
 
 test("the supplied Hokkaido V4 itinerary stays private and unverified on import", async ({ page }) => {
@@ -2009,6 +2103,18 @@ test.describe("private local acceptance (package path only)", () => {
     await expect(openPdf).toBeVisible()
     await expect(openPdf).toHaveAttribute("href", /^data:application\/pdf;base64,/)
     await expect(page.locator(".source-file-content pre")).toContainText("PDF source document")
+    const routesSource = page.locator(".source-file-toggle").filter({ hasText: "Hokkaido_V16_42_Free_Google_PDF_Generator.zip / routes.json" })
+    await expect(routesSource).toBeVisible()
+    await activate(page, routesSource)
+    const routePreview = page.getByTestId("route-source-preview")
+    await expect(routePreview.locator(".route-source-list > li")).toHaveCount(32)
+    await expect(routePreview).toContainText("32개 경로 참고")
+    await expect(routePreview).toContainText("날짜나 활동에 연결되지 않았고 일정은 변경되지 않았습니다.")
+    await expect(routePreview).toContainText("이 자료에는 경로 선형이 없습니다.")
+    await expect(routePreview).toContainText("출처 최신성은 알 수 없습니다.")
+    await expect(routePreview.locator("iframe")).toHaveCount(0)
+    const routeAccessibility = await new AxeBuilder({ page }).include(".route-source-preview").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(routeAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
   })
 
   test("Sapporo date tabs keep compact dates readable at 390px and 320px", async ({ page }) => {
