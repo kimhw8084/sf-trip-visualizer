@@ -1863,13 +1863,14 @@ test.describe("private local acceptance (package path only)", () => {
     await expect(page.locator(".map-route-tray")).toBeVisible()
     await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
     await expect.poll(async () => {
-      const [sheet, mapRegion, providerNote, scrubber, mapStatus, routeTray] = await Promise.all([
+      const [sheet, mapRegion, providerNote, scrubber, mapStatus, routeTray, mapControls] = await Promise.all([
         page.locator("#plan-pane").boundingBox(),
         page.locator(".map-region").boundingBox(),
         page.locator(".map-provider-note").boundingBox(),
         page.locator(".time-scrubber").boundingBox(),
         page.locator(".map-status").boundingBox(),
         page.locator(".map-route-tray").boundingBox(),
+        page.locator(".maplibregl-ctrl-top-right").boundingBox(),
       ])
       const markers = await page.locator(".map-place-hit").all()
       const targetStates = await Promise.all(markers.map(async (marker) => {
@@ -1894,7 +1895,11 @@ test.describe("private local acceptance (package path only)", () => {
       }))
       const routeTrayAboveSheet = Boolean(routeTray && sheet && routeTray.y + routeTray.height <= sheet.y)
       const scrubberAboveSheet = Boolean(scrubber && sheet && scrubber.y + scrubber.height <= sheet.y)
-      const allVisible = targetStates.length > 0 && routeTrayAboveSheet && scrubberAboveSheet && targetStates.every((state) => state.insideMap && state.aboveSheet && state.clearsProviderNote && state.clearsScrubber && state.clearsMapStatus && state.clearsRouteTray)
+      const overlaps = (first: DOMRect | { x: number; y: number; width: number; height: number }, second: DOMRect | { x: number; y: number; width: number; height: number }) =>
+        first.x < second.x + second.width && first.x + first.width > second.x && first.y < second.y + second.height && first.y + first.height > second.y
+      const mapStatusClearOfControls = Boolean(mapStatus && mapControls && !overlaps(mapStatus, mapControls))
+      const mapStatusClearOfDisclosure = Boolean(mapStatus && providerNote && !overlaps(mapStatus, providerNote))
+      const allVisible = targetStates.length > 0 && routeTrayAboveSheet && scrubberAboveSheet && mapStatusClearOfControls && mapStatusClearOfDisclosure && targetStates.every((state) => state.insideMap && state.aboveSheet && state.clearsProviderNote && state.clearsScrubber && state.clearsMapStatus && state.clearsRouteTray)
       if (allVisible) return { allVisible: true }
       return {
         allVisible: false,
@@ -1905,6 +1910,9 @@ test.describe("private local acceptance (package path only)", () => {
         providerNote: providerNote && { x: providerNote.x, y: providerNote.y, width: providerNote.width, height: providerNote.height },
         scrubber: scrubber && { x: scrubber.x, y: scrubber.y, width: scrubber.width, height: scrubber.height },
         mapStatus: mapStatus && { x: mapStatus.x, y: mapStatus.y, width: mapStatus.width, height: mapStatus.height },
+        mapControls: mapControls && { x: mapControls.x, y: mapControls.y, width: mapControls.width, height: mapControls.height },
+        mapStatusClearOfControls,
+        mapStatusClearOfDisclosure,
         routeTray: routeTray && { x: routeTray.x, y: routeTray.y, width: routeTray.width, height: routeTray.height },
         targetStates,
       }
