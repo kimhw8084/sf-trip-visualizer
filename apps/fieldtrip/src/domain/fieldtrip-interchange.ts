@@ -4,6 +4,7 @@ import type { Activity, ActivityKind, Booking, ConditionalPlan, CostLine, Eviden
 
 type Row = Record<string, unknown>
 export const MAX_TRIP_PACKAGE_BYTES = 100_000_000
+export const MAX_SOURCE_PDF_BYTES = 25_000_000
 const MAX_EXPANDED_BYTES = 20_000_000
 const MAX_ENTRY_BYTES = 5_000_000
 const MAX_ENTRIES = 100
@@ -483,6 +484,39 @@ export function attachHokkaidoReferencePackage(trip: Trip, data: Uint8Array, fil
     skippedFiles: sourceFiles.length - newFiles.length,
     alreadyAttached: false,
   }
+}
+
+/** Stores one user-selected PDF as private source material without interpreting its contents. */
+export function attachSourcePdf(trip: Trip, data: Uint8Array, fileName: string, importedAt = new Date().toISOString()) {
+  if (data.byteLength > MAX_SOURCE_PDF_BYTES) throw new Error("PDF source exceeds the 25 MB attachment limit.")
+  if (data.byteLength < 8 || strFromU8(data.subarray(0, 5)) !== "%PDF-") throw new Error("Source document is not a valid PDF.")
+  const safeName = fileName.replace(/[\\/]+/g, "-").trim().slice(0, 240) || "Trip source.pdf"
+  if (!safeName.toLowerCase().endsWith(".pdf")) throw new Error("Choose a PDF source document.")
+
+  const documentHash = hash(data)
+  const bundles = trip.sourceBundles ?? []
+  const existingFiles = [
+    ...(trip.legacySource?.files ?? []),
+    ...bundles.flatMap((bundle) => bundle.files),
+  ]
+  if (existingFiles.some((file) => file.sha256 === documentHash)) return { trip, addedFiles: 0, skippedFiles: 1, alreadyAttached: true }
+  if (bundles.length >= 5) throw new Error("This trip already has five attached reference packages. Remove one in a backup before adding another.")
+
+  const usedLabels = new Set(bundles.map((bundle) => bundle.label))
+  const nameWithoutExtension = safeName.slice(0, -4)
+  let label = safeName
+  let suffix = 2
+  while (usedLabels.has(label)) { label = `${nameWithoutExtension.slice(0, 230)} (${suffix}).pdf`; suffix += 1 }
+  const [sourceFile] = sourceFileRecords({ [safeName]: data })
+  if (!sourceFile) throw new Error("Source document could not be read.")
+  const bundle = {
+    id: "source-pdf:" + documentHash.slice(0, 24),
+    label,
+    sha256: documentHash,
+    importedAt,
+    files: [sourceFile],
+  }
+  return { trip: { ...trip, sourceBundles: [...bundles, bundle] }, addedFiles: 1, skippedFiles: 0, alreadyAttached: false }
 }
 
 /** Backwards-compatible name for V11 reference attachment. */

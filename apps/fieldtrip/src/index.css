@@ -523,6 +523,7 @@ a { color: inherit; }
 .source-file-toggle small { font-variant-numeric: tabular-nums; }
 .source-file-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .source-file-content { margin: 0 0 9px; border-left: 2px solid var(--line-strong); background: var(--panel-muted); }
+.source-file-content > a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 10px; color: var(--foreground); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .source-file-content pre { max-height: min(48dvh, 420px); overflow: auto; margin: 0; padding: 10px; color: var(--foreground); font: 10px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-file-content > small { display: block; padding: 7px 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .source-empty { margin: 0; padding: 10px 0; color: var(--soft-text); font-size: var(--ft-type-caption); }

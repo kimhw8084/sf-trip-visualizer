@@ -9,6 +9,7 @@ import { decryptPrivateBackup, encryptPrivateBackup } from "../src/domain/privat
 const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
 const latestFieldBookPath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_FIELD_BOOK
+const latestFieldBookPackagePath = latestFieldBookPath?.toLowerCase().endsWith(".zip") ? latestFieldBookPath : undefined
 
 describe.skipIf(!packagePath)("private family trip acceptance package", () => {
   it("validates the local V11 package and keeps unverified routes and reservations conservative", async () => {
@@ -163,13 +164,13 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
   })
 })
 
-describe.skipIf(!latestResearchPackagePath || !latestFieldBookPath)("latest private Hokkaido field-book handoff", () => {
+describe.skipIf(!latestResearchPackagePath || !latestFieldBookPackagePath)("latest private Hokkaido field-book handoff", () => {
   it("attaches the PDF and route references privately without editing the imported plan", async () => {
     let trip: ReturnType<typeof importV11TripZip>
     let fieldBook: Uint8Array
     try {
       trip = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
-      fieldBook = new Uint8Array(await readFile(latestFieldBookPath!))
+      fieldBook = new Uint8Array(await readFile(latestFieldBookPackagePath!))
     } catch {
       throw new Error("The local Hokkaido handoff inputs could not be read; package details are redacted.")
     }

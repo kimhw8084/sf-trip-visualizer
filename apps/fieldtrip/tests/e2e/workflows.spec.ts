@@ -14,6 +14,7 @@ import { seedPortlandFamilyTrip } from "./portland-family-fixture"
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
 const latestFieldBookPath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_FIELD_BOOK
+const latestFieldBookPackagePath = latestFieldBookPath?.toLowerCase().endsWith(".zip") ? latestFieldBookPath : undefined
 const privateHokkaidoV4Path = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V4
 const privateHokkaidoStartDate = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_START_DATE
 const localMapPackPath = process.env.FIELDTRIP_LOCAL_MAP_PACK
@@ -432,8 +433,8 @@ test("a V11 reference package attaches to the current trip without changing its 
   const before = await readTripState()
   if ((page.viewportSize()?.width ?? 1440) < 600) await activate(page, page.locator(".mobile-nav button").nth(4))
   else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
-  await activate(page, page.getByRole("button", { name: "Attach reference ZIP" }))
-  await page.locator('input[aria-label="Attach reference package"]').setInputFiles({
+  await activate(page, page.getByRole("button", { name: "Add source file" }))
+  await page.locator('input[aria-label="Add a source file"]').setInputFiles({
     name: "routing-fixture.zip", mimeType: "application/zip", buffer: Buffer.from(valhallaFixtureZip()),
   })
   await expect(page.locator(".toast-message")).toContainText("Attached 8 source files")
@@ -1039,6 +1040,65 @@ test("mobile map point picking keeps estimates explicit and place targets collis
   await activate(page, pickBanner.getByRole("button", { name: "Save estimate" }))
   await expect(page.locator(".place-coordinate-section .evidence-pill")).toHaveText("estimate")
   await expect(page.locator(".map-place-hit").first()).toHaveCSS("width", "44px")
+})
+
+test("a source PDF stays on this device and leaves the plan unchanged", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "PDF attachment is exercised once in Chromium; schema and hashing are unit tested.")
+  await page.setViewportSize({ width: 390, height: 844 })
+  const before = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+    return { baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0 }
+  })
+  await activate(page, page.locator(".mobile-nav button").nth(4))
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
+  await page.locator('input[aria-label="Add a source file"]').setInputFiles({
+    name: "synthetic-routebook.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7\nSynthetic source document\n%%EOF"),
+  })
+  const source = page.locator(".source-file").filter({ hasText: "synthetic-routebook.pdf" })
+  await expect(source).toBeVisible()
+  await activate(page, source.locator(".source-file-toggle"))
+  await expect(source.getByRole("link", { name: "Open original PDF" })).toHaveAttribute("href", /^data:application\/pdf;base64,/)
+  await expect(page.locator(".toast-message")).toContainText("Attached 1 source files on this device")
+  const after = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+    const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+    const bundle = (trip.sourceBundles as Array<Record<string, unknown>>).at(-1)!
+    const file = (bundle.files as Array<Record<string, unknown>>)[0]!
+    return { baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[]).length, file: { name: file.file, mimeType: file.mimeType, payload: file.payload } }
+  })
+  expect(after).toMatchObject({ ...before, bundleCount: before.bundleCount + 1, file: { name: "synthetic-routebook.pdf", mimeType: "application/pdf", payload: expect.any(String) } })
+  expect(Buffer.from(String(after.file.payload), "base64").toString("utf8")).toBe("%PDF-1.7\nSynthetic source document\n%%EOF")
+  expect(basemapRequestCount(page)).toBe(0)
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  expect(accessibility.violations.map((violation) => violation.id), JSON.stringify(accessibility.violations, null, 2)).toEqual([])
+  await page.locator(".toast-message").waitFor({ state: "hidden" })
+  await source.evaluate((element) => element.scrollIntoView({ block: "center" }))
+  await page.screenshot({ path: "evidence/screenshots/pdf-source-attachment.png", fullPage: false })
 })
 
 test("private place photos require a rights declaration and stay inside the local backup", async ({ page }, testInfo) => {
@@ -1839,9 +1899,65 @@ test.describe("private local acceptance (package path only)", () => {
     }
   })
 
-  test("extends latest private Hokkaido research ZIP with the field-book PDF and routes without changing the trip", async ({ page }, testInfo) => {
+  test("attaches the supplied Hokkaido routebook PDF as private source material without changing the plan", async ({ page }, testInfo) => {
+    test.skip(!latestFieldBookPath || !latestFieldBookPath.toLowerCase().endsWith(".pdf"), "Requires a locally supplied Hokkaido routebook PDF.")
+    test.skip(testInfo.project.name !== "chromium", "The private PDF attachment is exercised once in Chromium.")
+    await page.setViewportSize({ width: 390, height: 844 })
+    await activate(page, page.locator(".mobile-nav button").nth(4))
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
+    const before = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      return { baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0 }
+    })
+    const fileName = latestFieldBookPath!.split(/[\\/]/).at(-1)!
+    await page.locator('input[aria-label="원본 자료 추가"]').setInputFiles(resolve(latestFieldBookPath!))
+    const pdfSource = page.locator(".source-file").filter({ hasText: fileName })
+    await expect(pdfSource).toBeVisible()
+    await activate(page, pdfSource.locator(".source-file-toggle"))
+    const openPdf = pdfSource.getByRole("link", { name: "원본 PDF 열기 ↗" })
+    await expect(openPdf).toHaveAttribute("href", /^data:application\/pdf;base64,/)
+    const after = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      const bundle = (trip.sourceBundles as Array<Record<string, unknown>>).at(-1)!
+      const file = (bundle.files as Array<Record<string, unknown>>)[0]!
+      return { baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[]).length, file: { mimeType: file.mimeType, sha256: file.sha256, payload: file.payload } }
+    })
+    expect(after.baseline).toBe(before.baseline)
+    expect(after.places).toBe(before.places)
+    expect(after.bookings).toBe(before.bookings)
+    expect(after.bundleCount).toBe(before.bundleCount + 1)
+    expect(after.file).toMatchObject({ mimeType: "application/pdf", sha256: /^[a-f0-9]{64}$/, payload: expect.any(String) })
+    expect(atob(String(after.file.payload)).slice(0, 5)).toBe("%PDF-")
+    expect(basemapRequestCount(page)).toBe(0)
+  })
+
+  test("extends latest private Hokkaido research ZIP with a bundled field-book PDF and routes without changing the trip", async ({ page }, testInfo) => {
     test.setTimeout(120_000)
-    test.skip(!latestResearchPackagePath || !latestFieldBookPath, "Requires the local Hokkaido trip and field-book package paths.")
+    test.skip(!latestResearchPackagePath || !latestFieldBookPackagePath, "Requires the local Hokkaido trip and bundled field-book ZIP paths.")
     test.skip(testInfo.project.name !== "chromium", "The actual private binary attachment is exercised once in Chromium; the source-only adapter is unit validated.")
     await page.setViewportSize({ width: 390, height: 844 })
     await activate(page, page.locator(".mobile-nav button").nth(4))
@@ -1867,9 +1983,9 @@ test.describe("private local acceptance (package path only)", () => {
     })
     const before = await readPlan()
     await activate(page, page.locator(".mobile-nav button").nth(4))
-    await activate(page, page.getByRole("button", { name: "참고 ZIP 첨부" }))
-    await page.locator('input[aria-label="참고 자료 패키지 첨부"]').setInputFiles(resolve(latestFieldBookPath!))
-    await expect(page.locator(".toast-message")).toContainText(/2개를 첨부했습니다/)
+    await activate(page, page.getByRole("button", { name: "원본 파일 추가" }))
+    await page.locator('input[aria-label="원본 자료 추가"]').setInputFiles(resolve(latestFieldBookPackagePath!))
+    await expect(page.locator(".toast-message")).toContainText(/2개.*첨부했습니다/)
     const after = await readPlan()
     expect(after.plan).toBe(before.plan)
     expect(after.bundles?.at(-1)?.files.map((file) => file.file).sort()).toEqual(["original.pdf", "routes.json"])
@@ -1959,7 +2075,7 @@ test.describe("private local acceptance (package path only)", () => {
     if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
     else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
     await activate(page, page.locator(".reference-attach-button"))
-    await page.locator('input[aria-label="참고 자료 패키지 첨부"]').setInputFiles(resolve(latestResearchPackagePath!))
+    await page.locator('input[aria-label="원본 자료 추가"]').setInputFiles(resolve(latestResearchPackagePath!))
     await expect(page.locator(".toast-message")).toContainText("첨부했습니다")
     const after = await readActive()
     expect(after).toMatchObject({
@@ -2013,8 +2129,8 @@ test.describe("private local acceptance (package path only)", () => {
     const before = await readActive()
     if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
     else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
-    await activate(page, page.getByRole("button", { name: "Attach reference ZIP" }))
-    await page.locator('input[aria-label="Attach reference package"]').setInputFiles(resolve(privatePackagePath!))
+    await activate(page, page.getByRole("button", { name: "Add source file" }))
+    await page.locator('input[aria-label="Add a source file"]').setInputFiles(resolve(privatePackagePath!))
     await expect(page.locator(".toast-message")).toContainText("Attached")
     await page.locator(".source-search input").fill("routes.json")
     const routeSource = page.locator(".source-file-toggle").filter({ hasText: /\/ routes\.json/ })
@@ -2092,8 +2208,8 @@ test.describe("private local acceptance (package path only)", () => {
 
       if ((page.viewportSize()?.width ?? 1440) <= 720) await activate(page, page.locator(".mobile-nav button").nth(4))
       else await activate(page, page.getByRole("button", { name: "Trip library actions" }))
-      await activate(page, page.getByRole("button", { name: "Attach reference ZIP" }))
-      await page.locator('input[aria-label="Attach reference package"]').setInputFiles(resolve(privatePackagePath!))
+      await activate(page, page.getByRole("button", { name: "Add source file" }))
+      await page.locator('input[aria-label="Add a source file"]').setInputFiles(resolve(privatePackagePath!))
       await expect(page.locator(".toast-message")).toContainText("Attached")
       await page.locator('input[aria-label="Import data"]').setInputFiles(resolve(privatePackagePath!))
       await expect(page.locator(".toast-message")).toContainText("Trip package imported privately on this device.")

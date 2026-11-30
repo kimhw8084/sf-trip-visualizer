@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate"
 import { describe, expect, it } from "vitest"
-import { attachV11ReferencePackage, importV11TripZip } from "../src/domain/fieldtrip-interchange"
+import { attachSourcePdf, attachV11ReferencePackage, importV11TripZip } from "../src/domain/fieldtrip-interchange"
 import { appStoreSchema } from "../src/domain/schema"
 
 function packageBytes(overrides: Record<string, unknown> = {}) {
@@ -167,6 +167,31 @@ describe("interchange trip package import", () => {
     const repeated = attachV11ReferencePackage(first.trip, referencePackage, "research.zip")
     expect(repeated).toMatchObject({ addedFiles: 0, alreadyAttached: true })
     expect(repeated.trip.sourceBundles).toHaveLength(1)
+  })
+
+  it("attaches a valid PDF privately without changing the trip plan and deduplicates it", () => {
+    const trip = importV11TripZip(packageBytes())
+    const baseline = trip.scenarios.find((item) => item.id === trip.baseScenarioId)!
+    const pdf = new TextEncoder().encode("%PDF-1.7\nSynthetic source document\n%%EOF")
+    const attached = attachSourcePdf(trip, pdf, "Hokkaido routebook.pdf", "2026-11-29T12:00:00.000Z")
+
+    expect(attached).toMatchObject({ addedFiles: 1, skippedFiles: 0, alreadyAttached: false })
+    expect(attached.trip.scenarios[0]).toBe(baseline)
+    expect(attached.trip.places).toBe(trip.places)
+    expect(attached.trip.bookings).toBe(trip.bookings)
+    expect(attached.trip.sourceBundles?.[0]).toMatchObject({ label: "Hokkaido routebook.pdf", importedAt: "2026-11-29T12:00:00.000Z" })
+    expect(attached.trip.sourceBundles?.[0]?.files[0]).toMatchObject({ file: "Hokkaido routebook.pdf", mimeType: "application/pdf" })
+    expect(atob(String(attached.trip.sourceBundles?.[0]?.files[0].payload))).toBe(new TextDecoder().decode(pdf))
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [attached.trip] }).success).toBe(true)
+
+    const duplicate = attachSourcePdf(attached.trip, pdf, "Hokkaido routebook.pdf")
+    expect(duplicate).toMatchObject({ addedFiles: 0, skippedFiles: 1, alreadyAttached: true })
+    expect(duplicate.trip.sourceBundles).toHaveLength(1)
+  })
+
+  it("rejects a file that does not have a PDF signature", () => {
+    const trip = importV11TripZip(packageBytes())
+    expect(() => attachSourcePdf(trip, new TextEncoder().encode("not a PDF"), "routebook.pdf")).toThrow(/valid PDF/i)
   })
 
   it("rejects packages with an unsupported interchange version", () => {
