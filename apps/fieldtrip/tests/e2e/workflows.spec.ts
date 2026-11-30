@@ -1900,11 +1900,13 @@ test.describe("private local acceptance (package path only)", () => {
   })
 
   test("attaches the supplied Hokkaido routebook PDF as private source material without changing the plan", async ({ page }, testInfo) => {
-    test.skip(!latestFieldBookPath || !latestFieldBookPath.toLowerCase().endsWith(".pdf"), "Requires a locally supplied Hokkaido routebook PDF.")
+    test.skip(!latestResearchPackagePath || !latestFieldBookPath || !latestFieldBookPath.toLowerCase().endsWith(".pdf"), "Requires the latest local Hokkaido trip and standalone routebook PDF.")
     test.skip(testInfo.project.name !== "chromium", "The private PDF attachment is exercised once in Chromium.")
     await page.setViewportSize({ width: 390, height: 844 })
     await activate(page, page.locator(".mobile-nav button").nth(4))
     await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
+    await page.locator('input[type="file"][accept^="application/json"]').setInputFiles(resolve(latestResearchPackagePath!))
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
     const before = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
         const request = indexedDB.open("fieldtrip-v1")
@@ -1919,10 +1921,15 @@ test.describe("private local acceptance (package path only)", () => {
       db.close()
       const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
       const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
-      return { baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0 }
+      const days = baseline.days as Array<{ activities: unknown[] }>
+      return { dayCount: days.length, activityCount: days.reduce((total, day) => total + day.activities.length, 0), placeCount: (trip.places as unknown[]).length, bookingCount: (trip.bookings as unknown[]).length, baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[] | undefined)?.length ?? 0 }
     })
+    expect(before).toMatchObject({ dayCount: 5, activityCount: 133, placeCount: 65, bookingCount: 13 })
+    await activate(page, page.locator(".mobile-nav button").nth(4))
+    await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "more")
     const fileName = latestFieldBookPath!.split(/[\\/]/).at(-1)!
     await page.locator('input[aria-label="원본 자료 추가"]').setInputFiles(resolve(latestFieldBookPath!))
+    await expect(page.locator(".toast-message")).toContainText("원본 파일 1개를 이 기기에 첨부했습니다")
     const pdfSource = page.locator(".source-file").filter({ hasText: fileName })
     await expect(pdfSource).toBeVisible()
     await activate(page, pdfSource.locator(".source-file-toggle"))
@@ -1942,10 +1949,15 @@ test.describe("private local acceptance (package path only)", () => {
       db.close()
       const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
       const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      const days = baseline.days as Array<{ activities: unknown[] }>
       const bundle = (trip.sourceBundles as Array<Record<string, unknown>>).at(-1)!
       const file = (bundle.files as Array<Record<string, unknown>>)[0]!
-      return { baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[]).length, file: { mimeType: file.mimeType, sha256: file.sha256, payload: file.payload } }
+      return { dayCount: days.length, activityCount: days.reduce((total, day) => total + day.activities.length, 0), placeCount: (trip.places as unknown[]).length, bookingCount: (trip.bookings as unknown[]).length, baseline: JSON.stringify(baseline), places: JSON.stringify(trip.places), bookings: JSON.stringify(trip.bookings), bundleCount: (trip.sourceBundles as unknown[]).length, file: { mimeType: file.mimeType, sha256: file.sha256, payload: file.payload } }
     })
+    expect(after.dayCount).toBe(before.dayCount)
+    expect(after.activityCount).toBe(before.activityCount)
+    expect(after.placeCount).toBe(before.placeCount)
+    expect(after.bookingCount).toBe(before.bookingCount)
     expect(after.baseline).toBe(before.baseline)
     expect(after.places).toBe(before.places)
     expect(after.bookings).toBe(before.bookings)
