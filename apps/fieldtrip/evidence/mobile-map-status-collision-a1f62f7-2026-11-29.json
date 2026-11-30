@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "scope": "Compact mobile Hokkaido map overlay clearance",
+  "branch": "codex/fieldtrip-v3",
+  "rootCommit": "a1f62f7f3f929f3d81fef787c8bc1aa6b71deee9",
+  "appTree": "ac3b9acd0fdbe58d46f70bff38bea910afa8d676",
+  "date": "2026-11-29",
+  "input": "Private local V16.38 Sapporo trip imported in an isolated browser context",
+  "change": "Compact mobile map status is positioned below the provider disclosure at the upper left, clear of the top-right zoom controls.",
+  "qualification": [
+    {
+      "command": "npm run typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "npm run lint",
+      "result": "passed"
+    },
+    {
+      "command": "npm run test:unit",
+      "result": "83 passed, 6 skipped, 0 failed"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed with existing bundle-size warnings"
+    },
+    {
+      "command": "npm run test:e2e -- --grep 'imports the latest private Hokkaido research ZIP and exposes its field index'",
+      "result": "5 passed, 0 failed",
+      "projects": [
+        "Chromium desktop",
+        "Firefox desktop",
+        "WebKit desktop",
+        "WebKit tablet",
+        "WebKit mobile"
+      ],
+      "checks": [
+        "imports the private five-day trip and confirms route geometry remains unknown",
+        "measures map-status clearance from provider disclosure and zoom controls",
+        "checks marker clearance from map overlays and draggable sheet",
+        "axe WCAG 2.2 AA"
+      ]
+    },
+    {
+      "command": "npm run test:e2e -- --grep 'imports the latest private Hokkaido research ZIP and exposes its field index' --project=mobile-webkit",
+      "result": "1 passed, 0 failed",
+      "visualReview": "Inspected actual 390x844 mobile WebKit screenshot; status is below the disclosure and does not intersect the zoom controls.",
+      "screenshotCommitted": false
+    }
+  ],
+  "privacy": {
+    "privateTripRowsInRepository": false,
+    "privateScreenshotOrTraceCommitted": false,
+    "privateInputSentToExternalProvider": false
+  },
+  "deployment": {
+    "candidateSiteVersion": 4,
+    "containsThisIncrement": false,
+    "legacyProductionOrMainChanged": false
+  },
+  "limitations": [
+    "Physical iPhone Safari and VoiceOver are not qualified.",
+    "The hosted candidate and family-device sharing still require follow-up."
+  ]
+}
