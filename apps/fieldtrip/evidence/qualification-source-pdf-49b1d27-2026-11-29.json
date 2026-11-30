@@ -40,6 +40,12 @@
     "syntheticAxeWcag22Aa": "passed",
     "basemapRequestsDuringAttachment": 0
   },
+  "localSourceReview": {
+    "filenameFooterVersionMismatch": true,
+    "structuredTripScheduleConflict": "A day-one schedule-window conflict exists between the PDF and structured ZIP itinerary; source artifacts remain separate pending reconciliation.",
+    "routeDiagramMeaning": "The PDF says its drawn lines are schematic and not actual roads or rail; no route geometry is promoted.",
+    "privateItineraryValuesCommitted": false
+  },
   "visualEvidence": {
     "syntheticMobileScreenshot": "evidence/screenshots/pdf-source-attachment.png",
     "privateHokkaidoScreenshotsCommitted": false,
@@ -55,6 +61,7 @@
   },
   "remainingLimits": [
     "The PDF remains an attached original; text is not extracted into structured trip facts or route geometry.",
+    "The routebook and structured itinerary schedule conflict remains unresolved; the PDF was not silently merged into the baseline.",
     "The updated private routebook was qualified in Chromium; the full synthetic matrix covers five browser projects.",
     "Sapporo route geometry, live transit, confirmed bookings and family-device access remain unqualified."
   ]
