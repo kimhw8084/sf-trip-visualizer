@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "candidateCodeTestCommit": "8b9ccdf149787f393304df606ecb51b94a2a792b",
+  "repoTree": "e460a98ed6700e2fe562016340ea6cb3901183b5",
+  "appTree": "d7eee31111414a6e87bd034e67ccf158076a60c5",
+  "sourceTree": "e11e2329b49ef8f61fec102671e56e590c24dcc7",
+  "testTree": "f9ff849170a07843119dea200612ee982474a19f",
+  "branch": "codex/fieldtrip-v3",
+  "change": "Today mode now offers a one-step external directions action for the next planned activity. It uses the existing directions URL helper, opens only after the user selects it, and leaves unknown route geometry and timing explicitly unknown.",
+  "checks": {
+    "typecheck": { "status": "passed" },
+    "lint": { "status": "passed" },
+    "productionBuild": {
+      "status": "passed_with_chunk_warning",
+      "observedChunks": "Entry bundle approximately 748.25 kB minified / 234.64 kB gzip; MapCanvas approximately 1,104.52 kB and MapLibre worker approximately 550.21 kB.",
+      "warning": "Entry, MapCanvas and MapLibre worker exceed the configured 500 kB chunk threshold."
+    },
+    "unitTests": {
+      "privateHokkaidoV11": { "passed": 105, "skipped": 3, "failed": 0 }
+    },
+    "playwright": {
+      "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+      "fullPrivateV11Run": { "scheduled": 280, "passed": 188, "conditionalSkips": 92, "failed": 0 },
+      "focusedSyntheticTodayRun": { "scheduled": 10, "passed": 6, "conditionalSkips": 4, "failed": 0 },
+      "coverage": [
+        "One-step external directions link in Today mode with unknown-route warnings preserved",
+        "Synthetic popup and safe external-link attributes across five browser projects",
+        "Private V11 link behavior checked across five projects without retaining private screenshots",
+        "Responsive Today controls at desktop, 390px and 375px widths",
+        "Existing trip, map, timeline, scenario and offline workflows"
+      ]
+    },
+    "accessibility": {
+      "status": "passed_for_reviewed_surface",
+      "scope": "Chromium Axe WCAG 2.2 AA check on the Today panel"
+    }
+  },
+  "renderedReview": {
+    "syntheticFixtureOnly": true,
+    "desktop": "Today directions action inspected in the rendered app at desktop width; the full-width action precedes Mark done, +15 min and Skip actions.",
+    "mobile": "390px and 375px screenshots inspected; the 44px directions action fits above the progress controls without horizontal overflow.",
+    "screenshots": [
+      "evidence/screenshots/today-directions-desktop.png",
+      "evidence/screenshots/mobile-today-390.png",
+      "evidence/screenshots/mobile-today-375.png"
+    ],
+    "privateHokkaidoScreenshotsRetained": false,
+    "physicalDevices": "Not tested on physical iPhone or iPad."
+  },
+  "deployment": {
+    "status": "succeeded",
+    "siteVersion": 15,
+    "siteVersionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_c7174bf22f188191a5a2d14ace727b62",
+    "deploymentId": "appgdep_6b0eb265014c81918112b7509250b298",
+    "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "siteSourceCommit": "14073273ccc5c60e1cf4db7c5d2e093b05356202",
+    "rootSourceSnapshotCommit": "8b9ccdf149787f393304df606ecb51b94a2a792b",
+    "archive": {
+      "format": "tar",
+      "localBytes": 975712,
+      "localSha256": "b9ff75ecb5b807e1318d76d99c70aa9efd410928b8bf04b390580a1c186ef658",
+      "fileCount": 33,
+      "contents": "Static app output, public MLIT Sapporo rail reference data and licensed map glyphs only. No private itinerary, booking data, private source archives, regional map pack or secrets."
+    },
+    "browserSmoke": {
+      "status": "passed",
+      "method": "Reloaded the existing signed-in owner tab over HTTPS after deployment; waited for asynchronous app hydration.",
+      "observations": {
+        "appTitle": "Fieldtrip · family travel OS",
+        "appRootPresent": true,
+        "mapPresentAfterHydration": true,
+        "brokenImages": 0,
+        "consoleErrors": 0
+      },
+      "tripDataSource": "Existing browser-local IndexedDB; no itinerary or booking control changed.",
+      "privateScreenshotRetained": false
+    },
+    "audience": {
+      "mode": "custom",
+      "allowedOwnerCount": 1,
+      "allowedGroupCount": 0,
+      "externalVisitorCount": 0
+    },
+    "rollback": {
+      "immediatePreviousSiteVersion": 14,
+      "savedRollbackSiteVersion": 7
+    }
+  },
+  "privacy": {
+    "privateHokkaidoV11": "Used only from the local user-supplied archive in tests; not copied into source, screenshots, build, evidence details or preview archive.",
+    "privateTripOrBookingDataInRepositoryOrDeployment": false,
+    "familyAccessOrRealSyncEndpointConfigured": false
+  },
+  "releaseBoundary": {
+    "legacyProductionSiteVersion": 6,
+    "legacyReleasePipelineChanged": false,
+    "upstreamMainChanged": false,
+    "mainMerged": false,
+    "productionCutover": false,
+    "familyAccessConfigured": false,
+    "realFamilySyncEndpointConfigured": false
+  },
+  "remaining": [
+    "The Hokkaido itinerary and source reconciliation is incomplete; route references remain unverified and live operator details are not qualified.",
+    "The owner-only candidate is not family-ready; family access, a real HTTPS sync endpoint, physical-device review and recovery procedures remain open.",
+    "V4 Markdown, V16.22 research, V16.71 sources, regional PMTiles and a third unrelated trip were not configured in this qualification.",
+    "Performance was not rerun for this increment; the prior performance sample is tied to an older exact SHA.",
+    "Large entry, MapCanvas and MapLibre worker chunks still exceed the 500 kB warning threshold."
+  ]
+}

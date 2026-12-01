@@ -493,7 +493,8 @@
         "Chromium/Firefox/WebKit WCAG checks",
         "DESIGN_SYSTEM.md",
         "apps/fieldtrip/src/components/MorePanel.tsx: on-demand utility panel and source library",
-        "evidence/qualification-38279f2-2026-12-01.json: responsive review, direct offline-map arrival and five-project browser results"
+        "evidence/qualification-8b9ccdf-2026-12-01.json: current Today interaction review and five-project browser results",
+        "evidence/qualification-38279f2-2026-12-01.json: responsive More-panel review and direct offline-map arrival"
       ],
       "status": "implemented"
     },
@@ -520,7 +521,8 @@
         "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules",
         "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today external-directions link across browser projects, Chromium popup interaction, 44px mobile target, and route uncertainty checks; private V11 cutoff and return-departure check in Chromium",
         "evidence/screenshots/today-unknown-route.png: synthetic fixture only",
-        "evidence/screenshots/today-return-check.png: synthetic Today view with route and return-service checks"
+        "evidence/screenshots/today-return-check.png: synthetic Today view with route and return-service checks",
+        "evidence/qualification-8b9ccdf-2026-12-01.json: current exact-SHA private V11 route-link behavior, five-project results, rendered synthetic desktop/mobile inspection, and scoped WCAG 2.2 AA result"
       ],
       "status": "partial"
     },
@@ -584,13 +586,13 @@
       ],
       "baselineBehavior": "Legacy main-only Pages deployment depends on the canonical pipeline, release evidence, asset-rights checks and security/privacy gates.",
       "decision": "preserve legacy deployment; replace candidate deployment later",
-      "migration": "Legacy release and owner-only Site version 6 remain unchanged. Owner-private candidate Site version 14 is live from Sites source commit 2c091112013130654b5146b6d7faa2fbe5d5d202, built from root snapshot 5853a20f481a2eb0d46f0abbda39ab1681115f9a and app code/test SHA 38279f210f3b0468e6b32133927d4cc23fbb63fb. The 27-file static archive contains app assets, public Sapporo rail data and licensed glyphs only. A live HTTPS reload confirmed the app, map and owner-browser-local trip rendered; no trip or booking fields were changed or deployed. Access remains one owner, no groups and zero external visitors. Site version 13 is immediate prior and version 7 is the saved rollback point. No family access or real HTTPS sync endpoint is configured, and there was no public release, production cutover or main merge. See evidence/site-candidate-v14-2026-12-01.json.",
+      "migration": "Legacy release and owner-only Site version 6 remain unchanged. Owner-private candidate Site version 15 is live from Sites source commit 14073273ccc5c60e1cf4db7c5d2e093b05356202, built from root snapshot and app code/test SHA 8b9ccdf149787f393304df606ecb51b94a2a792b. Its 33-file static archive contains app assets, public Sapporo rail data and licensed glyphs only (local SHA-256 b9ff75ecb5b807e1318d76d99c70aa9efd410928b8bf04b390580a1c186ef658). A live HTTPS reload confirmed app and map hydration with zero broken images and zero console errors; browser-local trip data stayed local and no trip or booking fields were changed or deployed. Access remains one owner, no groups and zero external visitors. Site version 14 is immediate prior and version 7 is the saved rollback point. No family access or real HTTPS sync endpoint is configured, and there was no public release, production cutover or main merge. See evidence/qualification-8b9ccdf-2026-12-01.json.",
       "acceptance": [
-        "Site version 14 owner-only deploy succeeded and the existing signed-in owner tab reloaded with the browser-local map and itinerary available. Static archive privacy, audience and deployment provenance are recorded in evidence/site-candidate-v14-2026-12-01.json.",
+        "Site version 15 owner-only deploy succeeded and the existing signed-in owner tab reloaded with the browser-local map and itinerary available. Static archive privacy, audience and deployment provenance are recorded in evidence/qualification-8b9ccdf-2026-12-01.json.",
         "The V16.71 source attachment remains owner-browser-local as recorded in evidence/hokkaido-owner-local-v1671-attachment-1aebd24-2026-12-01.json; it is not in the Site archive.",
         "Upstream GitHub main, legacy Site version 6 and the legacy release workflow remain unchanged; no family audience or public access was added"
       ],
-      "status": "legacy preserved; owner-private app v14 verified; Hokkaido source remains owner-browser-local; family access and real sync pending"
+      "status": "legacy preserved; owner-private app v15 verified; Hokkaido source remains owner-browser-local; family access and real sync pending"
     },
     {
       "id": "TRIP-023",
