@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "candidateCodeTestCommit": "38279f210f3b0468e6b32133927d4cc23fbb63fb",
+  "branch": "codex/fieldtrip-v3",
+  "change": "MorePanel and its source-library/research UI are now lazy-loaded. The app waits for the panel mount signal before scrolling to offline-map install or recovery details.",
+  "checks": {
+    "typecheck": { "status": "passed" },
+    "lint": { "status": "passed" },
+    "productionBuild": {
+      "status": "passed_with_chunk_warning",
+      "entryChunkMinifiedBytes": 747840,
+      "entryChunkGzipBytes": 234530,
+      "morePanelChunkMinifiedBytes": 38500,
+      "morePanelChunkGzipBytes": 12580,
+      "mapCanvasChunkMinifiedBytes": 1104520,
+      "mapWorkerChunkMinifiedBytes": 550210,
+      "warning": "The entry, MapCanvas and MapLibre worker exceed the configured 500 kB chunk threshold."
+    },
+    "unitTests": {
+      "withoutPrivateFixture": { "passed": 102, "skipped": 6, "failed": 0 },
+      "withPrivateHokkaidoV11": { "passed": 106, "skipped": 2, "failed": 0 }
+    },
+    "playwright": {
+      "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+      "syntheticRun": { "scheduled": 270, "passed": 138, "conditionalSkips": 132, "failed": 0 },
+      "privateV11Run": { "scheduled": 270, "passed": 178, "conditionalSkips": 92, "failed": 0 },
+      "focusAndRecoveryRerun": { "passed": 7, "conditionalSkips": 3, "failed": 0 },
+      "coverage": [
+        "lazy More panel loading with direct offline-map navigation",
+        "damaged offline-map repair and removal without deleting the trip",
+        "encrypted private backup and opt-in encrypted family sync",
+        "imported Hokkaido V11 source attachment and source-only boundaries",
+        "map/timeline synchronization, responsive sheet behavior and WCAG 2.2 AA checks"
+      ],
+      "notConfiguredForThisRun": ["V4 handoff Markdown fixture", "V16.22 research ZIP", "V16.71 source slice", "regional Hokkaido PMTiles pack", "field-book PDF"]
+    }
+  },
+  "renderedReview": {
+    "fixture": "Synthetic Portland test trip; no private itinerary data.",
+    "desktop": "More panel screenshot inspected at 1440x900 after browser interaction; the tools occupy the plan-pane scroller while the map remains visible.",
+    "mobile": "More panel screenshot inspected at 390x844 after browser interaction; full-height sheet, form controls and fixed bottom navigation remain visible.",
+    "screenshots": "Direct offline-map arrival screenshots use the synthetic trip and are committed at evidence/screenshots/offline-map-installation-desktop.png and evidence/screenshots/offline-map-installation-mobile.png. The broader More-panel composition review stayed in /tmp. No private itinerary data appears in either set.",
+    "physicalDevices": "Not tested on physical iPhone or iPad."
+  },
+  "performance": {
+    "evidence": "performance-smoke-38279f2-2026-12-01.json",
+    "method": "Seven fresh unthrottled localhost contexts per scenario; external basemap requests blocked; empty first-run data.",
+    "desktopChromium1440": {
+      "appReadyMsP50P95": [96, 185],
+      "mapReadyMsP50P95": [887, 891],
+      "mapChunkTransferBytes": 302556,
+      "totalJavaScriptTransferBytes": 694141
+    },
+    "iPhone13WebKitEmulation": {
+      "appReadyMsP50P95": [99, 105],
+      "mapReadyMsP50P95": [899, 910],
+      "mapChunkTransferBytes": 302802,
+      "totalJavaScriptTransferBytes": 1010583
+    },
+    "interpretation": "Initial JavaScript transfer is about 10.7 kB lower than the pre-split exact-SHA sample; app-ready medians are effectively unchanged within this unthrottled measurement. This is not physical-device or low-bandwidth qualification."
+  },
+  "privacy": {
+    "privateHokkaidoV11": "Used only from its local user-supplied archive in isolated browser/unit tests; not copied into source, screenshots, performance data or preview build.",
+    "tripAndBookingDataInRepositoryOrBuild": false,
+    "familyAccessOrRealSyncEndpointConfigured": false
+  },
+  "releaseBoundary": {
+    "ownerOnlyPreviewAtTimeOfTest": "Site version 13; this code increment is not yet published.",
+    "legacyProductionAndPipelineChanged": false,
+    "mainMerged": false
+  },
+  "remaining": [
+    "Full itinerary reconciliation and live transit/operator verification remain incomplete.",
+    "Physical-device Safari, family access and a real HTTPS sync endpoint remain unqualified.",
+    "Large MapCanvas and worker chunks still exceed the current 500 kB warning threshold."
+  ]
+}
