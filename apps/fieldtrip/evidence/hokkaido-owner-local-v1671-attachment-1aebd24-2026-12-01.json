@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-01",
+  "root_code_test_sha": "1aebd249bad6bd350b51c31be773325793499ac7",
+  "candidate_branch": "codex/fieldtrip-v3",
+  "site_version": 12,
+  "site_audience": "owner-only",
+  "owner_browser_local_attachment": {
+    "storage": "browser-local IndexedDB; no family sync or server upload was used",
+    "source_archive_bytes": 9694,
+    "source_archive_sha256": "a688f1f70a85c95eb66955947d4e7702c86d97c51865d97821f9c73460f27a90",
+    "original_release_sha256": "747792e73fb27203940ece4e1059aaf65b8f222debc60e125de8260b46ac09e8",
+    "source_rows": {
+      "booking_actions": 6,
+      "route_checks": 25,
+      "endpoint_candidates": 7
+    },
+    "source_file_records_before": 46,
+    "source_file_records_after": 51,
+    "attachment_survived_reload": true,
+    "booking_actions_remain_unsent_and_unconfirmed": true,
+    "route_checks_remain_outside_itinerary_without_geometry": true,
+    "endpoint_candidates_remain_outside_map": true
+  },
+  "itinerary_unchanged": {
+    "date_count_before_after": 5,
+    "current_day_activity_count_before_after": 26,
+    "current_day_route_reference_count_before_after": 0,
+    "map_markers_before_after": 3,
+    "current_day_route_geometry_before_after": "0 of 34 connections; unknown",
+    "booking_records_changed": false
+  },
+  "privacy": {
+    "private_trip_or_source_in_repository": false,
+    "private_trip_or_source_in_deployment_archive": false,
+    "site_audience_changed": false,
+    "family_invites_or_sync_used": false,
+    "private_screenshots_retained": false
+  },
+  "rendered_review": "In the owner-only preview, the booking reference displayed six unsent/unconfirmed rows. The route reference displayed 25 rows marked as not merged into the itinerary and without route geometry. The same five-day plan, three current-day map markers, and 0/34 route-geometry status remained after reload."
+}

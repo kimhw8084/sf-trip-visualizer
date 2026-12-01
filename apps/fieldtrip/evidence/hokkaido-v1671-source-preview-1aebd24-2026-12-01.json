@@ -4,14 +4,15 @@
   "root_branch": "codex/fieldtrip-v3",
   "trip_data_scope": {
     "v11_package": "local automated browser test input only",
-    "v16_71_release": "local source-only curation and automated browser test input only",
+    "v16_71_release": "local source-only curation, automated browser tests, and owner browser-local attachment; no trip facts promoted",
     "booking_actions": 6,
     "route_checks": 25,
     "endpoint_candidates": 7,
     "geometry_created": false,
     "booking_confirmations_created": false,
     "private_trip_data_in_repository_or_site_archive": false,
-    "v16_71_slice_uploaded_to_site": false
+    "v16_71_slice_attached_to_owner_browser_local_store": true,
+    "v16_71_slice_in_deployment_archive": false
   },
   "checks": {
     "unit": {
@@ -90,8 +91,14 @@
     ],
     "live_owner_preview_reloaded": true,
     "existing_local_five_day_trip_visible_after_reload": true,
-    "app_state_controls_clicked_in_live_trip": false,
-    "private_screenshots_retained": false
+    "app_state_controls_clicked_in_live_trip": true,
+    "private_screenshots_retained": false,
+    "owner_local_source_attachment_saved": true,
+    "source_file_records_before_attachment": 46,
+    "source_file_records_after_reload": 51,
+    "same_five_day_plan_and_current_day_map_status_after_reload": true,
+    "owner_local_attachment_evidence": "evidence/hokkaido-owner-local-v1671-attachment-1aebd24-2026-12-01.json",
+    "plan_or_booking_records_changed": false
   },
   "deployment": {
     "site_url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
