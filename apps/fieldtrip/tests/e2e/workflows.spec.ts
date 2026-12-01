@@ -1013,6 +1013,8 @@ test("operator timetable facts are sourced per field and never become route geom
   await editor.getByLabel("Recheck after").fill("2027-02-10")
   await activate(page, editor.getByRole("button", { name: "Save timetable facts" }))
   await expect(page.locator(".scenario-select option", { hasText: "Working plan" })).toHaveCount(1)
+  await expect(editor).toBeHidden()
+  await expect(editorDetails.getByTestId("operator-schedule-edit")).toContainText("Edit timetable facts")
   const stored = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
       const request = indexedDB.open("fieldtrip-v1")

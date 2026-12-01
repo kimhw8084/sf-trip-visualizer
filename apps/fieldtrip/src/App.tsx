@@ -2212,6 +2212,7 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
   const [openingError, setOpeningError] = useState("")
   const [operatorScheduleValues, setOperatorScheduleValues] = useState<OperatorScheduleInput>(() => operatorScheduleInputFor(activity.transport?.operatorSchedule, activityEvidence))
   const [operatorScheduleError, setOperatorScheduleError] = useState("")
+  const [operatorScheduleEditorOpen, setOperatorScheduleEditorOpen] = useState(!activity.transport?.operatorSchedule)
   const [fixedChecked, setFixedChecked] = useState(activity.fixed)
   const [fixedReason, setFixedReason] = useState(activity.fixedReason ?? "")
   const [fixedError, setFixedError] = useState("")
@@ -2440,8 +2441,17 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
           <div><dt>{locale === "ko" ? "요금" : "Fare"}</dt><dd>{activity.transport.operatorSchedule.fareNote ?? t("unknown")}</dd></div>
           <div className="operator-schedule-rule"><dt>{locale === "ko" ? "운영사 규칙" : "Operator rule"}</dt><dd>{activity.transport.operatorSchedule.operatorPolicy ?? t("unknown")}</dd></div>
         </dl>
-        <p className="opening-hours-note">{locale === "ko" ? "정적 시간표 참고입니다. 실시간 운행 상태는 확인하지 않습니다." : "Static timetable reference. Live service status is not checked."}</p>
+        <p className="opening-hours-note">{locale === "ko" ? "정적 시간표 참고입니다. 지도 경로는 바뀌지 않으며 실시간 운행 상태는 확인하지 않습니다." : "Static timetable reference. Route geometry is unchanged; live service status is not checked."}</p>
       </div>}
+      <details
+        className="operator-schedule-edit"
+        data-testid="operator-schedule-edit"
+        open={operatorScheduleEditorOpen}
+        onToggle={(event) => setOperatorScheduleEditorOpen(event.currentTarget.open)}
+      >
+        <summary>{activity.transport.operatorSchedule
+          ? locale === "ko" ? "시간표 사실 편집" : "Edit timetable facts"
+          : locale === "ko" ? "시간표 사실 추가" : "Add timetable facts"}</summary>
       <form className="opening-hours-form operator-schedule-form" onSubmit={handleOperatorScheduleSubmit}>
         <div className="opening-hours-grid">
           <label>{locale === "ko" ? "출발" : "Departure"}<input aria-label={locale === "ko" ? "출발" : "Departure"} type="time" value={operatorScheduleValues.departure} onChange={(event) => updateOperatorScheduleValue("departure", event.target.value)} /></label>
@@ -2470,6 +2480,7 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
         {operatorScheduleError && <p className="form-error" role="alert">{operatorScheduleError}</p>}
         <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "시간표 사실 저장" : "Save timetable facts"}</Button>
       </form>
+      </details>
     </details>
     {(activity.transport.departureOptions?.length || activity.transport.arrivalOptions?.length || activity.transport.boardingCutoffMinutes !== null && activity.transport.boardingCutoffMinutes !== undefined) && <details className="transport-reference">
       <summary>{locale === "ko" ? "가져온 운행 참고 · 실시간 아님" : "Imported service reference · not live"} <span className={`evidence-pill ${activity.transport.serviceStatus ?? "unknown"}`}>{activity.transport.serviceStatus ?? t("unknown")}</span></summary>

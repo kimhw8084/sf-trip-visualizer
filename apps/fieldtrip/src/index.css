@@ -375,6 +375,9 @@ a { color: inherit; }
 .transport-schedule-options p strong { color: var(--foreground); font-size: var(--ft-type-micro); }
 .operator-schedule-editor > summary > span:first-child { min-width: 0; }
 .operator-schedule-saved { display: grid; gap: 7px; margin-top: 9px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.operator-schedule-edit { margin-top: 8px; }
+.operator-schedule-edit > summary { min-height: 38px; display: flex; align-items: center; cursor: pointer; color: var(--foreground); font-size: var(--ft-type-caption); font-weight: 580; }
+.operator-schedule-edit > summary:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
 .operator-schedule-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin: 0; }
 .operator-schedule-facts div { min-width: 0; }
 .operator-schedule-facts dt { color: var(--soft-text); font-size: var(--ft-type-micro); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -834,6 +837,7 @@ a { color: inherit; }
   .reference-attach-button { min-height: 44px; }
   .operator-schedule-form input, .operator-schedule-form select { min-height: 44px; }
   .operator-schedule-form button { min-height: 44px; }
+  .operator-schedule-edit > summary { min-height: 44px; }
   .operator-schedule-fare-source > summary, .operator-schedule-fare-source input { min-height: 44px; }
   .toast-message { max-width: calc(100% - 28px); margin: 6px auto 8px; padding: 7px 10px; font-size: var(--ft-type-caption); }
   .modal-backdrop { align-items: end; padding: 0; }
