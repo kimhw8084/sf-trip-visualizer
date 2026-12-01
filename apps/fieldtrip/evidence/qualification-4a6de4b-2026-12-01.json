@@ -44,20 +44,41 @@
     "physicalDevices": "Not tested on physical iPhone or iPad."
   },
   "deployment": {
-    "status": "not_deployed_for_this_sha",
-    "currentlyLiveSiteVersion": 15,
-    "currentlyLiveSourceCommit": "14073273ccc5c60e1cf4db7c5d2e093b05356202",
-    "currentlyLiveRootSourceSnapshotCommit": "8b9ccdf149787f393304df606ecb51b94a2a792b",
+    "status": "succeeded",
+    "siteVersion": 16,
+    "versionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_92f20fab20908191be07efc6718f69f9",
+    "deploymentId": "appgdep_6b0ebd4198d881918335598936d70ec6",
     "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "siteSourceCommit": "797073fa1866497e9f1de8e7e38dd2bbb158778b",
+    "rootSourceSnapshotCommit": "14fadbc26aa1fe564a13bc5b14c978fe09b0973e",
+    "appCodeTestCommit": "4a6de4bd04b43fe7d18cfd2f14972c9d5c79bb52",
+    "archive": {
+      "format": "tar",
+      "localBytes": 977455,
+      "localSha256": "062fb7b0facbfe2789033fc96bb682916e2331c475177aa17e1f22265fcdecea",
+      "fileCount": 33,
+      "contents": "Static app output, public MLIT Sapporo rail reference data and licensed map glyphs only. No private itinerary, booking data, private source archive, regional map pack or secrets."
+    },
+    "browserSmoke": {
+      "status": "passed",
+      "method": "Reloaded the existing owner tab over HTTPS after deployment, waited for local trip hydration, and expanded the day-level rail review without applying a route.",
+      "observations": {
+        "appTitle": "Fieldtrip · family travel OS",
+        "appHydrated": true,
+        "dayReviewVisible": true,
+        "exactCorridorMatchesVisible": 1,
+        "existingTripDataRemainedLocal": true
+      },
+      "privateScreenshotRetained": false
+    },
     "audience": {
       "mode": "custom",
       "allowedOwnerCount": 1,
       "allowedGroupCount": 0,
-      "externalVisitorCount": 0,
-      "changed": false
+      "externalVisitorCount": 0
     },
     "rollback": {
-      "immediatePreviousSiteVersion": 14,
+      "immediatePreviousSiteVersion": 15,
       "savedRollbackSiteVersion": 7
     }
   },
