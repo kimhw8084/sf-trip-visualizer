@@ -3093,6 +3093,8 @@ test.describe("private local acceptance (package path only)", () => {
     if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-pick-private.png", fullPage: false })
     await activate(page, pickBanner.getByRole("button", { name: "Save estimate" }))
     await expect(page.locator(".inspector")).toBeVisible()
+    const fixedReason = page.getByRole("textbox", { name: /Why is this fixed\?|고정 이유/ })
+    if (await fixedReason.count()) expect((await fixedReason.boundingBox())?.height).toBeGreaterThanOrEqual(44)
     await expect(page.locator(".place-coordinate-section .evidence-pill")).toHaveText("estimate")
     if (testInfo.project.name === "chromium") await page.screenshot({ path: "/tmp/fieldtrip-hokkaido-map-estimate-private.png", fullPage: false })
     const saved = await page.evaluate(async (activityId) => {

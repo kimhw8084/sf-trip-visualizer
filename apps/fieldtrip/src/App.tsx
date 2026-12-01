@@ -2390,7 +2390,7 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
     {activity.reason && <p className="inspector-reason">{activity.reason}</p>}
     <form className="fixed-event-editor" data-testid="fixed-event-editor" onSubmit={handleFixedSubmit}>
       <label className="check-field"><input type="checkbox" aria-label={locale === "ko" ? "고정 일정" : "Fixed event"} checked={fixedChecked} onChange={(event) => { setFixedChecked(event.currentTarget.checked); setFixedError("") }} />{locale === "ko" ? "일정 보호" : "Protect this stop"}</label>
-      {(fixedChecked || activity.fixed) && <label>{locale === "ko" ? "고정 이유" : "Why is this fixed?"}<input aria-label={locale === "ko" ? "고정 이유" : "Why is this fixed?"} value={fixedReason} onChange={(event) => { setFixedReason(event.target.value); setFixedError("") }} maxLength={1000} placeholder={locale === "ko" ? "예: 예약된 셔틀" : "e.g. Reserved shuttle"} /></label>}
+      {(fixedChecked || activity.fixed) && <label>{locale === "ko" ? "고정 이유" : "Why is this fixed?"}<textarea aria-label={locale === "ko" ? "고정 이유" : "Why is this fixed?"} rows={2} value={fixedReason} onChange={(event) => { setFixedReason(event.target.value); setFixedError("") }} maxLength={1000} placeholder={locale === "ko" ? "예: 예약된 셔틀" : "e.g. Reserved shuttle"} /></label>}
       {fixedError && <p className="form-error" role="alert">{fixedError}</p>}
       {(fixedChecked !== activity.fixed || fixedReason !== (activity.fixedReason ?? "")) && <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "고정 일정 저장" : "Save fixed event"}</Button>}
     </form>
