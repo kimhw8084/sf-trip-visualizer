@@ -1,0 +1,93 @@
+{
+  "candidate": {
+    "branch": "codex/fieldtrip-v3",
+    "rootCommit": "1fcb554f1606f4a2d474182490b56cd5e2a45c8e",
+    "rootTree": "5e1603e801eeb7befd0529fbbed400b315bc656b",
+    "appTree": "7659279d1d677caeadc3adaedb9ccdd8c2dabed3",
+    "sourceTree": "3d31cb6422787fd663c21e08a8988b79e263b506",
+    "testTree": "217a837ebe040d1f08e9532bb7c55d3ffe49e714"
+  },
+  "environment": {
+    "dateUtc": "2026-12-01",
+    "node": "26.13.0",
+    "browserProjects": [
+      "Chromium desktop",
+      "Firefox desktop",
+      "WebKit desktop",
+      "WebKit tablet",
+      "WebKit iPhone 13 emulation"
+    ]
+  },
+  "checks": {
+    "productionBuild": "passed; build warns that the main app (776.88 kB), MapCanvas (1102.76 kB), and map worker (550.21 kB) exceed 500 kB",
+    "lint": "passed",
+    "typecheck": "passed",
+    "dependencyAudit": {
+      "status": "passed",
+      "vulnerabilities": 0,
+      "lockfileFix": "cross-spawn 7.0.6 to 7.1.2"
+    },
+    "unit": {
+      "status": "passed",
+      "files": 16,
+      "passed": 91,
+      "skipped": 1,
+      "failed": 0,
+      "privateInputs": [
+        "User-supplied Hokkaido V11 ZIP via a local-only path",
+        "HOKKAIDO_ACCEPTANCE.md from the handoff ZIP via a local /tmp path"
+      ],
+      "optionalFieldBook": "not supplied; field-book-specific case skipped"
+    },
+    "browserMatrix": {
+      "status": "passed",
+      "scheduled": 265,
+      "passed": 193,
+      "skipped": 72,
+      "failed": 0,
+      "privateInputs": [
+        "User-supplied Hokkaido V11 ZIP via a local-only path",
+        "HOKKAIDO_ACCEPTANCE.md from the handoff ZIP via a local /tmp path"
+      ],
+      "unconfiguredOptionalInputs": [
+        "Separate V16.38 research ZIP",
+        "V16.42 field-book ZIP",
+        "Hokkaido regional PMTiles path"
+      ],
+      "automaticScreenshotsAndTraces": "disabled for private package runs"
+    },
+    "populatedTripVisualReview": {
+      "status": "inspected",
+      "viewports": [
+        "Chromium 1440x900",
+        "iPhone 13 WebKit 390x844"
+      ],
+      "screenshots": "captured under /tmp for review, then deleted; none retained in the repository"
+    }
+  },
+  "privateV11Structure": {
+    "dates": 5,
+    "activities": 133,
+    "places": 65,
+    "sourceRouteRecords": 85,
+    "sourceRoutesMarkedNotVerified": 85,
+    "transportActivitiesWithUnknownGeometry": 83,
+    "evidenceRecords": 103,
+    "bookings": 13,
+    "costLines": 13,
+    "alternatives": 26,
+    "retainedLegacySourceFiles": 24,
+    "encryptedBackupRoundTrip": "passed; source records restored"
+  },
+  "limitations": [
+    "No V11 route geometry, travel duration, booking confirmation, venue hours, or family-access fact was inferred from the ZIP.",
+    "The optional research and regional map inputs above were not available in this run.",
+    "Generic unrelated-trip workflows use a synthetic Portland fixture; no third user-supplied trip was provided.",
+    "This qualification does not make the app family-ready; remaining field verification and device/sync gates are recorded in MIGRATION_REPORT.md."
+  ],
+  "privacy": {
+    "tripValuesInEvidence": false,
+    "privateScreenshotsInRepository": false,
+    "privateTestReportsRetained": false
+  }
+}

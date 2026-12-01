@@ -1,0 +1,117 @@
+{
+  "candidate": {
+    "branch": "codex/fieldtrip-v3",
+    "rootCommit": "483795f0b421fbccf49268b42c1f7588199553ba",
+    "rootTree": "cfc5fbb91d406b4ca71bda94d22e74eaa8add8a2",
+    "appTree": "d96263ac2c39b261be4319925ca3c47029315c95",
+    "sourceTree": "a43e08aa40ae4ff23341b987aca59635f32a5819",
+    "testTree": "5da0d5c485f4df13bee6303540a73f2a9953c11a"
+  },
+  "environment": {
+    "dateUtc": "2026-12-01",
+    "node": "26.13.0",
+    "browserProjects": [
+      "Chromium desktop",
+      "Firefox desktop",
+      "WebKit desktop",
+      "WebKit tablet",
+      "WebKit iPhone 13 emulation"
+    ]
+  },
+  "checks": {
+    "productionBuild": "passed; build warns that the main app (776.89 kB), MapCanvas (1102.76 kB), and map worker (550.21 kB) exceed 500 kB",
+    "lint": "passed",
+    "typecheck": "passed",
+    "dependencyAudit": {
+      "status": "passed",
+      "vulnerabilities": 0
+    },
+    "unit": {
+      "status": "passed",
+      "files": 16,
+      "passed": 91,
+      "skipped": 1,
+      "failed": 0,
+      "privateInputs": [
+        "User-supplied Hokkaido V11 ZIP via a local-only path",
+        "HOKKAIDO_ACCEPTANCE.md from the handoff ZIP via a local /tmp path"
+      ],
+      "optionalFieldBook": "not supplied; field-book-specific case skipped"
+    },
+    "focusedBrowserMatrix": {
+      "status": "passed",
+      "scheduled": 10,
+      "passed": 6,
+      "skipped": 4,
+      "failed": 0,
+      "projects": [
+        "Chromium",
+        "Firefox",
+        "WebKit tablet",
+        "WebKit desktop",
+        "WebKit iPhone 13 emulation"
+      ],
+      "cases": {
+        "mapPointEstimate": "5 passed; actual V11 map-point correction persists as estimate, not verified entrance",
+        "offlinePack": "1 Chromium pass; four project skips are intentional because the actual-pack offline acceptance is Chromium-only"
+      },
+      "accessibility": "The map-point estimate flow passed axe WCAG 2.2 AA checks in all five browser projects.",
+      "privateInputs": [
+        "User-supplied Hokkaido V11 ZIP via a local-only path",
+        "User-supplied Hokkaido PMTiles via a local-only path"
+      ],
+      "automaticScreenshotsAndTraces": "disabled for private package runs"
+    },
+    "offlineRegionalMap": {
+      "status": "passed",
+      "browser": "Chromium",
+      "networkDisabledAfterInstall": true,
+      "offlineReload": "passed",
+      "dateMarkers": "All five private trip dates retained their imported place-marker counts after offline reload.",
+      "mobileSheet": "Selected-day timeline and route tray remained usable at 390x844; expanded sheet exposed its first activity.",
+      "geometry": "The selected day remained explicit at 0 measured connections; source route geometry is unknown.",
+      "packBytes": 123745726,
+      "provenance": "User-supplied local PMTiles; vendor build/freshness metadata remains unverified."
+    },
+    "visualInspection": {
+      "status": "inspected",
+      "currentCommitScreen": "The current 390x844 private Hokkaido estimate inspector was captured under /tmp and visually inspected. The imported fixed-event reason wraps to two readable lines instead of clipping in a single-line input.",
+      "offlineMapScreen": "The offline pack and populated trip were captured at 1440x900 and 390x844 in the isolated Chromium offline test and visually inspected; screenshots were kept under /tmp only.",
+      "retainedPrivateScreenshots": false
+    }
+  },
+  "privateV11Structure": {
+    "dates": 5,
+    "activities": 133,
+    "places": 65,
+    "sourceRouteRecords": 85,
+    "sourceRoutesMarkedNotVerified": 85,
+    "transportActivitiesWithUnknownGeometry": 83,
+    "evidenceRecords": 103,
+    "bookings": 13,
+    "costLines": 13,
+    "alternatives": 26,
+    "retainedLegacySourceFiles": 24,
+    "encryptedBackupRoundTrip": "passed; source records restored"
+  },
+  "separateHokkaidoSourceReview": {
+    "version": "V16.71 execution-release ZIP",
+    "review": "README and aggregate validation only; not imported or reconciled against V11.",
+    "bookingActions": 6,
+    "bookingConfirmations": 0,
+    "stationSequenceSegments": 3,
+    "verifiedRouteGeometry": 0
+  },
+  "limitations": [
+    "No V11 route geometry, travel duration, booking confirmation, venue hours, or family-access fact was inferred from the ZIP.",
+    "The focused current-commit browser run is not a rerun of the full browser matrix; the previous full matrix remains separately recorded at root SHA 1fcb554f1606f4a2d474182490b56cd5e2a45c8e.",
+    "The optional V16.38 research and V16.42 field-book source packages were not tested at this commit.",
+    "Generic unrelated-trip workflows use a synthetic Portland fixture; no third user-supplied trip was provided.",
+    "This qualification does not make the app family-ready; family access, physical-device storage, secure HTTPS sync, and final trip reconciliation remain open."
+  ],
+  "privacy": {
+    "tripValuesInEvidence": false,
+    "privateScreenshotsInRepository": false,
+    "privateTestReportsRetained": false
+  }
+}
