@@ -951,6 +951,120 @@ test("opening hours require evidence and save into a branch without changing the
   await expect(inspector.locator(".opening-hours-section")).toContainText("Unknown")
 })
 
+test("operator timetable facts are sourced per field and never become route geometry or live status", async ({ page }) => {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    const trips = store.trips as Array<{ id: string; activeScenarioId: string; scenarios: Array<{ id: string; days: Array<{ activities: Array<Record<string, unknown>> }> }>; places: Array<{ id: string }> }>
+    const trip = trips.find((item) => item.id === store.activeTripId)!
+    const scenario = trip.scenarios.find((item) => item.id === trip.activeScenarioId)!
+    const activities = scenario.days[0].activities
+    const activity = activities[0]
+    activity.title = "Synthetic operator timetable leg"
+    activity.localTitle = null
+    activity.kind = "transport"
+    activity.placeId = null
+    activity.targetStart = "09:40"
+    activity.targetEnd = "10:10"
+    activity.durationMinutes = 30
+    activity.transport = {
+      mode: "bus", fromPlaceId: trip.places[0].id, toPlaceId: trip.places[1].id,
+      geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null,
+      sourceUrl: null, sourceName: null, navigationUrl: null,
+    }
+    const transaction = db.transaction("stores", "readwrite")
+    transaction.objectStore("stores").put({ ...store, id: "root" })
+    await new Promise<void>((resolveWrite, rejectWrite) => {
+      transaction.oncomplete = () => resolveWrite()
+      transaction.onerror = () => rejectWrite(transaction.error)
+      transaction.onabort = () => rejectWrite(transaction.error)
+    })
+    db.close()
+  })
+  await page.reload()
+  const cards = page.locator(".activity-card")
+  const target = cards.filter({ hasText: "Synthetic operator timetable leg" }).first()
+  await expect(target).toBeVisible()
+  await activate(page, target.locator(".activity-main"))
+  const inspector = page.locator(".inspector")
+  const editorDetails = inspector.getByTestId("operator-schedule-editor")
+  await activate(page, editorDetails.locator("summary").first())
+  const editor = editorDetails.locator(".operator-schedule-form")
+  await editor.getByLabel("Departure").fill("09:40")
+  await editor.getByLabel("Boarding stop / stand").fill("North Harbor Transit Center · bay 4")
+  await editor.getByLabel("Exit stop").fill("Riverside Market")
+  await editor.getByLabel("Fare note").fill("$4 each way; household total not calculated.")
+  await editor.getByLabel("Operator rule / note").fill("Static timetable reference; recheck before travel.")
+  await editor.getByLabel("Evidence status").selectOption("verified")
+  await editor.getByLabel("Source name", { exact: true }).fill("Synthetic Transit Authority · fixture timetable")
+  await editor.getByLabel("Official or reference source (HTTPS)", { exact: true }).fill("https://transit.example.org/timetable-winter.pdf")
+  await activate(page, editor.getByText("Different fare source", { exact: true }))
+  await editor.getByLabel("Fare source name", { exact: true }).fill("Synthetic Transit Authority · fixture fare table")
+  await editor.getByLabel("Fare source (HTTPS)", { exact: true }).fill("https://transit.example.org/fare-table.pdf")
+  await editor.getByLabel("Checked on").fill("2026-11-30")
+  await editor.getByLabel("Recheck after").fill("2027-02-10")
+  await activate(page, editor.getByRole("button", { name: "Save timetable facts" }))
+  await expect(page.locator(".scenario-select option", { hasText: "Working plan" })).toHaveCount(1)
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+      request.onerror = () => rejectStore(request.error)
+    })
+    db.close()
+    const trips = store.trips as Array<{ id: string; baseScenarioId: string; activeScenarioId: string; scenarios: Array<{ id: string; days: Array<{ activities: Array<Record<string, unknown>> }> }>; evidence: Array<{ id: string; field: string; status: string; sourceUrl: string | null }> }>
+    const trip = trips.find((item) => item.id === store.activeTripId)!
+    const getActivity = (scenarioId: string) => trip.scenarios.find((item) => item.id === scenarioId)!.days[0].activities.find((item) => item.title === "Synthetic operator timetable leg")!
+    const baseline = getActivity(trip.baseScenarioId)
+    const active = getActivity(trip.activeScenarioId)
+    const transport = active.transport as { geometryQuality: string; serviceStatus?: string; operatorSchedule?: { departure: string | null; arrival: string | null; durationMinutes: number | null; boardAt: string | null; exitAt: string | null; fareNote: string | null } }
+    const facts = trip.evidence.filter((item) => item.field.startsWith("transport.schedule."))
+    const unknownFields = new Set(["transport.schedule.arrival", "transport.schedule.durationMinutes"])
+    return {
+      baselineUnchanged: !((baseline.transport as { operatorSchedule?: unknown } | undefined)?.operatorSchedule),
+      activeValues: transport.operatorSchedule,
+      geometryQuality: transport.geometryQuality,
+      serviceStatus: transport.serviceStatus ?? null,
+      evidenceFields: facts.map((item) => item.field).sort(),
+      knownFactsSourcedAsVerified: facts.filter((item) => !unknownFields.has(item.field)).every((item) => item.status === "verified" && item.sourceUrl?.startsWith("https://")),
+      unknownFactsStayUnknown: facts.filter((item) => unknownFields.has(item.field)).every((item) => item.status === "unknown" && item.sourceUrl === null),
+      fareHasIndependentSource: facts.find((item) => item.field === "transport.schedule.fareNote")?.sourceUrl === "https://transit.example.org/fare-table.pdf",
+      targetWindow: [active.targetStart, active.targetEnd],
+    }
+  })
+  expect(stored).toMatchObject({
+    baselineUnchanged: true,
+    activeValues: { departure: "09:40", arrival: null, durationMinutes: null, boardAt: "North Harbor Transit Center · bay 4", exitAt: "Riverside Market" },
+    geometryQuality: "unknown",
+    serviceStatus: null,
+    knownFactsSourcedAsVerified: true,
+    unknownFactsStayUnknown: true,
+    fareHasIndependentSource: true,
+    targetWindow: ["09:40", "10:10"],
+  })
+  expect(stored.evidenceFields).toEqual([
+    "transport.schedule.arrival", "transport.schedule.boardAt", "transport.schedule.departure", "transport.schedule.durationMinutes",
+    "transport.schedule.exitAt", "transport.schedule.fareNote", "transport.schedule.operatorPolicy",
+  ])
+  await activate(page, editorDetails.locator("summary").first())
+  await expect(editorDetails.locator(".operator-schedule-saved")).toContainText("09:40")
+  await expect(editorDetails.locator(".operator-schedule-saved")).toContainText("Unknown")
+  await expect(editorDetails).toContainText(/route geometry/i)
+})
+
 test("scenario skip keeps the baseline and inserts an unknown reconnection", async ({ page }, testInfo) => {
   await activate(page, page.locator(".date-chip").nth(4))
   await activate(page, page.getByRole("button", { name: "Explore a scenario" }))

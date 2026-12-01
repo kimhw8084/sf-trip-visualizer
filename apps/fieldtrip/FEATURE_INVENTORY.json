@@ -235,17 +235,19 @@
         "apps/fieldtrip/src/domain/model.ts",
         "apps/fieldtrip/src/domain/schema.ts",
         "apps/fieldtrip/src/domain/schedule.ts",
+        "apps/fieldtrip/src/domain/operator-schedule.ts",
         "apps/fieldtrip/src/App.tsx",
         "apps/fieldtrip/tests/domain.test.ts",
+        "apps/fieldtrip/tests/operator-schedule.test.ts",
         "apps/fieldtrip/tests/e2e/workflows.spec.ts"
       ],
       "baselineBehavior": "Canonical source includes selected operational notes and 17 freshness records; facts are not uniformly field-sourced or current.",
       "decision": "improve",
-      "migration": "Source snapshot remains lossless. The candidate maps unambiguously matched Hokkaido timetable references, status and boarding cutoffs into typed transport fields and labels them non-live. Venue hours can be entered with HTTPS source, observation date, status and optional expiry; schema requires linked verified evidence before accepting a verified claim. Schedule checks block only known conflicts with verified hours and sufficiently known visit timing; expired or incomplete checks remain unknown. The latest private package has no verified venue opening-hour fields, so its hours remain unknown. Ticket/operator-rule verification remains incomplete.",
+      "migration": "Source snapshot remains lossless. The candidate maps unambiguously matched Hokkaido timetable references, status and boarding cutoffs into typed transport fields and labels them non-live. A sourced operator-schedule editor records departure, arrival, ride duration, boarding, exit, fare and rules as separate field-level evidence with independent fare provenance, checked date and validity. Blank facts remain unknown. Saving on the immutable maximum plan creates an editable working scenario and does not change route geometry or live service status. Venue hours can be entered with HTTPS source, observation date, status and optional expiry; schema requires linked verified evidence before accepting a verified claim. Schedule checks block only known conflicts with verified hours and sufficiently known visit timing; expired or incomplete checks remain unknown. The latest private package has no verified venue opening-hour fields, so its hours remain unknown. Tickets, family fare totals and broader operator-rule verification remain incomplete.",
       "acceptance": [
         "tests/domain.test.ts: missing and verified opening hours, overnight visits, stale expiry and evidence-link schema checks",
         "tests/private-package.test.ts: local V11 package preserves unknown geometry and unconfirmed booking state",
-        "tests/e2e/workflows.spec.ts: source-required hours editor, scenario branch and immutable baseline; environment-gated local package import and aggregate schedule reconciliation"
+        "tests/e2e/workflows.spec.ts: source-required hours editor and operator timetable editor, scenario branch, unknown arrival/duration preservation, unchanged baseline/plan window/geometry/live status, independent fare source; environment-gated local package import and aggregate schedule reconciliation"
       ],
       "status": "partial"
     },

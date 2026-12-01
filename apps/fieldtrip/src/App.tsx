@@ -29,6 +29,7 @@ import { MLIT_RAIL_ATTRIBUTION, MLIT_RAIL_LICENSE_URL, MLIT_RAIL_SOURCE_URL, nor
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
 import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 import { parseRouteSourcePreview } from "@/domain/route-source-preview"
+import { buildOperatorSchedule, operatorScheduleInputFor, type OperatorScheduleInput } from "@/domain/operator-schedule"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
@@ -456,6 +457,41 @@ export default function App() {
     working.edits.push({ id: id(), action: "evidence", activityId, before, after: openingWindow, at: new Date().toISOString(), reason: "Updated sourced opening hours." })
     commit(next)
     announce("Opening hours and source saved to this scenario.")
+    return true
+  }
+
+  const saveOperatorSchedule = (dayId: string, activityId: string, values: OperatorScheduleInput) => {
+    if (!store || !activeTrip) return false
+    const result = buildOperatorSchedule(values)
+    if (!result.ok) return false
+    const next = cloneStore(store)
+    const trip = next.trips.find((item) => item.id === activeTrip.id)
+    if (!trip) return false
+    let working = trip.scenarios.find((item) => item.id === trip.activeScenarioId)
+    if (!working) return false
+    if (working.immutable) {
+      working = createScenario(trip, "Working plan")
+      trip.scenarios.push(working)
+      trip.activeScenarioId = working.id
+    }
+    const day = working.days.find((item) => item.id === dayId)
+    const activity = day?.activities.find((item) => item.id === activityId)
+    if (!activity?.transport) return false
+
+    const scheduleFields = new Set(result.evidence.map((item) => item.field))
+    const before = structuredClone(activity.transport.operatorSchedule ?? null)
+    activity.transport.operatorSchedule = result.schedule
+    activity.evidenceIds = [...(activity.evidenceIds ?? []).filter((existingId) => {
+      const fact = trip.evidence.find((item) => item.id === existingId)
+      return !fact || !scheduleFields.has(fact.field)
+    }), ...result.evidence.map((item) => item.id)]
+    trip.evidence.push(...result.evidence)
+    working.edits.push({
+      id: id(), action: "evidence", activityId, before, after: result.schedule, at: new Date().toISOString(),
+      reason: "Updated field-level operator timetable facts; route geometry and live status were not changed.",
+    })
+    commit(next)
+    announce("Operator timetable facts saved to this scenario. Route geometry remains unchanged.")
     return true
   }
 
@@ -1712,7 +1748,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} dayId={selectedDay.id} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} dayId={selectedDay.id} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveOperatorSchedule={saveOperatorSchedule} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
         {toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>}
 
@@ -2100,7 +2136,7 @@ function MorePanel({ trip, store, locale, offlineMapPack, damagedOfflineMapPack,
   </div>
 }
 
-function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, onSetFixed, onSaveOpeningHours, onSavePlaceCoordinate, onBeginCoordinatePick, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onSaveGtfsRouteReference, onSaveMlitRailReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; dayId: string; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onBeginCoordinatePick: (placeId: string) => void; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onSaveGtfsRouteReference: (dayId: string, activityId: string, candidate: GtfsRouteCandidate, source: GtfsRouteSource) => boolean; onSaveMlitRailReference: (dayId: string, target: RouteReferenceTarget, candidate: MlitRailRouteCandidate) => boolean; onOpenRouteSettings: () => void }) {
+function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, onSetFixed, onSaveOpeningHours, onSaveOperatorSchedule, onSavePlaceCoordinate, onBeginCoordinatePick, onSaveFamilyAccess, onAddPhoto, onRemovePhoto, onDirections, routeProviderEndpoint, routeLookup, onRequestRouteReference, onSaveGtfsRouteReference, onSaveMlitRailReference, onOpenRouteSettings }: { trip: Trip; activity: Activity; place: Trip["places"][number] | undefined; dayId: string; visitDate: string; locale: Locale; onSetFixed: (activityId: string, fixed: boolean, reason: string) => boolean; onSaveOpeningHours: (activityId: string, values: OpeningHoursInput) => boolean; onSaveOperatorSchedule: (dayId: string, activityId: string, values: OperatorScheduleInput) => boolean; onSavePlaceCoordinate: (placeId: string, values: PlaceCoordinateInput) => boolean; onBeginCoordinatePick: (placeId: string) => void; onSaveFamilyAccess: (placeId: string, field: FamilyAccessField, values: FamilyAccessInput) => boolean; onAddPhoto: (placeId: string, photo: TripPhoto) => boolean; onRemovePhoto: (placeId: string, photoId: string) => boolean; onDirections: () => void; routeProviderEndpoint: string; routeLookup: RouteLookupState; onRequestRouteReference: (target: RouteReferenceTarget, model: ValhallaTravelModel) => void; onSaveGtfsRouteReference: (dayId: string, activityId: string, candidate: GtfsRouteCandidate, source: GtfsRouteSource) => boolean; onSaveMlitRailReference: (dayId: string, target: RouteReferenceTarget, candidate: MlitRailRouteCandidate) => boolean; onOpenRouteSettings: () => void }) {
   const t = (key: LabelKey) => label(locale, key)
   const unknownFields = ["stroller", "carrier", "elevator", "restroom", "feeding", "warming", "carSeat", "seatBelt"] as const
   const fieldLabel: Record<(typeof unknownFields)[number], LabelKey> = { stroller: "stroller", carrier: "carrier", elevator: "elevator", restroom: "restroom", feeding: "feeding", warming: "warming", carSeat: "carSeat", seatBelt: "seatBelt" }
@@ -2115,6 +2151,12 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
   const activityEvidence = (activity.evidenceIds ?? []).map((id) => trip.evidence.find((item) => item.id === id)).filter((item): item is Evidence => item !== undefined)
   const openingEvidence = activityEvidence.find((item) => item.field === "opening_hours")
   const openingStatus = activity.openingWindow?.validUntil && visitDate > activity.openingWindow.validUntil ? "stale" : openingEvidence?.status ?? activity.openingWindow?.status ?? "unknown"
+  const operatorScheduleEvidence = activityEvidence.filter((item) => item.field.startsWith("transport.schedule."))
+  const operatorStatuses = operatorScheduleEvidence.filter((item) => item.status !== "unknown").map((item) => item.status)
+  const operatorScheduleNeedsRecheck = operatorScheduleEvidence.some((item) => item.validUntil && visitDate > item.validUntil.slice(0, 10))
+  const operatorScheduleStatus: EvidenceStatus = operatorScheduleNeedsRecheck
+    ? "stale"
+    : operatorStatuses.length && operatorStatuses.every((value) => value === operatorStatuses[0]) ? operatorStatuses[0] : operatorStatuses.length ? "unverified" : "unknown"
   const fieldEvidence = Array.from(new Map([...activityEvidence, ...(place?.evidence ?? [])].map((item) => [item.id, item])).values())
   const privatePhotos = (trip.photos ?? []).filter((photo) => place?.photoIds.includes(photo.id))
   const [weatherState, setWeatherState] = useState<{ key: string; requestId: number; lookup: WeatherLookup | null; loading: boolean; error: string } | null>(null)
@@ -2139,6 +2181,18 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
   const evidenceFieldLabel = (field: string) => {
     if (field === "opening_hours") return locale === "ko" ? "운영 시간" : "Opening hours"
     if (field === "coordinate") return locale === "ko" ? "지도 좌표" : "Map coordinate"
+    if (field.startsWith("transport.schedule.")) {
+      const scheduleLabels: Record<string, string> = {
+        departure: locale === "ko" ? "출발 시각" : "Scheduled departure",
+        arrival: locale === "ko" ? "도착 시각" : "Scheduled arrival",
+        durationMinutes: locale === "ko" ? "이동 시간" : "Scheduled duration",
+        boardAt: locale === "ko" ? "승차 위치" : "Boarding point",
+        exitAt: locale === "ko" ? "하차 정류장" : "Exit stop",
+        fareNote: locale === "ko" ? "요금 참고" : "Fare note",
+        operatorPolicy: locale === "ko" ? "운영사 규칙" : "Operator rule",
+      }
+      return scheduleLabels[field.slice("transport.schedule.".length)] ?? field
+    }
     if (field.startsWith("familyAccess.")) {
       const accessField = field.slice("familyAccess.".length) as FamilyAccessField
       if (unknownFields.includes(accessField)) return t(fieldLabel[accessField])
@@ -2156,6 +2210,8 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
     checkedOn: openingEvidence?.observedAt?.slice(0, 10) ?? "", validUntil: openingEvidence?.validUntil?.slice(0, 10) ?? "",
   })
   const [openingError, setOpeningError] = useState("")
+  const [operatorScheduleValues, setOperatorScheduleValues] = useState<OperatorScheduleInput>(() => operatorScheduleInputFor(activity.transport?.operatorSchedule, activityEvidence))
+  const [operatorScheduleError, setOperatorScheduleError] = useState("")
   const [fixedChecked, setFixedChecked] = useState(activity.fixed)
   const [fixedReason, setFixedReason] = useState(activity.fixedReason ?? "")
   const [fixedError, setFixedError] = useState("")
@@ -2178,6 +2234,10 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
     setOpeningValues((current) => ({ ...current, [field]: value }))
     setOpeningError("")
   }
+  function updateOperatorScheduleValue<K extends keyof OperatorScheduleInput>(field: K, value: OperatorScheduleInput[K]) {
+    setOperatorScheduleValues((current) => ({ ...current, [field]: value }))
+    setOperatorScheduleError("")
+  }
   const handleOpeningHoursSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const sourceUrl = openingValues.sourceUrl.trim()
@@ -2198,6 +2258,19 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
       return
     }
     setOpeningError("")
+  }
+  const handleOperatorScheduleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const result = buildOperatorSchedule(operatorScheduleValues)
+    if (!result.ok) {
+      setOperatorScheduleError(result.error)
+      return
+    }
+    if (!onSaveOperatorSchedule(dayId, activity.id, operatorScheduleValues)) {
+      setOperatorScheduleError(locale === "ko" ? "시간표 참고를 저장할 수 없습니다." : "The timetable reference could not be saved.")
+      return
+    }
+    setOperatorScheduleError("")
   }
   const handleFixedSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -2355,6 +2428,49 @@ function ActivityInspector({ trip, activity, place, dayId, visitDate, locale, on
       </details>
     </section>}
     {activity.transport ? <>
+    <details className="operator-schedule-editor" data-testid="operator-schedule-editor">
+      <summary><span>{locale === "ko" ? "운영사 시간표 사실" : "Operator timetable facts"}</span><span className={`evidence-pill ${operatorScheduleStatus}`}>{operatorScheduleEvidence.length ? `${locale === "ko" ? "정적" : "Static"} · ${operatorScheduleNeedsRecheck ? locale === "ko" ? "여행 전 재확인" : "Recheck before trip" : operatorScheduleStatus}` : t("unknown")}</span></summary>
+      {activity.transport.operatorSchedule && <div className="operator-schedule-saved">
+        <dl className="operator-schedule-facts">
+          <div><dt>{locale === "ko" ? "출발" : "Depart"}</dt><dd>{activity.transport.operatorSchedule.departure ?? t("unknown")}</dd></div>
+          <div><dt>{locale === "ko" ? "도착" : "Arrive"}</dt><dd>{activity.transport.operatorSchedule.arrival ?? t("unknown")}</dd></div>
+          <div><dt>{locale === "ko" ? "이동" : "Ride"}</dt><dd>{activity.transport.operatorSchedule.durationMinutes === null ? t("unknown") : `${activity.transport.operatorSchedule.durationMinutes} min`}</dd></div>
+          <div><dt>{locale === "ko" ? "승차" : "Board"}</dt><dd>{activity.transport.operatorSchedule.boardAt ?? t("unknown")}</dd></div>
+          <div><dt>{locale === "ko" ? "하차" : "Exit"}</dt><dd>{activity.transport.operatorSchedule.exitAt ?? t("unknown")}</dd></div>
+          <div><dt>{locale === "ko" ? "요금" : "Fare"}</dt><dd>{activity.transport.operatorSchedule.fareNote ?? t("unknown")}</dd></div>
+          <div className="operator-schedule-rule"><dt>{locale === "ko" ? "운영사 규칙" : "Operator rule"}</dt><dd>{activity.transport.operatorSchedule.operatorPolicy ?? t("unknown")}</dd></div>
+        </dl>
+        <p className="opening-hours-note">{locale === "ko" ? "정적 시간표 참고입니다. 실시간 운행 상태는 확인하지 않습니다." : "Static timetable reference. Live service status is not checked."}</p>
+      </div>}
+      <form className="opening-hours-form operator-schedule-form" onSubmit={handleOperatorScheduleSubmit}>
+        <div className="opening-hours-grid">
+          <label>{locale === "ko" ? "출발" : "Departure"}<input aria-label={locale === "ko" ? "출발" : "Departure"} type="time" value={operatorScheduleValues.departure} onChange={(event) => updateOperatorScheduleValue("departure", event.target.value)} /></label>
+          <label>{locale === "ko" ? "도착" : "Arrival"}<input aria-label={locale === "ko" ? "도착" : "Arrival"} type="time" value={operatorScheduleValues.arrival} onChange={(event) => updateOperatorScheduleValue("arrival", event.target.value)} /></label>
+        </div>
+        <div className="opening-hours-grid">
+          <label>{locale === "ko" ? "이동 시간 (분)" : "Ride minutes"}<input aria-label={locale === "ko" ? "이동 시간 (분)" : "Ride minutes"} type="number" min="0" max="2880" step="1" inputMode="numeric" value={operatorScheduleValues.durationMinutes} onChange={(event) => updateOperatorScheduleValue("durationMinutes", event.target.value)} /></label>
+          <label>{locale === "ko" ? "근거 상태" : "Evidence status"}<select aria-label={locale === "ko" ? "근거 상태" : "Evidence status"} value={operatorScheduleValues.status} onChange={(event) => updateOperatorScheduleValue("status", event.target.value as EvidenceStatus)}>{(["verified", "planned", "estimate", "unverified", "stale", "conflict", "unknown"] as const).map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+        </div>
+        <label>{locale === "ko" ? "승차 정류장 / 승강장" : "Boarding stop / stand"}<input aria-label={locale === "ko" ? "승차 정류장 / 승강장" : "Boarding stop / stand"} maxLength={1000} value={operatorScheduleValues.boardAt} onChange={(event) => updateOperatorScheduleValue("boardAt", event.target.value)} /></label>
+        <label>{locale === "ko" ? "하차 정류장" : "Exit stop"}<input aria-label={locale === "ko" ? "하차 정류장" : "Exit stop"} maxLength={1000} value={operatorScheduleValues.exitAt} onChange={(event) => updateOperatorScheduleValue("exitAt", event.target.value)} /></label>
+        <label>{locale === "ko" ? "요금 참고" : "Fare note"}<input aria-label={locale === "ko" ? "요금 참고" : "Fare note"} maxLength={1000} value={operatorScheduleValues.fareNote} onChange={(event) => updateOperatorScheduleValue("fareNote", event.target.value)} placeholder={locale === "ko" ? "1인 1회 요금; 가족 합계는 별도 계산" : "Per person, one way; family total not calculated"} /></label>
+        <label>{locale === "ko" ? "운영사 규칙 / 참고" : "Operator rule / note"}<textarea aria-label={locale === "ko" ? "운영사 규칙 / 참고" : "Operator rule / note"} rows={2} maxLength={3000} value={operatorScheduleValues.operatorPolicy} onChange={(event) => updateOperatorScheduleValue("operatorPolicy", event.target.value)} /></label>
+        <label>{locale === "ko" ? "출처 이름" : "Source name"}<input aria-label={locale === "ko" ? "출처 이름" : "Source name"} maxLength={240} value={operatorScheduleValues.sourceName} onChange={(event) => updateOperatorScheduleValue("sourceName", event.target.value)} /></label>
+        <label>{locale === "ko" ? "공식 또는 참고 출처 (HTTPS)" : "Official or reference source (HTTPS)"}<input aria-label={locale === "ko" ? "공식 또는 참고 출처 (HTTPS)" : "Official or reference source (HTTPS)"} type="url" inputMode="url" placeholder="https://" value={operatorScheduleValues.sourceUrl} onChange={(event) => updateOperatorScheduleValue("sourceUrl", event.target.value)} /></label>
+        <details className="operator-schedule-fare-source">
+          <summary>{locale === "ko" ? "요금 출처가 다를 때" : "Different fare source"}</summary>
+          <label>{locale === "ko" ? "요금 출처 이름" : "Fare source name"}<input aria-label={locale === "ko" ? "요금 출처 이름" : "Fare source name"} maxLength={240} value={operatorScheduleValues.fareSourceName} onChange={(event) => updateOperatorScheduleValue("fareSourceName", event.target.value)} /></label>
+          <label>{locale === "ko" ? "요금 출처 (HTTPS)" : "Fare source (HTTPS)"}<input aria-label={locale === "ko" ? "요금 출처 (HTTPS)" : "Fare source (HTTPS)"} type="url" inputMode="url" placeholder="https://" value={operatorScheduleValues.fareSourceUrl} onChange={(event) => updateOperatorScheduleValue("fareSourceUrl", event.target.value)} /></label>
+        </details>
+        <div className="opening-hours-grid">
+          <label>{locale === "ko" ? "확인 날짜" : "Checked on"}<input aria-label={locale === "ko" ? "확인 날짜" : "Checked on"} type="date" value={operatorScheduleValues.checkedOn} onChange={(event) => updateOperatorScheduleValue("checkedOn", event.target.value)} /></label>
+          <label>{locale === "ko" ? "다시 확인할 날짜" : "Recheck after"}<input aria-label={locale === "ko" ? "다시 확인할 날짜" : "Recheck after"} type="date" value={operatorScheduleValues.validUntil} onChange={(event) => updateOperatorScheduleValue("validUntil", event.target.value)} /></label>
+        </div>
+        <p className="opening-hours-note">{locale === "ko" ? "출처가 있는 사실만 저장됩니다. 비어 있는 항목은 미확인으로 남습니다. 일정 시간, 지도 경로, 실시간 상태는 변경되지 않습니다." : "Only entered facts are saved. Blank fields stay unknown. This does not change the itinerary window, route geometry or live status."}</p>
+        {operatorScheduleError && <p className="form-error" role="alert">{operatorScheduleError}</p>}
+        <Button type="submit" size="sm" variant="outline">{locale === "ko" ? "시간표 사실 저장" : "Save timetable facts"}</Button>
+      </form>
+    </details>
     {(activity.transport.departureOptions?.length || activity.transport.arrivalOptions?.length || activity.transport.boardingCutoffMinutes !== null && activity.transport.boardingCutoffMinutes !== undefined) && <details className="transport-reference">
       <summary>{locale === "ko" ? "가져온 운행 참고 · 실시간 아님" : "Imported service reference · not live"} <span className={`evidence-pill ${activity.transport.serviceStatus ?? "unknown"}`}>{activity.transport.serviceStatus ?? t("unknown")}</span></summary>
       <div className="transport-schedule-options">

@@ -108,12 +108,23 @@ export interface Activity {
     arrivalOptions?: string[]
     boardingCutoffMinutes?: number | null
     serviceStatus?: EvidenceStatus
+    operatorSchedule?: OperatorSchedule
   }
   legacySource?: unknown
 }
 
 export type SegmentKind = "ride" | "walk" | "wait" | "transfer" | "buffer" | "unknown"
 export type GeometryQuality = "verified" | "reference" | "schematic" | "unknown"
+
+export interface OperatorSchedule {
+  departure: string | null
+  arrival: string | null
+  durationMinutes: number | null
+  boardAt: string | null
+  exitAt: string | null
+  fareNote: string | null
+  operatorPolicy: string | null
+}
 
 export interface Segment {
   id: string

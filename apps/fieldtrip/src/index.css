@@ -355,8 +355,8 @@ a { color: inherit; }
 .operational-note { display: grid; gap: 4px; margin: 0 0 9px !important; white-space: pre-wrap; line-height: 1.5; }
 .operational-note strong { color: var(--foreground); font-size: var(--ft-type-micro); font-weight: 620; }
 .operational-guidance > small { color: var(--soft-text); font-size: var(--ft-type-micro); }
-.transport-reference { margin-top: 9px; padding: 8px 0; border-block: 1px solid var(--line); background: transparent; }
-.transport-reference > summary { display: flex; align-items: center; justify-content: space-between; gap: 7px; cursor: pointer; font-size: var(--ft-type-caption); font-weight: 610; }
+.transport-reference, .operator-schedule-editor { margin-top: 9px; padding: 8px 0; border-block: 1px solid var(--line); background: transparent; }
+.transport-reference > summary, .operator-schedule-editor > summary { display: flex; align-items: center; justify-content: space-between; gap: 7px; cursor: pointer; font-size: var(--ft-type-caption); font-weight: 610; }
 .transport-subsegments { display: grid; gap: 6px; margin: 9px 0 0; padding: 0; list-style: none; }
 .transport-subsegments li { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 .transport-subsegments li div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -373,6 +373,19 @@ a { color: inherit; }
 .transport-schedule-options { max-height: 190px; overflow: auto; margin-top: 8px; }
 .transport-schedule-options p { display: flex; flex-direction: column; gap: 3px; margin: 7px 0; color: var(--soft-text); font-size: var(--ft-type-micro); overflow-wrap: anywhere; }
 .transport-schedule-options p strong { color: var(--foreground); font-size: var(--ft-type-micro); }
+.operator-schedule-editor > summary > span:first-child { min-width: 0; }
+.operator-schedule-saved { display: grid; gap: 7px; margin-top: 9px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.operator-schedule-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin: 0; }
+.operator-schedule-facts div { min-width: 0; }
+.operator-schedule-facts dt { color: var(--soft-text); font-size: var(--ft-type-micro); text-transform: uppercase; letter-spacing: 0.04em; }
+.operator-schedule-facts dd { margin: 2px 0 0; color: var(--foreground); font-size: var(--ft-type-caption); overflow-wrap: anywhere; }
+.operator-schedule-facts .operator-schedule-rule { grid-column: 1 / -1; }
+.operator-schedule-form input, .operator-schedule-form select { min-height: 38px; }
+.operator-schedule-form button { min-height: 40px; }
+.operator-schedule-fare-source { display: grid; gap: 7px; padding-top: 2px; }
+.operator-schedule-fare-source > summary { min-height: 34px; display: flex; align-items: center; color: var(--soft-text); font-size: var(--ft-type-micro); cursor: pointer; }
+.operator-schedule-fare-source label { display: flex; flex-direction: column; gap: 4px; color: var(--soft-text); font-size: var(--ft-type-micro); }
+.operator-schedule-fare-source input { min-height: 38px; }
 .access-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; margin: 0; }
 .access-grid div { min-width: 0; }
 .access-grid dd { color: var(--soft-text); font-weight: 460; }
@@ -819,6 +832,9 @@ a { color: inherit; }
   .inspector form button, .modal-actions button, .tool-section form button { min-height: 44px; height: auto; }
   .tool-row button, .tool-actions button, .theme-options button { min-height: 40px; height: auto; }
   .reference-attach-button { min-height: 44px; }
+  .operator-schedule-form input, .operator-schedule-form select { min-height: 44px; }
+  .operator-schedule-form button { min-height: 44px; }
+  .operator-schedule-fare-source > summary, .operator-schedule-fare-source input { min-height: 44px; }
   .toast-message { max-width: calc(100% - 28px); margin: 6px auto 8px; padding: 7px 10px; font-size: var(--ft-type-caption); }
   .modal-backdrop { align-items: end; padding: 0; }
   .dialog { width: 100%; max-height: calc(94dvh - env(safe-area-inset-top)); border-radius: 12px 12px 0 0; padding-bottom: env(safe-area-inset-bottom); }
