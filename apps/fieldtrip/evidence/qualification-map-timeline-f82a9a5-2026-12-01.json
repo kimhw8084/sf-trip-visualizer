@@ -1,0 +1,64 @@
+{
+  "candidate_commit": "f82a9a59b2548159167abeced56bcd6d228dc496",
+  "candidate_tree": "e77e38e9f46ac8e1db7fa4e41fbe2578d1eb9c15",
+  "app_source_tree": "64e521d7522a744cb2d930729a40996c3481bee8",
+  "app_test_tree": "19ef62d37f5445608580a6a22d86e10601906eca",
+  "generated_at": "2026-12-01T02:25:02Z",
+  "change": "The Map section keeps the selected-day timeline in the desktop plan pane and in the mobile draggable sheet. The compact sheet expands to reveal activity rows.",
+  "private_acceptance": {
+    "inputs": "Local latest Sapporo research package, V11 compatibility package, and user-supplied Hokkaido PMTiles pack; all remained outside the repository and deployment archive.",
+    "map_timeline_offline_case": {
+      "result": "passed",
+      "runs": 3,
+      "assertions": [
+        "Imported Sapporo trip retains all five date tabs after the map pack is installed, the browser is taken offline, and the page reloads.",
+        "Date-specific place markers and route-reference tray remain available offline.",
+        "Map keeps the selected-day timeline visible; pointer drag expands the mobile sheet and exposes its first activity row.",
+        "Route geometry remains explicitly unknown where the package has no measured route geometry."
+      ]
+    },
+    "visual_review": {
+      "desktop_viewport": "1440x900",
+      "mobile_viewport": "390x844",
+      "result": "Rendered desktop and expanded mobile Sapporo Map views inspected. Private captures were kept in /tmp only and removed after review; no trip screenshot is committed."
+    }
+  },
+  "browser_matrix": {
+    "projects": ["Chromium", "tablet WebKit", "Firefox", "desktop WebKit", "mobile WebKit"],
+    "scheduled": 260,
+    "passed": 204,
+    "conditional_skips": 55,
+    "failed": 1,
+    "failure": {
+      "test": "synthetic V11 source attachment preserves the itinerary",
+      "detail": "One Chromium run exceeded the 45-second timeout during the final IndexedDB read after reload. The same isolated case passed three consecutive reruns (3/3); the failure is retained as a full-suite flake, not marked as a pass."
+    }
+  },
+  "checks": {
+    "typecheck": "passed",
+    "lint": "passed",
+    "production_build": "passed; Vite reports existing large chunks (application 763 KB, MapCanvas 1,103 KB, worker 550 KB before gzip)",
+    "unit_tests": "83 passed, 6 conditional skips"
+  },
+  "performance_smoke": {
+    "rounds": 7,
+    "url": "local production preview",
+    "data": "neutral empty first-run trip",
+    "cache": "fresh browser context per round",
+    "basemap": "blocked",
+    "throttling": "none",
+    "chromium_desktop_1440": {
+      "app_ready_ms_p50_p95": [128, 148],
+      "map_ready_ms_p50_p95": [889, 922],
+      "map_chunk_transfer_bytes_p50_p95": [301904, 301904],
+      "total_js_transfer_bytes_p50_p95": [698380, 698380]
+    },
+    "webkit_iphone_13_emulation": {
+      "app_ready_ms_p50_p95": [119, 194],
+      "map_ready_ms_p50_p95": [528, 908],
+      "map_chunk_transfer_bytes_p50_p95": [302150, 302150],
+      "total_js_transfer_bytes_p50_p95": [1014823, 1014823]
+    },
+    "limit": "Host smoke only; no device throttling or physical iPhone measurement."
+  }
+}

@@ -141,9 +141,11 @@
       ],
       "baselineBehavior": "Day, active place and map state are linked in the map-first app. Timeline and map have separate legacy UI paths.",
       "decision": "improve",
-      "migration": "React selection synchronizes itinerary cards, map features and the inspector; the scrubber is explicitly planned time and does not imply live location.",
+      "migration": "React selection synchronizes itinerary cards, map features and the inspector; the scrubber is explicitly planned time and does not imply live location. The Map tab keeps the selected-day activity sequence in the desktop plan pane and in the mobile draggable sheet, where expansion reveals its activity rows instead of leaving the map detached from the day plan.",
       "acceptance": [
-        "tests/e2e/workflows.spec.ts: map, timeline and inspector stay linked"
+        "tests/e2e/workflows.spec.ts: map, timeline and inspector stay linked",
+        "tests/e2e/workflows.spec.ts: private regional-map workflow verifies the selected-day timeline remains with Map and the mobile pointer drag opens visible activity rows",
+        "apps/fieldtrip/evidence/qualification-map-timeline-f82a9a5-2026-12-01.json: exact-code matrix and screenshot inspection summary; private screenshots remain outside the repository"
       ],
       "status": "partial"
     },
