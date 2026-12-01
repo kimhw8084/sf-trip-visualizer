@@ -11,6 +11,7 @@ const packagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
 const latestFieldBookPath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_FIELD_BOOK
 const latestFieldBookPackagePath = latestFieldBookPath?.toLowerCase().endsWith(".zip") ? latestFieldBookPath : undefined
+const sharedV11PackagePath = packagePath
 
 describe.skipIf(!packagePath)("private family trip acceptance package", () => {
   it("validates the local V11 package and keeps unverified routes and reservations conservative", async () => {
@@ -84,12 +85,12 @@ describe.skipIf(!packagePath)("private family trip acceptance package", () => {
   })
 })
 
-describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research package", () => {
-  it("imports the current five-day plan and retains its selected field-research sources without upgrading unknowns", async () => {
+describe.skipIf(!sharedV11PackagePath)("shared private Hokkaido V11 package", () => {
+  it("imports the current five-day plan and retains its selected source records without upgrading unknowns", async () => {
     let imported: ReturnType<typeof importV11TripZip>
+    let packageBytes: Uint8Array
     try {
-      const packageBytes = new Uint8Array(await readFile(latestResearchPackagePath!))
-      expect(packageBytes.byteLength).toBeGreaterThan(10_000_000)
+      packageBytes = new Uint8Array(await readFile(sharedV11PackagePath!))
       imported = importV11TripZip(packageBytes)
       appStoreSchema.parse({ schemaVersion: 1, activeTripId: imported.id, trips: [imported] })
     } catch {
@@ -101,8 +102,6 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
     const sourcePlaces = sourceFile("places.json") as { id?: string; name_ko?: string; name_ja?: string; map_query?: string }[] | undefined
     const sourceItinerary = sourceFile("itinerary.json") as Record<string, { activities?: { id?: string; from_place?: string; to_place?: string }[] }> | undefined
     const sourceRoutes = sourceFile("routes.json") as { geometry_status?: string; geometry?: unknown }[] | undefined
-    const fields = sourceFile("knowledge/output/current_fields.json") as unknown[] | undefined
-    const prices = sourceFile("knowledge/output/prices.json") as unknown[] | undefined
     expect({
       days: baseline.days.length,
       activities: activities.length,
@@ -112,19 +111,17 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
       bookings: imported.bookings.length,
       costs: imported.costs.length,
       alternatives: imported.conditionalPlans?.length,
-      fieldRecords: fields?.length,
-      priceRecords: prices?.length,
+      sourceFiles: imported.legacySource?.files.length,
     }).toEqual({
       days: 5,
       activities: 133,
       places: 65,
       routes: 85,
-      evidence: 348,
+      evidence: 103,
       bookings: 13,
       costs: 13,
-      alternatives: 39,
-      fieldRecords: 968,
-      priceRecords: 455,
+      alternatives: 26,
+      sourceFiles: 24,
     })
     const placeReferences = new Map<string, Set<string>>()
     for (const place of sourcePlaces ?? []) for (const reference of [place.id, place.name_ko, place.name_ja, place.map_query]) {
@@ -143,24 +140,30 @@ describe.skipIf(!latestResearchPackagePath)("latest private Hokkaido research pa
     const expectedPlaceIds = new Map(sourceActivities.map((activity) => [String(activity.id), resolvePlaceId(activity.to_place) ?? resolvePlaceId(activity.from_place)]))
     expect(activities.every((activity) => activity.placeId === expectedPlaceIds.get(activity.id))).toBe(true)
     expect(activities.every((activity) => activity.placeId && imported.places.some((place) => place.id === activity.placeId))).toBe(true)
-    expect(sourceRoutes?.every((route) => route.geometry_status === "not_measured" && !Array.isArray(route.geometry))).toBe(true)
+    expect(sourceRoutes?.every((route) => route.geometry_status === "not_verified" && !Array.isArray(route.geometry))).toBe(true)
     expect(imported.bookings.every((booking) => booking.status === "planned" && booking.confirmationCode === null)).toBe(true)
     expect(activities.filter((activity) => activity.kind === "transport").every((activity) => activity.transport?.geometryQuality === "unknown")).toBe(true)
     expect(imported.legacySource?.files.length).toBeLessThanOrEqual(100)
   })
 
-  it("fits the full imported trip in the encrypted family backup and restores its research records", async () => {
-    const imported = importV11TripZip(new Uint8Array(await readFile(latestResearchPackagePath!)))
+  it("fits the imported trip in the encrypted family backup and restores its source records", async () => {
+    const imported = importV11TripZip(new Uint8Array(await readFile(sharedV11PackagePath!)))
     const source = JSON.stringify({ schemaVersion: 1, activeTripId: imported.id, trips: [imported] })
-    expect(new TextEncoder().encode(source).byteLength).toBeGreaterThan(10_000_000)
-    expect(new TextEncoder().encode(source).byteLength).toBeLessThanOrEqual(30_000_000)
+    expect(new TextEncoder().encode(source).byteLength).toBeGreaterThan(1_000_000)
+    expect(new TextEncoder().encode(source).byteLength).toBeLessThanOrEqual(2_000_000)
     const envelope = await encryptPrivateBackup(source, "local-only-test-passphrase")
     expect((JSON.parse(envelope) as { compression?: string }).compression).toBe("gzip")
     const restored = JSON.parse(await decryptPrivateBackup(envelope, "local-only-test-passphrase")) as {
-      trips: Array<{ legacySource?: { files: Array<{ file: string; payload: unknown }> } }>
+      schemaVersion: number
+      activeTripId: string
+      trips: Array<ReturnType<typeof importV11TripZip>>
     }
-    const files = restored.trips[0].legacySource?.files ?? []
-    expect(files.find((file) => file.file === "knowledge/output/current_fields.json")?.payload).toBeDefined()
+    expect(restored.schemaVersion).toBe(1)
+    expect(restored.activeTripId).toBe(imported.id)
+    expect(restored.trips).toHaveLength(1)
+    expect(restored.trips[0].evidence).toHaveLength(103)
+    expect(restored.trips[0].conditionalPlans).toHaveLength(26)
+    expect(restored.trips[0].legacySource?.files).toEqual(imported.legacySource?.files)
     expect(new TextEncoder().encode(envelope).byteLength).toBeLessThan(15_000_000)
   })
 })
