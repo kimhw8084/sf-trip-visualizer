@@ -1,0 +1,34 @@
+{
+  "candidateRootCommit": "7f8718e149ed548f914faf962d3c168abcb0a2d9",
+  "candidateRepoTree": "f5caff2c7fe9aae2c0337f64eda97eaa021e956d",
+  "candidateAppTree": "c5607c5e5f94c895afa46dc3133cbfb57a42f082",
+  "candidateSourceTree": "43cdb28857472e99c73902b5cee768251d725018",
+  "candidateTestTree": "7796591687c7b06bdc06eb195bbad30449ecafb2",
+  "project": "chromium",
+  "result": {
+    "scheduled": 1,
+    "passed": 1,
+    "skipped": 0,
+    "failed": 0,
+    "exitCode": 0
+  },
+  "test": "keeps regional map tiles and imported place markers on this device without network",
+  "inputs": {
+    "trip": "User-provided Hokkaido V16.38 package, read from its local path",
+    "mapPack": {
+      "format": "PMTiles v3 vector",
+      "bytes": 123745726,
+      "sha256": "7ddf32f383d34a1a29d9ca4d2672ac135dca8f2debf48ee16f617810db60a1fa"
+    }
+  },
+  "verified": [
+    "The package imports as one private trip with five dates.",
+    "The regional pack is installed locally and recognized by the map renderer.",
+    "A service worker controls the page before network is disabled.",
+    "With network disabled, a reload preserves all five dates and the imported place markers on each date.",
+    "The offline map and route reference tray remain visible; route geometry remains explicitly unknown.",
+    "External OpenStreetMap tile requests are blocked in the isolated test context."
+  ],
+  "privacy": "The trip and map pack were read from local paths in an isolated Playwright context. Private screenshots and traces were disabled. Neither input was copied to the repository or candidate deployment.",
+  "limitations": "The pack metadata does not establish vendor build ID, source URL or freshness. This is a desktop Chromium test; physical-device storage, mobile offline use and multi-tab recovery remain unqualified."
+}
