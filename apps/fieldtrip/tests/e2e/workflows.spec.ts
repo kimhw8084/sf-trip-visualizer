@@ -3535,6 +3535,10 @@ test("mobile map itinerary sheet expands and collapses with keyboard controls", 
   await grip.press("ArrowDown")
   await expect(shell).toHaveAttribute("data-sheet", "compact")
   await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(compactHeight + 40)
+  await activate(page, page.getByRole("button", { name: "Plan", exact: true }))
+  await expect(shell).toHaveAttribute("data-section", "plan")
+  await expect(page.locator(".map-route-tray")).toBeHidden()
+  await page.screenshot({ path: "evidence/screenshots/mobile-plan-route-tray-hidden.png", fullPage: false })
 })
 
 test("responsive itinerary sheet expands and collapses with pointer drag", async ({ page }, testInfo) => {

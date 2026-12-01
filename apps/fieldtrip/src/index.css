@@ -772,7 +772,7 @@ a { color: inherit; }
   .app-shell[data-section="map"][data-sheet="expanded"] .map-status-action { display: none; }
   .app-shell[data-section="map"][data-sheet="expanded"] .map-route-geometry-full { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .app-shell[data-section="map"][data-sheet="expanded"] .map-route-geometry-compact { display: inline; }
-  .app-shell[data-section="plan"][data-sheet="expanded"] .map-route-tray, .app-shell[data-section="plan"][data-sheet="full"] .map-route-tray { display: none; }
+  .app-shell[data-section="plan"] .map-route-tray { display: none; }
   .app-shell[data-section="map"][data-sheet="full"] .map-route-tray { display: none; }
   .map-tray-title { padding-bottom: 5px; font-size: var(--ft-type-caption); }
   .map-tray-title small { font-size: var(--ft-type-micro); }
