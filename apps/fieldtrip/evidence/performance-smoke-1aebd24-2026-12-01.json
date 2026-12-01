@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-01",
+  "root_code_test_sha": "1aebd249bad6bd350b51c31be773325793499ac7",
+  "root_code_tree": "7d7f344336a10f7e3c90611ddf993abec38b3af3",
+  "branch": "codex/fieldtrip-v3",
+  "generated_at_utc": "2026-12-01T08:58:47.303Z",
+  "rounds_per_scenario": 7,
+  "scenario": "neutral empty first-run draft; no trip or private data",
+  "fresh_context_per_round": true,
+  "external_basemap": "blocked",
+  "network_throttling": "none",
+  "metrics": [
+    {
+      "scenario": "chromium-desktop-1440",
+      "browserVersion": "159.0.8154.6",
+      "rounds": 7,
+      "appReadyMs": {
+        "p50": 99,
+        "p95": 182
+      },
+      "mapReadyMs": {
+        "p50": 899,
+        "p95": 902
+      },
+      "mapChunkTransferBytes": {
+        "p50": 301905,
+        "p95": 301905
+      },
+      "totalJsTransferBytes": {
+        "p50": 704216,
+        "p95": 704216
+      }
+    },
+    {
+      "scenario": "webkit-iphone13-emulation",
+      "browserVersion": "27.2",
+      "rounds": 7,
+      "appReadyMs": {
+        "p50": 103,
+        "p95": 205
+      },
+      "mapReadyMs": {
+        "p50": 558,
+        "p95": 922
+      },
+      "mapChunkTransferBytes": {
+        "p50": 302151,
+        "p95": 302151
+      },
+      "totalJsTransferBytes": {
+        "p50": 1020667,
+        "p95": 1020667
+      }
+    }
+  ],
+  "production_build_chunks_bytes": {
+    "main_js": 785580,
+    "map_canvas_js": 1102760,
+    "map_worker_js": 550210
+  },
+  "build_chunk_size_warning": true,
+  "limitations": "Local macOS localhost measurements, emulated mobile Safari, no network throttling, no physical-device or low-bandwidth qualification."
+}
