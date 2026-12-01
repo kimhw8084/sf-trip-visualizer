@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { unzipSync, strFromU8 } from "fflate"
 import { describe, expect, it } from "vitest"
 import { findMlitRailDayRouteCandidates, findMlitRailRouteCandidates, normalizeMlitStationName, type MlitRailNetwork } from "../src/domain/mlit-rail"
+import type { Activity, Place, RouteLeg } from "../src/domain/model"
 import { importHokkaidoTripZip } from "../src/domain/fieldtrip-interchange"
 
 const fixture: MlitRailNetwork = {
@@ -52,6 +53,32 @@ describe("official MLIT rail corridor matching", () => {
       stations: fixture.stations.slice(0, 2),
     }
     expect(findMlitRailRouteCandidates(disconnected, "北駅", "南駅", "rail")).toMatchObject({ status: "none", reason: "no-connected-geometry" })
+  })
+
+  it("uses canonical places on linked activities when imported segment place references do not resolve", () => {
+    const place = (id: string, localName: string, coordinate: [number, number]): Place => ({
+      id, name: localName, localName, coordinate, address: null, sourceUrl: null, evidence: [],
+      familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [],
+    })
+    const activity = (id: string, placeId: string, status: Activity["status"] = "planned"): Activity => ({
+      id, placeId, title: id, localTitle: null, kind: "place", priority: "optional", status,
+      targetStart: null, targetEnd: null, targetTimeText: null, timeStatus: "unknown", durationMinutes: null, delayMinutes: 0,
+      fixed: false, fixedReason: null, openingWindow: null, dependencies: [], branchKind: "main", reason: "fixture", notes: "",
+    })
+    const leg: RouteLeg = {
+      id: "source-rail", fromActivityId: "from", toActivityId: "to", mode: "rail", label: "Source rail leg",
+      segments: [{
+        id: "source-rail:segment", kind: "ride", mode: "rail", fromPlaceId: "source:north", toPlaceId: "source:south",
+        departure: null, arrival: null, durationMinutes: null, durationStatus: "unknown", distanceKm: null, geometry: null,
+        geometryQuality: "unknown", boardAt: null, exitAt: null, operatorPolicy: null, sourceUrl: null, sourceName: null, note: "",
+      }],
+      geometryQuality: "unknown", branchKind: "main", continuityGroup: null, reconnectRequired: false,
+    }
+    const places = [place("north", "北駅", [141.0, 43.0]), place("south", "南駅", [141.02, 43.01])]
+    const day = { activities: [activity("from", "north"), activity("to", "south")], legs: [leg] }
+    const matches = findMlitRailDayRouteCandidates(fixture, day, places)
+    expect(matches.map((match) => match.candidate.routeName).sort()).toEqual(["North Line", "South Line"])
+    expect(findMlitRailDayRouteCandidates(fixture, { ...day, activities: [activity("from", "north", "skipped"), activity("to", "south")] }, places)).toEqual([])
   })
 
   it("matches the official Sapporo-region archive to the two tested corridor pairs", () => {

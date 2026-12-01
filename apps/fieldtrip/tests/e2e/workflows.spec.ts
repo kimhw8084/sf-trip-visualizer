@@ -2857,6 +2857,57 @@ test.describe("private local acceptance (package path only)", () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     if ((await page.locator(".language-button").innerText()).trim() === "EN") await activate(page, page.locator(".language-button"))
 
+    const unresolvedEndpoints = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      let changed = 0
+      let validSegmentPlacePairs = 0
+      let activityEndpointsEqualSegment = 0
+      await new Promise<void>((resolveWrite, rejectWrite) => {
+        const transaction = db.transaction("stores", "readwrite")
+        const objectStore = transaction.objectStore("stores")
+        const request = objectStore.get("root")
+        request.onsuccess = () => {
+          const store = request.result as { activeTripId: string; trips: Array<Record<string, unknown>> }
+          const trip = store.trips.find((item) => item.id === store.activeTripId)!
+          const places = trip.places as Array<{ id: string }>
+          const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
+          for (const day of scenario.days as Array<{ activities: Array<Record<string, unknown>>; legs: Array<{ id: string; mode: string; fromActivityId: string; toActivityId: string; segments: Array<Record<string, unknown>> }> }>) {
+            const activities = new Map(day.activities.map((activity) => [activity.id, activity]))
+            for (const leg of day.legs) {
+              if ((leg.mode !== "rail" && leg.mode !== "metro") || leg.segments.length !== 1) continue
+              const segment = leg.segments[0]
+              if (places.some((place) => place.id === segment.fromPlaceId) && places.some((place) => place.id === segment.toPlaceId)) validSegmentPlacePairs += 1
+              const fromActivity = activities.get(leg.fromActivityId)!
+              const toActivity = activities.get(leg.toActivityId)!
+              const fromTransport = fromActivity.transport as { toPlaceId?: string } | undefined
+              const toTransport = toActivity.transport as { fromPlaceId?: string } | undefined
+              const activityOriginId = fromTransport?.toPlaceId ?? fromActivity.placeId
+              const activityDestinationId = toTransport?.fromPlaceId ?? toActivity.placeId
+              if (activityOriginId === segment.fromPlaceId && activityDestinationId === segment.toPlaceId) activityEndpointsEqualSegment += 1
+              segment.fromPlaceId = `unresolved-origin:${leg.id}`
+              segment.toPlaceId = `unresolved-destination:${leg.id}`
+              changed += 1
+            }
+          }
+          objectStore.put({ ...store, id: "root" })
+        }
+        transaction.oncomplete = () => resolveWrite()
+        transaction.onerror = () => rejectWrite(transaction.error)
+        transaction.onabort = () => rejectWrite(transaction.error)
+      })
+      db.close()
+      return { changed, validSegmentPlacePairs, activityEndpointsEqualSegment }
+    })
+    expect(unresolvedEndpoints.changed).toBeGreaterThan(0)
+    expect(unresolvedEndpoints.validSegmentPlacePairs).toBe(unresolvedEndpoints.changed)
+    expect(unresolvedEndpoints.activityEndpointsEqualSegment).toBe(unresolvedEndpoints.changed)
+    await page.reload({ waitUntil: "domcontentloaded" })
+    await expect(page.locator(".date-chip:not(.all-days)")).toHaveCount(5)
+
     const before = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
         const request = indexedDB.open("fieldtrip-v1")
@@ -2949,6 +3000,10 @@ test.describe("private local acceptance (package path only)", () => {
       const baselineLeg = (baseline.days as Array<{ legs: Array<Record<string, unknown>> }>).flatMap((day) => day.legs).find((item) => item.id === legId)!
       const activeLeg = (active.days as Array<{ legs: Array<Record<string, unknown>> }>).flatMap((day) => day.legs).find((item) => item.id === legId)!
       const segment = (activeLeg.segments as Array<Record<string, unknown>>).find((item) => item.id === `mlit-rail-reference:${legId}`)!
+      const fromActivity = (active.days as Array<{ activities: Array<Record<string, unknown>> }>).flatMap((day) => day.activities).find((item) => item.id === activeLeg.fromActivityId)!
+      const toActivity = (active.days as Array<{ activities: Array<Record<string, unknown>> }>).flatMap((day) => day.activities).find((item) => item.id === activeLeg.toActivityId)!
+      const expectedOriginPlaceId = (fromActivity.transport as { toPlaceId?: string } | undefined)?.toPlaceId ?? fromActivity.placeId
+      const expectedDestinationPlaceId = (toActivity.transport as { fromPlaceId?: string } | undefined)?.fromPlaceId ?? toActivity.placeId
       return {
         baselineUnchanged: JSON.stringify(baseline) === expectedBaseline,
         baselineImmutable: baseline.immutable,
@@ -2959,6 +3014,10 @@ test.describe("private local acceptance (package path only)", () => {
         arrival: segment.arrival,
         durationMinutes: segment.durationMinutes,
         durationStatus: segment.durationStatus,
+        originPlaceId: segment.fromPlaceId,
+        destinationPlaceId: segment.toPlaceId,
+        expectedOriginPlaceId,
+        expectedDestinationPlaceId,
         sourceUrl: segment.sourceUrl,
         evidenceStatus: (trip.evidence as Array<Record<string, unknown>>).find((item) => item.field === "transport_geometry" && item.sourceName === segment.sourceName)?.status,
       }
@@ -2973,6 +3032,8 @@ test.describe("private local acceptance (package path only)", () => {
       arrival: null,
       durationMinutes: null,
       durationStatus: "unknown",
+      originPlaceId: saved.expectedOriginPlaceId,
+      destinationPlaceId: saved.expectedDestinationPlaceId,
       sourceUrl: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
       evidenceStatus: "unverified",
     })

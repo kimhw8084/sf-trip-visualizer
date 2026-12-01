@@ -1,4 +1,4 @@
-import type { DayPlan, Place, TransportMode } from "./model"
+import type { Activity, DayPlan, Place, RouteLeg, TransportMode } from "./model"
 
 export const MLIT_RAIL_SOURCE_URL = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"
 export const MLIT_RAIL_LICENSE_URL = "https://nlftp.mlit.go.jp/ksj/other/agreement.html"
@@ -305,14 +305,35 @@ export function findMlitRailRouteCandidates(network: MlitRailNetwork, originName
   return { status: "matched", candidates: result.sort((left, right) => left.distanceKm - right.distanceKm || left.routeName.localeCompare(right.routeName, "ja")) }
 }
 
-export function findMlitRailDayRouteCandidates(network: MlitRailNetwork, day: Pick<DayPlan, "legs">, places: Place[]): MlitRailDayRouteCandidate[] {
+function resolveDayRouteEndpointPlaces(
+  leg: RouteLeg,
+  placesById: Map<string, Place>,
+  activitiesById: Map<string, Activity>,
+) {
+  if (leg.segments.length !== 1) return null
+  const segment = leg.segments[0]
+  const linkedPlace = (activity: Activity | undefined, side: "origin" | "destination") => {
+    if (!activity || activity.status === "skipped") return undefined
+    const placeId = side === "origin" ? activity.transport?.toPlaceId ?? activity.placeId : activity.transport?.fromPlaceId ?? activity.placeId
+    return placesById.get(placeId ?? "")
+  }
+  const origin = placesById.get(segment.fromPlaceId ?? "") ?? linkedPlace(activitiesById.get(leg.fromActivityId), "origin")
+  const destination = placesById.get(segment.toPlaceId ?? "") ?? linkedPlace(activitiesById.get(leg.toActivityId), "destination")
+  return origin && destination ? { origin, destination } : null
+}
+
+export function resolveMlitRailRouteEndpointPlaces(day: Pick<DayPlan, "activities">, leg: RouteLeg, places: Place[]) {
+  return resolveDayRouteEndpointPlaces(leg, new Map(places.map((place) => [place.id, place])), new Map(day.activities.map((activity) => [activity.id, activity])))
+}
+
+export function findMlitRailDayRouteCandidates(network: MlitRailNetwork, day: Pick<DayPlan, "activities" | "legs">, places: Place[]): MlitRailDayRouteCandidate[] {
   const placesById = new Map(places.map((place) => [place.id, place]))
+  const activitiesById = new Map(day.activities.map((activity) => [activity.id, activity]))
   return day.legs.flatMap((leg) => {
     if ((leg.mode !== "rail" && leg.mode !== "metro") || leg.segments.length !== 1) return []
-    const segment = leg.segments[0]
-    const origin = placesById.get(segment.fromPlaceId ?? "")
-    const destination = placesById.get(segment.toPlaceId ?? "")
-    if (!origin || !destination) return []
+    const endpoints = resolveDayRouteEndpointPlaces(leg, placesById, activitiesById)
+    if (!endpoints) return []
+    const { origin, destination } = endpoints
     const originName = origin.localName ?? origin.name
     const destinationName = destination.localName ?? destination.name
     const match = findMlitRailRouteCandidates(network, originName, destinationName, leg.mode)

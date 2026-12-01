@@ -24,7 +24,7 @@ import type { Activity, ActivityKind, AppStore, CostLine, DayPlan, Evidence, Evi
 import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, OfflineMapPackIntegrityError, removeLatestUndoSnapshot, removeOfflineMapPack, replaceStore, saveOfflineMapPack, saveStore, saveUndoSnapshot, type OfflineMapPack } from "@/lib/database"
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
-import { MLIT_RAIL_ATTRIBUTION, MLIT_RAIL_LICENSE_URL, MLIT_RAIL_SOURCE_URL, normalizeMlitStationName, type MlitRailRouteCandidate } from "@/domain/mlit-rail"
+import { MLIT_RAIL_ATTRIBUTION, MLIT_RAIL_LICENSE_URL, MLIT_RAIL_SOURCE_URL, normalizeMlitStationName, resolveMlitRailRouteEndpointPlaces, type MlitRailRouteCandidate } from "@/domain/mlit-rail"
 import { MlitRailDayReview } from "@/components/MlitRailDayReview"
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
 import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
@@ -834,11 +834,10 @@ export default function App() {
       if (!routeLeg || routeLeg.segments.length !== 1) return false
       mode = routeLeg.mode
       if (routeLeg.segments[0].mode !== "unknown" && routeLeg.segments[0].mode !== mode) return false
-      const fromActivity = day.activities.find((item) => item.id === routeLeg?.fromActivityId)
-      const toActivity = day.activities.find((item) => item.id === routeLeg?.toActivityId)
-      if (!fromActivity || !toActivity) return false
-      originPlaceId = routeLeg.segments[0].fromPlaceId ?? ""
-      destinationPlaceId = routeLeg.segments[0].toPlaceId ?? ""
+      const endpoints = resolveMlitRailRouteEndpointPlaces(day, routeLeg, trip.places)
+      if (!endpoints) return false
+      originPlaceId = endpoints.origin.id
+      destinationPlaceId = endpoints.destination.id
     }
     if (mode !== "rail" && mode !== "metro") return false
     const originPlace = trip.places.find((item) => item.id === originPlaceId)
