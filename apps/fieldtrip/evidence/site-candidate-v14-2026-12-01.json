@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "verifiedAt": "2026-12-01T11:12:22Z",
+  "siteVersion": 14,
+  "siteSourceCommit": "2c091112013130654b5146b6d7faa2fbe5d5d202",
+  "rootSourceSnapshotCommit": "5853a20f481a2eb0d46f0abbda39ab1681115f9a",
+  "appCodeTestCommit": "38279f210f3b0468e6b32133927d4cc23fbb63fb",
+  "appTree": "3f44fb082706ee3f90769ade6675b6d1d2d3a85e",
+  "deploymentId": "appgdep_6b0eab07840c81918bc68ba8e131d838",
+  "deploymentStatus": "succeeded",
+  "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+  "audience": {
+    "mode": "custom",
+    "allowedOwnerCount": 1,
+    "allowedGroupCount": 0,
+    "externalVisitorCount": 0
+  },
+  "archive": {
+    "format": "tar",
+    "localBytes": 976707,
+    "localSha256": "90969bde362839cb972a6bc75fe4d423ffe2655092b6e33511411ccbde07817f",
+    "storedFileCount": 27,
+    "storedContentBytes": 3143680,
+    "storedContentHash": "sha256:df43f404af243d95a36cd6b4d29686aeba98fb9903ca03d669da4e29ea567fbb",
+    "contents": "Static app output, public MLIT Sapporo rail data, and licensed glyph assets only. No private itinerary, booking data, source archives, regional map pack, or secrets."
+  },
+  "browserSmoke": {
+    "method": "Existing signed-in owner tab, reloaded over HTTPS after deployment.",
+    "result": "App shell, map and itinerary rendered from browser-local IndexedDB; loading state cleared. No itinerary or booking action was taken and no private screenshot was retained."
+  },
+  "rollback": {
+    "immediatePreviousVersion": 13,
+    "savedRollbackVersion": 7
+  },
+  "releaseBoundary": {
+    "legacyProductionSiteVersion": 6,
+    "legacyReleasePipelineChanged": false,
+    "upstreamMainChanged": false,
+    "mainMerged": false,
+    "productionCutover": false,
+    "familyAccessConfigured": false,
+    "realFamilySyncEndpointConfigured": false
+  }
+}

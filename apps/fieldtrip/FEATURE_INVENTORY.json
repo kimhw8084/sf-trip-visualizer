@@ -372,6 +372,7 @@
         "apps/fieldtrip/src/domain/markdown-import.ts",
         "apps/fieldtrip/src/domain/fieldtrip-interchange.ts",
         "apps/fieldtrip/src/App.tsx",
+        "apps/fieldtrip/src/components/MorePanel.tsx",
         "apps/fieldtrip/src/domain/model.ts",
         "apps/fieldtrip/src/domain/scenarios.ts",
         "apps/fieldtrip/src/domain/schema.ts",
@@ -485,12 +486,14 @@
       ],
       "baselineBehavior": "Legacy has several separate visual systems, light/dark map treatments and English/Korean content.",
       "decision": "replace",
-      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, a shared compact type scale, dark/light/system theme with matching browser chrome, EN/KO labels, flat connected itinerary rows, visible keyboard focus, responsive controls, safe-area-aware iPhone viewport, Apple standalone metadata, platform-sized any/maskable PWA icons, and brief reduced-motion-aware feedback.",
+      "migration": "New React/Vite/Tailwind app uses the official shadcn CLI Nova preset (Radix base, neutral, Lucide), monochrome tokens, a shared compact type scale, dark/light/system theme with matching browser chrome, EN/KO labels, flat connected itinerary rows, visible keyboard focus, responsive controls, safe-area-aware iPhone viewport, Apple standalone metadata, platform-sized any/maskable PWA icons, and brief reduced-motion-aware feedback. The backup, offline-map, family-sync and imported-source tools are loaded on demand; their accessible loading state and mount-synchronized repair scroll preserve direct section navigation.",
       "acceptance": [
         "tests/e2e/workflows.spec.ts: Korean labels, dark theme plus browser theme-color, install manifest and PNG icon dimensions, keyboard focus, legible trip titles, route continuity, touch targets, and mobile header fit",
         "five-project Playwright screenshot baselines",
         "Chromium/Firefox/WebKit WCAG checks",
-        "DESIGN_SYSTEM.md"
+        "DESIGN_SYSTEM.md",
+        "apps/fieldtrip/src/components/MorePanel.tsx: on-demand utility panel and source library",
+        "evidence/qualification-38279f2-2026-12-01.json: responsive review, direct offline-map arrival and five-project browser results"
       ],
       "status": "implemented"
     },
@@ -581,12 +584,13 @@
       ],
       "baselineBehavior": "Legacy main-only Pages deployment depends on the canonical pipeline, release evidence, asset-rights checks and security/privacy gates.",
       "decision": "preserve legacy deployment; replace candidate deployment later",
-      "migration": "Legacy release and owner-only Site version 6 remain unchanged. Candidate Site version 12 is live from Sites source commit 7e641f817f725480096f635e453d41b7971a5ac8, built from app source/test SHA 1aebd249bad6bd350b51c31be773325793499ac7. The 25-file static archive contains app assets, public rail data and licensed glyphs only. The five-day Hokkaido trip and V16.71 source slice are stored in the owner browser-local IndexedDB; the source slice was attached locally, not included in the deployment archive or sent to a sync endpoint. The attachment survived reload without changing itinerary or booking records. Site audience remains one owner and zero external visitors; version 11 is immediate prior and version 7 is the rollback point. No family access or real HTTPS sync endpoint is configured, and there was no public candidate release, production cutover or main merge.",
+      "migration": "Legacy release and owner-only Site version 6 remain unchanged. Owner-private candidate Site version 14 is live from Sites source commit 2c091112013130654b5146b6d7faa2fbe5d5d202, built from root snapshot 5853a20f481a2eb0d46f0abbda39ab1681115f9a and app code/test SHA 38279f210f3b0468e6b32133927d4cc23fbb63fb. The 27-file static archive contains app assets, public Sapporo rail data and licensed glyphs only. A live HTTPS reload confirmed the app, map and owner-browser-local trip rendered; no trip or booking fields were changed or deployed. Access remains one owner, no groups and zero external visitors. Site version 13 is immediate prior and version 7 is the saved rollback point. No family access or real HTTPS sync endpoint is configured, and there was no public release, production cutover or main merge. See evidence/site-candidate-v14-2026-12-01.json.",
       "acceptance": [
-        "Site version 12 owner-only deploy succeeded; the live owner browser reloaded with the five-day Hokkaido trip and V16.71 source attachment intact, while the plan remained unchanged. See evidence/hokkaido-owner-local-v1671-attachment-1aebd24-2026-12-01.json.",
+        "Site version 14 owner-only deploy succeeded and the existing signed-in owner tab reloaded with the browser-local map and itinerary available. Static archive privacy, audience and deployment provenance are recorded in evidence/site-candidate-v14-2026-12-01.json.",
+        "The V16.71 source attachment remains owner-browser-local as recorded in evidence/hokkaido-owner-local-v1671-attachment-1aebd24-2026-12-01.json; it is not in the Site archive.",
         "Upstream GitHub main, legacy Site version 6 and the legacy release workflow remain unchanged; no family audience or public access was added"
       ],
-      "status": "legacy preserved; private app v12 verified; V16.71 source is owner-browser-local; family access and sync pending"
+      "status": "legacy preserved; owner-private app v14 verified; Hokkaido source remains owner-browser-local; family access and real sync pending"
     },
     {
       "id": "TRIP-023",
