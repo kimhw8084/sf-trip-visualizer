@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "verifiedAt": "2026-12-01T10:29:18Z",
+  "siteVersion": 13,
+  "siteSourceCommit": "2de163d4550c61052ac170c293f59323cf71fe17",
+  "rootSourceSnapshotCommit": "a91317ffb56ed216a5c4d8c72c5d86f18fcf0677",
+  "appCodeTestCommit": "86dbb24f964e423f87263d1653cd1057df08d8c3",
+  "deploymentId": "appgdep_6b0ea08e43c48191b41e0195d6f9c7e2",
+  "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+  "audience": {
+    "mode": "custom",
+    "allowedOwnerCount": 1,
+    "externalVisitorCount": 0
+  },
+  "archive": {
+    "format": "tar.gz",
+    "localBytes": 973964,
+    "localSha256": "1ff5c903444fb1f0bfcb9b74e46cb6396a6568e9b99764cb5acd6418e6bd8759",
+    "storedFileCount": 25,
+    "storedContentBytes": 3133440,
+    "storedContentHash": "sha256:b1fa631ff14a253c42d0de61a2427867bbbc5a107e067978c135280b64b969c9",
+    "contents": [
+      "Static Vite application output",
+      "Public Sapporo rail reference data",
+      "Licensed Noto Sans glyphs"
+    ],
+    "privateTripOrBookingDataIncluded": false,
+    "privateSourceArchivesIncluded": false,
+    "privateRegionalMapPackIncluded": false
+  },
+  "liveSmoke": {
+    "status": "passed",
+    "checks": [
+      "Reloaded the existing candidate browser tab after deployment",
+      "Fieldtrip title, application view and map rendered",
+      "Existing browser-local trip data and installed offline map remained available",
+      "No trip controls were changed and no new private source file was uploaded"
+    ],
+    "privateScreenshotRetained": false
+  },
+  "rollback": {
+    "immediatePreviousSiteVersion": 12,
+    "savedRollbackSiteVersion": 7,
+    "legacySiteVersion": 6,
+    "legacyReleasePipelineChanged": false
+  },
+  "limitations": [
+    "This is an owner-only candidate preview, not family access or production cutover.",
+    "The private itinerary, bookings, user-supplied research archives and Hokkaido map pack were not included in the repository or deployment archive.",
+    "Physical-device and real family sync qualification remain open."
+  ]
+}
