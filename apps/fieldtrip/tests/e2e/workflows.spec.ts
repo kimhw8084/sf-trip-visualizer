@@ -3391,6 +3391,9 @@ test("mobile map itinerary sheet expands and collapses with keyboard controls", 
   await expect(shell).toHaveAttribute("data-sheet", "expanded")
   await expect.poll(() => pane.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(compactHeight + 100)
   expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("")
+  await expect(page.locator(".day-metrics")).toBeHidden()
+  await expect(page.locator(".readiness-panel")).toBeVisible()
+  await expect(page.locator(".activity-card").first()).toBeInViewport({ ratio: 0.5 })
   const expandedMapControls = await page.evaluate(() => {
     const route = document.querySelector(".map-route-tray")?.getBoundingClientRect()
     const scrubber = document.querySelector(".time-scrubber")?.getBoundingClientRect()
