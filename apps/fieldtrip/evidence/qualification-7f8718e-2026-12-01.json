@@ -1,0 +1,48 @@
+{
+  "candidateRootCommit": "7f8718e149ed548f914faf962d3c168abcb0a2d9",
+  "candidateAppTree": "c5607c5e5f94c895afa46dc3133cbfb57a42f082",
+  "generatedOn": "2026-12-01",
+  "browser": "Playwright",
+  "projects": [
+    "chromium",
+    "tablet-webkit",
+    "firefox",
+    "webkit",
+    "mobile-webkit"
+  ],
+  "scheduled": 260,
+  "passed": 199,
+  "skipped": 61,
+  "failed": 0,
+  "exitCode": 0,
+  "localAcceptanceInputs": [
+    "Hokkaido V4 acceptance table",
+    "Hokkaido V11 compatibility package",
+    "Hokkaido V16.38 trip and research package",
+    "Hokkaido V16.42 source handoff"
+  ],
+  "privacy": "Inputs were read from local paths. This report contains no trip rows, place names, coordinates, booking values, photos, credentials or private screenshots.",
+  "conditionalSkips": [
+    "Optional Hokkaido regional PMTiles pack was not installed on this machine.",
+    "Touch, viewport and browser-specific workflows are gated to supported project input models."
+  ],
+  "focusedMobileResearch": {
+    "project": "mobile-webkit",
+    "result": "passed",
+    "disclosureStates": [
+      "collapsed source and review notes",
+      "expanded source and review notes"
+    ],
+    "accessibility": "axe WCAG 2.2 AA: zero violations",
+    "screenshot": "Captured and inspected locally; excluded from repository evidence."
+  },
+  "qualityGates": {
+    "typecheck": "passed",
+    "lint": "passed",
+    "unitTests": {
+      "passed": 83,
+      "skipped": 6
+    },
+    "productionBuild": "passed; main application, MapCanvas and worker chunks exceed the 500 KB warning threshold"
+  }
+}
