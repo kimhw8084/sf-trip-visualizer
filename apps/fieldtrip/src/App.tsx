@@ -29,6 +29,7 @@ import { MlitRailDayReview } from "@/components/MlitRailDayReview"
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
 import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 import { buildOperatorSchedule, operatorScheduleInputFor, type OperatorScheduleInput } from "@/domain/operator-schedule"
+import { buildDirectionsUrl } from "@/domain/directions"
 
 type Section = "map" | "plan" | "today" | "bookings" | "more"
 type Sheet = "compact" | "expanded" | "full"
@@ -54,19 +55,6 @@ const fullDate = (value: string, locale: Locale) => new Intl.DateTimeFormat(loca
 const compactDate = (value: string, locale: Locale) => locale === "ko"
   ? `${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}`
   : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`))
-
-function directionsUrl(activity: Activity, place: Trip["places"][number] | undefined, trip: Trip) {
-  if (activity.transport?.navigationUrl) return activity.transport.navigationUrl
-  const url = new URL("https://www.google.com/maps/dir/")
-  url.searchParams.set("api", "1")
-  const origin = activity.transport ? trip.places.find((item) => item.id === activity.transport?.fromPlaceId) : undefined
-  const destination = activity.transport ? trip.places.find((item) => item.id === activity.transport?.toPlaceId) : place
-  url.searchParams.set("destination", destination?.coordinate ? `${destination.coordinate[1]},${destination.coordinate[0]}` : destination?.address || activity.title)
-  if (origin?.coordinate) url.searchParams.set("origin", `${origin.coordinate[1]},${origin.coordinate[0]}`)
-  const mode = activity.transport?.mode
-  url.searchParams.set("travelmode", mode === "walk" ? "walking" : mode === "drive" || mode === "taxi" ? "driving" : "transit")
-  return url.href
-}
 
 function newActivity(): Activity {
   return {
@@ -296,7 +284,7 @@ export default function App() {
   const dropCandidates = selectedDay ? dropFirstActivities(selectedDay) : []
   const nextActivity = selectedDay?.activities.find((activity) => activity.status === "planned") ?? null
   const nextDirectionsUrl = activeTrip && nextActivity
-    ? directionsUrl(nextActivity, activeTrip.places.find((place) => place.id === nextActivity.placeId), activeTrip)
+    ? buildDirectionsUrl(nextActivity, activeTrip.places.find((place) => place.id === nextActivity.placeId), activeTrip, selectedDay.date)
     : null
   const knownTotals = activeTrip ? Object.entries(activeTrip.costs
     .filter((line) => line.amountMinor !== null && (line.status === "paid" || line.status === "booked"))
@@ -1748,7 +1736,7 @@ export default function App() {
       </main>
       {hasSelection && <aside className="inspector" aria-label={t("selected")}>
         <div className="inspector-head"><div><div className="eyebrow">{selectedLeg ? t("route") : t("selected")}</div><h2>{selectedLeg?.label ?? (selectedActivity ? activityName(selectedActivity, activeTrip.locale) : "")}</h2></div><button type="button" className="icon-button" aria-label={t("close")} onClick={() => { setInspectorOpen(false); if (window.matchMedia("(max-width: 720px)").matches) setSheet("compact") }}><X size={17} /></button></div>
-        {selectedLeg ? <LegInspector trip={activeTrip} dayId={selectedDay.id} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveOperatorSchedule={saveOperatorSchedule} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(directionsUrl(selectedActivity, selectedPlace, activeTrip), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
+        {selectedLeg ? <LegInspector trip={activeTrip} dayId={selectedDay.id} leg={selectedLeg} locale={activeTrip.locale} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedLeg.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : selectedActivity ? <ActivityInspector key={`${selectedActivity.id}:${selectedActivity.fixed}:${selectedActivity.fixedReason ?? ""}:${(selectedActivity.evidenceIds ?? []).join(",")}:${(selectedPlace?.evidence ?? []).map((item) => item.id).join(",")}`} trip={activeTrip} activity={selectedActivity} place={selectedPlace} dayId={selectedDay.id} visitDate={selectedDay.date} locale={activeTrip.locale} onSetFixed={handleActivityFixed} onSaveOpeningHours={saveOpeningHours} onSaveOperatorSchedule={saveOperatorSchedule} onSavePlaceCoordinate={savePlaceCoordinate} onBeginCoordinatePick={beginCoordinatePick} onSaveFamilyAccess={saveFamilyAccess} onAddPhoto={addPrivatePhoto} onRemovePhoto={removePrivatePhoto} onDirections={() => window.open(buildDirectionsUrl(selectedActivity, selectedPlace, activeTrip, selectedDay.date), "_blank", "noopener,noreferrer")} routeProviderEndpoint={routeProviderEndpoint} routeLookup={routeLookup?.targetId === selectedActivity.id ? routeLookup : null} onRequestRouteReference={requestSelectedRouteReference} onSaveGtfsRouteReference={saveGtfsRouteReference} onSaveMlitRailReference={saveMlitRailReference} onOpenRouteSettings={() => { navigateToSection("more"); setSelectedLegId(null); setSelectedActivityId(null) }} /> : null}
         {toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>}
 

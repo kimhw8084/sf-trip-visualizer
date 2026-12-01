@@ -2765,18 +2765,46 @@ test.describe("private local acceptance (package path only)", () => {
     await activate(page, page.locator(".mobile-nav button").nth(2))
     const directions = page.locator(".today-directions-button")
     await expect(directions).toBeVisible()
-    const destination = await directions.evaluate((element) => {
-      const anchor = element as HTMLAnchorElement
+    const directionState = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trips = store.trips as Array<Record<string, unknown>>
+      const trip = trips.find((item) => item.id === store.activeTripId)!
+      const scenario = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.activeScenarioId)!
+      const day = (scenario.days as Array<Record<string, unknown>>)[0]
+      const activity = (day.activities as Array<Record<string, unknown>>).find((item) => item.status === "planned")!
+      const place = (trip.places as Array<Record<string, unknown>>).find((item) => item.id === activity.placeId)
+      const coordinate = place?.coordinate as [number, number] | null | undefined
+      const evidence = (place?.evidence as Array<Record<string, unknown>> | undefined)?.find((item) => item.field === "coordinate")
+      const validUntil = typeof evidence?.validUntil === "string" ? evidence.validUntil.slice(0, 10) : null
+      const visitDate = String(day.date)
+      const usableCoordinate = Boolean(coordinate && place?.coordinateKind && evidence && !["stale", "conflict", "unknown"].includes(String(evidence.status)) && (!validUntil || visitDate <= validUntil))
+      const label = String(place?.address || place?.localName || place?.name || activity.localTitle || activity.title || "")
+      const anchor = document.querySelector<HTMLAnchorElement>(".today-directions-button")!
       const url = new URL(anchor.href)
       return {
         host: url.hostname,
         path: url.pathname,
         target: anchor.target,
         rel: anchor.rel,
-        hasDestination: Boolean(url.searchParams.get("destination")),
+        destination: url.searchParams.get("destination"),
+        expectedDestination: usableCoordinate && coordinate ? `${coordinate[1]},${coordinate[0]}` : label,
+        placeIsLinked: Boolean(place),
+        activityLabel: String(activity.title),
       }
     })
-    expect(destination).toEqual({ host: "www.google.com", path: "/maps/dir/", target: "_blank", rel: "noopener noreferrer", hasDestination: true })
+    expect(directionState).toMatchObject({ host: "www.google.com", path: "/maps/dir/", target: "_blank", rel: "noopener noreferrer", placeIsLinked: true })
+    expect(directionState.destination).toBe(directionState.expectedDestination)
+    expect(directionState.destination).not.toBe(directionState.activityLabel)
   })
 
   test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }) => {
@@ -3923,6 +3951,49 @@ test("Today exposes external directions for the next stop without changing route
     await expect(popup).toHaveURL(href.href)
     await popup.close()
   }
+})
+
+test("Today sends a place name instead of a logistics label when the destination point is unknown", async ({ page }) => {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const transaction = db.transaction("stores", "readwrite")
+    await new Promise<void>((resolveTransaction, rejectTransaction) => {
+      transaction.oncomplete = () => resolveTransaction()
+      transaction.onerror = () => rejectTransaction(transaction.error)
+      transaction.onabort = () => rejectTransaction(transaction.error)
+      const request = transaction.objectStore("stores").get("root")
+      request.onsuccess = () => {
+        const store = request.result as Record<string, unknown>
+        const trips = store.trips as Array<Record<string, unknown>>
+        const trip = trips.find((item) => item.id === store.activeTripId)!
+        const places = trip.places as Array<Record<string, unknown>>
+        const destination = places.find((item) => item.id === "pdx-a")!
+        destination.coordinate = null
+        destination.coordinateKind = null
+        destination.localName = "例の庭園"
+        const scenarios = trip.scenarios as Array<Record<string, unknown>>
+        const active = scenarios.find((item) => item.id === trip.activeScenarioId)!
+        const days = active.days as Array<Record<string, unknown>>
+        const activities = days[0].activities as Array<Record<string, unknown>>
+        activities[0].title = "Collect stroller at the entrance"
+        transaction.objectStore("stores").put({ ...store, id: "root" })
+      }
+      request.onerror = () => rejectTransaction(request.error)
+    })
+    db.close()
+  })
+  await page.reload()
+  await activate(page, page.getByRole("button", { name: "Today" }))
+
+  const directions = page.getByRole("link", { name: "Open directions" })
+  await expect(directions).toBeVisible()
+  const href = new URL(await directions.getAttribute("href") ?? "")
+  expect(href.searchParams.get("destination")).toBe("例の庭園")
+  expect(href.searchParams.get("destination")).not.toContain("Collect stroller")
 })
 
 test("mobile map itinerary sheet expands and collapses with keyboard controls", async ({ page, isMobile }) => {

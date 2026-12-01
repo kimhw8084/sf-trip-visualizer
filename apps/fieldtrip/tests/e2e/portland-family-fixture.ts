@@ -12,12 +12,23 @@ const fixtureEvidence = (id: string): Evidence => ({
   note: "Synthetic test data. Coordinates, place names, and geometry are not travel guidance.",
 })
 
+const fixtureCoordinateEvidence = (id: string): Evidence => ({
+  id: `fixture-coordinate:${id}`,
+  field: "coordinate",
+  sourceUrl: null,
+  sourceName: "Playwright fixture",
+  observedAt: "2026-11-27T12:00:00.000Z",
+  validUntil: null,
+  status: "estimate",
+  note: "Synthetic coordinate used to test map and directions behavior; not travel guidance.",
+})
+
 const places: Place[] = [
-  { id: "pdx-a", name: "Example Garden", localName: null, coordinate: [-122.681, 45.520], address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-a")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
-  { id: "pdx-b", name: "Example Bookshop", localName: null, coordinate: [-122.685, 45.524], address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-b")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
-  { id: "pdx-c", name: "Example Children's Museum", localName: null, coordinate: [-122.667, 45.515], address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-c")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
-  { id: "pdx-d", name: "Example Picnic Park", localName: null, coordinate: [-122.696, 45.508], address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-d")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
-  { id: "pdx-e", name: "Example Market", localName: null, coordinate: [-122.673, 45.530], address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-e")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
+  { id: "pdx-a", name: "Example Garden", localName: null, coordinate: [-122.681, 45.520], coordinateKind: "representative_point", address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-a"), fixtureCoordinateEvidence("pdx-a")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
+  { id: "pdx-b", name: "Example Bookshop", localName: null, coordinate: [-122.685, 45.524], coordinateKind: "representative_point", address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-b"), fixtureCoordinateEvidence("pdx-b")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
+  { id: "pdx-c", name: "Example Children's Museum", localName: null, coordinate: [-122.667, 45.515], coordinateKind: "representative_point", address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-c"), fixtureCoordinateEvidence("pdx-c")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
+  { id: "pdx-d", name: "Example Picnic Park", localName: null, coordinate: [-122.696, 45.508], coordinateKind: "representative_point", address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-d"), fixtureCoordinateEvidence("pdx-d")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
+  { id: "pdx-e", name: "Example Market", localName: null, coordinate: [-122.673, 45.530], coordinateKind: "representative_point", address: null, sourceUrl: null, evidence: [fixtureEvidence("pdx-e"), fixtureCoordinateEvidence("pdx-e")], familyAccess: { stroller: null, carrier: null, elevator: null, restroom: null, feeding: null, warming: null, carSeat: null, seatBelt: null }, photoIds: [] },
 ]
 
 function activity(id: string, title: string, placeId: string, priority: Activity["priority"], targetStart: string): Activity {
