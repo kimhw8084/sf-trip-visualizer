@@ -37,6 +37,8 @@ Unknown is a value, not a badge. When a field has no value and its evidence stat
 
 Booking and cost totals use compact rules and inline empty states; reserve bordered cards for information that benefits from grouping or emphasis. Do not leave large placeholder blocks between empty sections. Mobile Bookings opens as a draggable mid-height sheet, dismisses map chrome that the sheet would obscure, and supports keyboard expansion; Today remains full-height for one-handed execution.
 
+Today places a full-width, at least 44px external-directions action beside the next planned stop, ahead of progress controls. Preserve the route or connection warning above it; opening a map provider never changes Fieldtrip geometry, timing, or live-service status. Verify the link target and mobile touch size in browser tests.
+
 Booking rows keep title, kind, status and provider visible at a glance. Keep private notes and source links behind a native disclosure so they are available without crowding the list; show primary and alternative HTTPS sources as separate actions, and preserve newlines in imported booking instructions. Never promote an imported quote or pre-request candidate to a confirmed reservation.
 
 ## Feedback and motion

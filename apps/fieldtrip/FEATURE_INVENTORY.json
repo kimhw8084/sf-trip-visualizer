@@ -514,11 +514,11 @@
         "apps/fieldtrip/tests/domain.test.ts",
         "apps/fieldtrip/tests/e2e/workflows.spec.ts"
       ],
-      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It warns before departure when transport geometry or the next connection is unknown. When the selected next transport has an imported cutoff, Today shows a planned board-by reference, source status and not-live warning. An absent or unverified latest safe return departure now adds a localized operator-confirmation message to the Today view; live transit and emergency-safe recommendations remain unconnected.",
+      "migration": "Candidate Today screen provides next action, delay increment, completion and skip operations. It warns before departure when transport geometry or the next connection is unknown and places a direct external-directions action beside the next planned stop with a 44px touch target. External navigation never upgrades in-app geometry, timing or live-service status. When the selected next transport has an imported cutoff, Today shows a planned board-by reference, source status and not-live warning. An absent or unverified latest safe return departure adds a localized operator-confirmation message; live transit and emergency-safe recommendations remain unconnected.",
       "acceptance": [
         "tests/planner-core.test.mjs: actual progress and delay tests",
         "apps/fieldtrip/tests/domain.test.ts and tests/private-package.test.ts: explicit unknown route state and cutoff rules",
-        "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today route warning across browser projects; private V11 cutoff and return-departure check in Chromium",
+        "apps/fieldtrip/tests/e2e/workflows.spec.ts: Today external-directions link across browser projects, Chromium popup interaction, 44px mobile target, and route uncertainty checks; private V11 cutoff and return-departure check in Chromium",
         "evidence/screenshots/today-unknown-route.png: synthetic fixture only",
         "evidence/screenshots/today-return-check.png: synthetic Today view with route and return-service checks"
       ],

@@ -2760,6 +2760,25 @@ test.describe("private local acceptance (package path only)", () => {
     expect(await weatherRequestSummary(page)).toEqual({ count: 1, keys: ["daily", "forecast_days", "latitude", "longitude", "timezone"], locationAndForecastOnly: true })
   })
 
+  test("Today offers direct directions for the imported Hokkaido trip without claiming a verified path", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the private Hokkaido package path.")
+    await activate(page, page.locator(".mobile-nav button").nth(2))
+    const directions = page.locator(".today-directions-button")
+    await expect(directions).toBeVisible()
+    const destination = await directions.evaluate((element) => {
+      const anchor = element as HTMLAnchorElement
+      const url = new URL(anchor.href)
+      return {
+        host: url.hostname,
+        path: url.pathname,
+        target: anchor.target,
+        rel: anchor.rel,
+        hasDestination: Boolean(url.searchParams.get("destination")),
+      }
+    })
+    expect(destination).toEqual({ host: "www.google.com", path: "/maps/dir/", target: "_blank", rel: "noopener noreferrer", hasDestination: true })
+  })
+
   test("imports the user-supplied V11 package into local storage without promoting unknown data", async ({ page }) => {
     test.skip(!privatePackagePath, "Requires the private Hokkaido package path.")
     const dateChips = page.locator(".date-chip:not(.all-days)")
@@ -3680,12 +3699,41 @@ test("mobile sheet exposes one-handed Today actions without horizontal overflow"
   await activate(page, page.getByRole("button", { name: "Today" }))
   await expect(page.getByRole("heading", { name: "From here to what’s next" })).toBeVisible()
   await expect(page.getByRole("button", { name: "+15 min" })).toBeVisible()
+  const directions = page.getByRole("link", { name: "Open directions" })
+  await expect(directions).toBeVisible()
+  expect((await directions.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   expect(overflow).toBe(false)
   await page.screenshot({ path: "evidence/screenshots/mobile-today-390.png", fullPage: false })
   await page.setViewportSize({ width: 375, height: 812 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
   await page.screenshot({ path: "evidence/screenshots/mobile-today-375.png", fullPage: false })
+})
+
+test("Today exposes external directions for the next stop without changing route evidence", async ({ page }, testInfo) => {
+  await activate(page, page.getByRole("button", { name: "Today" }))
+  const directions = page.getByRole("link", { name: "Open directions" })
+  await expect(directions).toBeVisible()
+  await expect(directions).toHaveAttribute("target", "_blank")
+  await expect(directions).toHaveAttribute("rel", "noopener noreferrer")
+  const href = new URL(await directions.getAttribute("href") ?? "")
+  expect(href.origin).toBe("https://www.google.com")
+  expect(href.pathname).toBe("/maps/dir/")
+  expect(href.searchParams.get("destination")).toBe("45.52,-122.681")
+
+  if (testInfo.project.name === "chromium") {
+    await expect(page.locator(".map-status")).not.toContainText("Loading map")
+    await expect(page.locator(".toast-message")).toHaveCount(0)
+    await page.screenshot({ path: "evidence/screenshots/today-directions-desktop.png", fullPage: false })
+    const accessibility = await new AxeBuilder({ page }).include(".today-panel").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(accessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    await page.context().route("https://www.google.com/maps/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>Directions fixture</title>" }))
+    const popupPromise = page.waitForEvent("popup")
+    await activate(page, directions)
+    const popup = await popupPromise
+    await expect(popup).toHaveURL(href.href)
+    await popup.close()
+  }
 })
 
 test("mobile map itinerary sheet expands and collapses with keyboard controls", async ({ page, isMobile }) => {
