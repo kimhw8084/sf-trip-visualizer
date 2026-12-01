@@ -1,4 +1,4 @@
-import type { TransportMode } from "./model"
+import type { DayPlan, Place, TransportMode } from "./model"
 
 export const MLIT_RAIL_SOURCE_URL = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"
 export const MLIT_RAIL_LICENSE_URL = "https://nlftp.mlit.go.jp/ksj/other/agreement.html"
@@ -53,6 +53,14 @@ export interface MlitRailRouteCandidate {
   releaseThrough: string
   archiveSha256: string
   note: string
+}
+
+export interface MlitRailDayRouteCandidate {
+  legId: string
+  legLabel: string
+  originName: string
+  destinationName: string
+  candidate: MlitRailRouteCandidate
 }
 
 export type MlitRailMatch =
@@ -295,6 +303,28 @@ export function findMlitRailRouteCandidates(network: MlitRailNetwork, originName
 
   if (!result.length) return { status: "none", reason: "no-connected-geometry" }
   return { status: "matched", candidates: result.sort((left, right) => left.distanceKm - right.distanceKm || left.routeName.localeCompare(right.routeName, "ja")) }
+}
+
+export function findMlitRailDayRouteCandidates(network: MlitRailNetwork, day: Pick<DayPlan, "legs">, places: Place[]): MlitRailDayRouteCandidate[] {
+  const placesById = new Map(places.map((place) => [place.id, place]))
+  return day.legs.flatMap((leg) => {
+    if ((leg.mode !== "rail" && leg.mode !== "metro") || leg.segments.length !== 1) return []
+    const segment = leg.segments[0]
+    const origin = placesById.get(segment.fromPlaceId ?? "")
+    const destination = placesById.get(segment.toPlaceId ?? "")
+    if (!origin || !destination) return []
+    const originName = origin.localName ?? origin.name
+    const destinationName = destination.localName ?? destination.name
+    const match = findMlitRailRouteCandidates(network, originName, destinationName, leg.mode)
+    if (match.status !== "matched") return []
+    return match.candidates.map((candidate) => ({
+      legId: leg.id,
+      legLabel: leg.label,
+      originName,
+      destinationName,
+      candidate,
+    }))
+  })
 }
 
 export async function loadMlitSapporoRailNetwork(): Promise<MlitRailNetwork> {

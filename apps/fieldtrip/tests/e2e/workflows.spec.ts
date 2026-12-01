@@ -2851,6 +2851,134 @@ test.describe("private local acceptance (package path only)", () => {
     expect(imported).toEqual({ tripCount: 1, hasFirstRunDraft: false, days: 5, activities: 133, places: 65, sourceGeoJSONFeatures: 13, sourceRoutes: 85, unverifiedGeometry: 83, confirmedRoutes: 0, importedSublegs: 2, sublegsWithoutGeometry: 2, sublegsWithoutDuration: 2, mappedPlacesHaveExplicitPointType: true, mappedPlacesDoNotClaimEntrance: true, timetableReferences: 4, bookings: 13, bookedRecords: 0, confirmationCodes: 0 })
   })
 
+  test("day-level MLIT review finds V11 corridors and adds one only to a working scenario", async ({ page }) => {
+    test.skip(!privatePackagePath, "Requires the local Hokkaido V11 package path.")
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    if ((await page.locator(".language-button").innerText()).trim() === "EN") await activate(page, page.locator(".language-button"))
+
+    const before = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const scenarios = trip.scenarios as Array<Record<string, unknown>>
+      const baseline = scenarios.find((item) => item.id === trip.baseScenarioId)!
+      return { tripId: trip.id, baselineId: baseline.id, activeScenarioId: trip.activeScenarioId, baseline: JSON.stringify(baseline) }
+    })
+
+    let totalMatches = 0
+    let firstMatchDay = -1
+    let firstMatchLegId = ""
+    const dates = page.locator(".date-chip:not(.all-days)")
+    await expect(dates).toHaveCount(5)
+    for (let dayIndex = 0; dayIndex < await dates.count(); dayIndex += 1) {
+      await activate(page, dates.nth(dayIndex))
+      const review = page.getByTestId("mlit-day-review")
+      if (!await review.count()) continue
+      const toggle = review.getByRole("button", { name: "Check official rail corridors" })
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await activate(page, toggle)
+      await expect.poll(async () => await review.locator(".mlit-day-review-row").count() + await review.locator(".mlit-day-review-empty").count()).toBeGreaterThan(0)
+      const rows = review.locator(".mlit-day-review-row")
+      const matchesToday = await rows.count()
+      totalMatches += matchesToday
+      if (matchesToday > 0 && firstMatchDay < 0) {
+        firstMatchDay = dayIndex
+        firstMatchLegId = (await rows.first().getAttribute("data-leg-id")) ?? ""
+      }
+    }
+    expect(totalMatches).toBe(3)
+    expect(firstMatchLegId).not.toBe("")
+    const reviewAccessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(reviewAccessibility.violations.map((violation) => violation.id), JSON.stringify(reviewAccessibility.violations, null, 2)).toEqual([])
+
+    const reviewed = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === store.activeTripId)!
+      const baseline = (trip.scenarios as Array<Record<string, unknown>>).find((item) => item.id === trip.baseScenarioId)!
+      return { activeScenarioId: trip.activeScenarioId, baseline: JSON.stringify(baseline) }
+    })
+    expect(reviewed).toEqual({ activeScenarioId: before.activeScenarioId, baseline: before.baseline })
+
+    await activate(page, dates.nth(firstMatchDay))
+    const review = page.getByTestId("mlit-day-review")
+    const matchRow = review.locator(`.mlit-day-review-row[data-leg-id="${firstMatchLegId}"]`).first()
+    await expect(matchRow).toBeVisible()
+    const applyButton = matchRow.locator("button")
+    await expect(applyButton).toBeEnabled()
+    await activate(page, applyButton)
+    await expect(applyButton).toBeDisabled()
+    await expect(applyButton).toContainText("Added")
+    await expect(page.locator(".day-metrics > div").nth(1).locator("strong")).toHaveText("1")
+    await expect(page.locator(".scenario-select")).not.toHaveValue(before.baselineId)
+
+    const saved = await page.evaluate(async ({ tripId, baselineId, legId, expectedBaseline }) => {
+      const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+        const request = indexedDB.open("fieldtrip-v1")
+        request.onsuccess = () => resolveDb(request.result)
+        request.onerror = () => rejectDb(request.error)
+      })
+      const store = await new Promise<Record<string, unknown>>((resolveStore, rejectStore) => {
+        const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+        request.onsuccess = () => resolveStore(request.result as Record<string, unknown>)
+        request.onerror = () => rejectStore(request.error)
+      })
+      db.close()
+      const trip = (store.trips as Array<Record<string, unknown>>).find((item) => item.id === tripId)!
+      const scenarios = trip.scenarios as Array<Record<string, unknown>>
+      const baseline = scenarios.find((item) => item.id === baselineId)!
+      const active = scenarios.find((item) => item.id === trip.activeScenarioId)!
+      const baselineLeg = (baseline.days as Array<{ legs: Array<Record<string, unknown>> }>).flatMap((day) => day.legs).find((item) => item.id === legId)!
+      const activeLeg = (active.days as Array<{ legs: Array<Record<string, unknown>> }>).flatMap((day) => day.legs).find((item) => item.id === legId)!
+      const segment = (activeLeg.segments as Array<Record<string, unknown>>).find((item) => item.id === `mlit-rail-reference:${legId}`)!
+      return {
+        baselineUnchanged: JSON.stringify(baseline) === expectedBaseline,
+        baselineImmutable: baseline.immutable,
+        baselineGeometry: baselineLeg.geometryQuality,
+        activeGeometry: activeLeg.geometryQuality,
+        segmentGeometry: segment.geometryQuality,
+        departure: segment.departure,
+        arrival: segment.arrival,
+        durationMinutes: segment.durationMinutes,
+        durationStatus: segment.durationStatus,
+        sourceUrl: segment.sourceUrl,
+        evidenceStatus: (trip.evidence as Array<Record<string, unknown>>).find((item) => item.field === "transport_geometry" && item.sourceName === segment.sourceName)?.status,
+      }
+    }, { tripId: before.tripId, baselineId: before.baselineId, legId: firstMatchLegId, expectedBaseline: before.baseline })
+    expect(saved).toMatchObject({
+      baselineUnchanged: true,
+      baselineImmutable: true,
+      baselineGeometry: "unknown",
+      activeGeometry: "reference",
+      segmentGeometry: "reference",
+      departure: null,
+      arrival: null,
+      durationMinutes: null,
+      durationStatus: "unknown",
+      sourceUrl: "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+      evidenceStatus: "unverified",
+    })
+    expect(await page.locator(".mlit-day-review-row").first().getByRole("button", { name: /Added/ }).isEnabled()).toBe(false)
+  })
+
   test("official MLIT rail corridors stay local and apply only to an editable scenario", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath, "Requires the local Hokkaido V11 package path.")
     test.setTimeout(120_000)

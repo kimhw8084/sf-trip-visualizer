@@ -25,6 +25,7 @@ import { addTrip, loadOfflineMapPack, loadStore, loadUndoHistory, OfflineMapPack
 import { sha256Blob } from "@/lib/hash"
 import { requestValhallaRouteReference, valhallaRouteUrl, type ValhallaTravelModel } from "@/domain/valhalla"
 import { MLIT_RAIL_ATTRIBUTION, MLIT_RAIL_LICENSE_URL, MLIT_RAIL_SOURCE_URL, normalizeMlitStationName, type MlitRailRouteCandidate } from "@/domain/mlit-rail"
+import { MlitRailDayReview } from "@/components/MlitRailDayReview"
 import { openMeteoAttributionUrl, openMeteoLicenseUrl, openMeteoTermsUrl, weatherCondition, weatherUnavailableCopy, weatherUnavailableReason, type WeatherLookup } from "@/domain/weather"
 import { fetchOpenMeteoForecastDay } from "@/services/open-meteo"
 import { buildOperatorSchedule, operatorScheduleInputFor, type OperatorScheduleInput } from "@/domain/operator-schedule"
@@ -1619,6 +1620,10 @@ export default function App() {
               <div><strong>{selectedDay.legs.filter((leg) => leg.segments.some((segment) => segment.geometry)).length}</strong><span>{activeTrip.locale === "ko" ? "경로 참조" : "route refs"}</span></div>
               <div><strong>{schedule.issues.filter((issue) => issue.severity === "blocking").length + schedule.issues.filter((issue) => issue.severity === "unknown").length}</strong><span>{t("gaps")}</span></div>
             </div>
+            <MlitRailDayReview day={selectedDay} places={activeTrip.places} locale={activeTrip.locale} immutable={scenario.immutable} onApply={(legId, candidate) => {
+              const leg = selectedDay.legs.find((item) => item.id === legId)
+              return leg ? saveMlitRailReference(selectedDay.id, { kind: "leg", leg }, candidate) : false
+            }} />
             <details className="readiness-panel">
               <summary>
                 <span className="readiness-title"><CircleHelp size={14} /> {t("issues")}</span>

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { unzipSync, strFromU8 } from "fflate"
 import { describe, expect, it } from "vitest"
-import { findMlitRailRouteCandidates, normalizeMlitStationName, type MlitRailNetwork } from "../src/domain/mlit-rail"
+import { findMlitRailDayRouteCandidates, findMlitRailRouteCandidates, normalizeMlitStationName, type MlitRailNetwork } from "../src/domain/mlit-rail"
 import { importHokkaidoTripZip } from "../src/domain/fieldtrip-interchange"
 
 const fixture: MlitRailNetwork = {
@@ -97,6 +97,7 @@ describe("official MLIT rail corridor matching", () => {
     const importedTrip = importHokkaidoTripZip(bytes)
     const baseline = importedTrip.scenarios.find((scenario) => scenario.id === importedTrip.baseScenarioId)!
     const activities = baseline.days.flatMap((day) => day.activities)
+    const dayMatches = baseline.days.flatMap((day) => findMlitRailDayRouteCandidates(network, day, importedTrip.places))
     const modeCounts = Object.fromEntries([...new Set(activities.map((activity) => activity.transport?.mode ?? "none"))].map((mode) => [mode, activities.filter((activity) => (activity.transport?.mode ?? "none") === mode).length]))
     const legCounts = Object.fromEntries([...new Set(baseline.days.flatMap((day) => day.legs.map((leg) => leg.mode)))].map((mode) => [mode, baseline.days.flatMap((day) => day.legs).filter((leg) => leg.mode === mode).length]))
     const importedRailCandidates = baseline.days.flatMap((day) => day.legs).flatMap((leg) => {
@@ -112,6 +113,8 @@ describe("official MLIT rail corridor matching", () => {
     expect(modeCounts).toMatchObject({ none: 50, rail: 7, walk: 63, bus: 6, metro: 3, ropeway: 2, shuttle: 2 })
     expect(legCounts).toMatchObject({ rail: 7, walk: 73, bus: 6, metro: 3, ropeway: 2, shuttle: 2 })
     expect(importedRailCandidates).toHaveLength(3)
+    expect(dayMatches).toHaveLength(3)
+    expect(new Set(dayMatches.map((match) => match.candidate.routeName))).toEqual(new Set(["千歳線", "函館線"]))
     expect(new Set(importedRailCandidates.map((item) => item.candidate.routeName))).toEqual(new Set(["千歳線", "函館線"]))
     expect(importedRailCandidates.every(({ segment }) => segment.geometry === null && segment.geometryQuality === "unknown" && segment.durationMinutes === null)).toBe(true)
   })

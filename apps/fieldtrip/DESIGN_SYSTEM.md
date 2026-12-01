@@ -39,6 +39,8 @@ Booking and cost totals use compact rules and inline empty states; reserve borde
 
 Today places a full-width, at least 44px external-directions action beside the next planned stop, ahead of progress controls. Preserve the route or connection warning above it; opening a map provider never changes Fieldtrip geometry, timing, or live-service status. Verify the link target and mobile touch size in browser tests.
 
+Official rail matching is a per-day review that opens on demand and uses only the bundled local dataset. List exact station/line/operator matches with source, license and release freshness. A match is corridor infrastructure geometry, not an operated route: keep service, departure, arrival, duration and access unknown. The user applies each choice to a working scenario; never merge it into the immutable baseline or overwrite an existing geometry reference. Keep day numbers neutral and high contrast; use the day accent on the number ring and route mark instead of coloring small text.
+
 Booking rows keep title, kind, status and provider visible at a glance. Keep private notes and source links behind a native disclosure so they are available without crowding the list; show primary and alternative HTTPS sources as separate actions, and preserve newlines in imported booking instructions. Never promote an imported quote or pre-request candidate to a confirmed reservation.
 
 ## Feedback and motion
