@@ -15,6 +15,7 @@ const MAX_ENTRIES = 100
 const supportedSourceFiles = new Set([
   "trip.json", "itinerary.json", "places.json", "places.geojson", "routes.json", "route_audit.json",
   "transport.json", "evidence.json", "activity_runbook.json", "family.json", "alternatives.json",
+  "README_V16_71.md", "V16_71_SOURCE_MANIFEST.json", "booking_action71.csv", "route_query_queue71.csv", "route_endpoints69.csv",
   "preflight_tasks.json", "open_items.json", "reservations.json", "costs.json", "place_guides.json",
   "hotel_quotes.json", "meal_cards.json", "r4_rail_reference.json", "r7_ticket_options.json",
   "final_model.json", "README.md", "ITINERARY.md", "ITINERARY_FINAL.md",

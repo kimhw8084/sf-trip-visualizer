@@ -13,6 +13,7 @@ import { seedPortlandFamilyTrip } from "./portland-family-fixture"
 
 const privatePackagePath = process.env.FIELDTRIP_PRIVATE_PACKAGE
 const latestResearchPackagePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_LATEST_PACKAGE
+const privateExecutionReferencePath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V16_71_REFERENCE
 const latestFieldBookPath = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_FIELD_BOOK
 const latestFieldBookPackagePath = latestFieldBookPath?.toLowerCase().endsWith(".zip") ? latestFieldBookPath : undefined
 const privateHokkaidoV4Path = process.env.FIELDTRIP_PRIVATE_HOKKAIDO_V4
@@ -154,6 +155,30 @@ async function privateStoreSnapshot(page: Page) {
     }
   }).sort((left, right) => left.activityCount - right.activityCount || left.placeCount - right.placeCount)
   return { json, hash: createHash("sha256").update(json).digest("hex"), summary }
+}
+
+async function privatePlanFingerprint(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
+      const request = indexedDB.open("fieldtrip-v1")
+      request.onsuccess = () => resolveDb(request.result)
+      request.onerror = () => rejectDb(request.error)
+    })
+    const trip = await new Promise<Record<string, unknown>>((resolveTrip, rejectTrip) => {
+      const request = db.transaction("stores", "readonly").objectStore("stores").get("root")
+      request.onsuccess = () => {
+        const store = request.result as { activeTripId: string; trips: Array<Record<string, unknown>> }
+        resolveTrip(store.trips.find((item) => item.id === store.activeTripId)!)
+      }
+      request.onerror = () => rejectTrip(request.error)
+    })
+    db.close()
+    const activePlan = { ...trip }
+    delete activePlan.sourceBundles
+    const bytes = new TextEncoder().encode(JSON.stringify(activePlan))
+    const digest = await crypto.subtle.digest("SHA-256", bytes)
+    return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
+  })
 }
 
 function varint(value: number) {
@@ -1897,6 +1922,80 @@ test("local GTFS shapes stay on device and attach a dated schedule reference to 
 })
 
 test.describe("private local acceptance (package path only)", () => {
+  test("attaches V16.71 action and route-check rows without changing the Japan plan", async ({ page }, testInfo) => {
+    test.skip(!privatePackagePath || !privateExecutionReferencePath, "Requires local V11 and V16.71 source-slice paths.")
+    test.setTimeout(120_000)
+    const before = await privateStoreSnapshot(page)
+    const beforePlan = await privatePlanFingerprint(page)
+
+    await activate(page, page.locator(".mobile-nav button").nth(4))
+    await activate(page, page.getByRole("button", { name: "원본 파일 추가" }))
+    await page.locator('input[aria-label="원본 자료 추가"]').setInputFiles(resolve(privateExecutionReferencePath!))
+    await expect(page.locator(".toast-message")).toContainText(/원본 파일 5개.*첨부했습니다/)
+    const viewport = testInfo.project.name === "mobile-webkit"
+      ? { width: 390, height: 844 }
+      : testInfo.project.name === "tablet-webkit"
+        ? { width: 810, height: 1080 }
+        : { width: 1440, height: 900 }
+    await page.setViewportSize(viewport)
+
+    const bookingFile = page.locator(".source-file-toggle").filter({ hasText: /booking_action71\.csv/ })
+    await expect(bookingFile).toBeVisible()
+    await activate(page, bookingFile)
+    const bookingPreview = page.getByTestId("hokkaido-execution-preview-booking-actions")
+    await expect(bookingPreview).toBeVisible()
+    await expect(bookingPreview.locator(".execution-reference-list > li")).toHaveCount(6)
+    await expect(bookingPreview).toContainText("Fieldtrip 예약과 확인 상태는 바뀌지 않았습니다.")
+    const bookingAccessibility = await new AxeBuilder({ page }).include(".hokkaido-execution-preview").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(bookingAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    const capturePrivateReview = process.env.FIELDTRIP_PRIVATE_VISUAL_REVIEW === "1" && testInfo.project.name === "chromium"
+    if (capturePrivateReview) {
+      await expect(page.locator(".toast-message")).toHaveCount(0)
+      await page.screenshot({ path: "/tmp/fieldtrip-v16-71-booking-actions-private-desktop.png" })
+    }
+
+    const routeFile = page.locator(".source-file-toggle").filter({ hasText: /route_query_queue71\.csv/ })
+    await expect(routeFile).toBeVisible()
+    await activate(page, routeFile)
+    const routePreview = page.getByTestId("hokkaido-execution-preview-route-checks")
+    await expect(routePreview.locator(".execution-reference-list > li")).toHaveCount(25)
+    await expect(routePreview).toContainText("이 릴리스의 경로 선형 필드는 모두 없음으로 표시됩니다. 지도 경로를 추가하지 않았습니다.")
+    await expect(routePreview).toContainText("일정, 시간, 지도 선형은 바뀌지 않았습니다.")
+    const routeAccessibility = await new AxeBuilder({ page }).include(".hokkaido-execution-preview").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(routeAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    if (capturePrivateReview) {
+      await expect(page.locator(".toast-message")).toHaveCount(0)
+      await page.screenshot({ path: "/tmp/fieldtrip-v16-71-route-checks-desktop-private.png" })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(routePreview).toBeVisible()
+      await page.screenshot({ path: "/tmp/fieldtrip-v16-71-route-checks-mobile-private.png" })
+    }
+
+    const endpointFile = page.locator(".source-file-toggle").filter({ hasText: /route_endpoints69\.csv/ })
+    await expect(endpointFile).toBeVisible()
+    await activate(page, endpointFile)
+    const endpointPreview = page.getByTestId("hokkaido-execution-preview-endpoint-candidates")
+    await expect(endpointPreview.locator(".execution-reference-list > li")).toHaveCount(7)
+    await expect(endpointPreview).toContainText("장소 핀, 출입구, 경로 선형은 바뀌지 않았습니다.")
+    await activate(page, endpointPreview.locator(".execution-reference-row summary").first())
+    const firstEndpointRow = endpointPreview.locator(".execution-reference-row").first()
+    await expect(firstEndpointRow).toHaveAttribute("open", "")
+    await expect(firstEndpointRow.locator(".execution-reference-fields")).toBeVisible()
+    await expect(firstEndpointRow.locator(".execution-reference-fields dt").filter({ hasText: /^출발 위도$/ })).toBeVisible()
+    if (capturePrivateReview) await page.screenshot({ path: "/tmp/fieldtrip-v16-71-endpoint-candidates-mobile-private.png" })
+    const endpointAccessibility = await new AxeBuilder({ page }).include(".hokkaido-execution-preview").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(endpointAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+
+    const accessibility = await new AxeBuilder({ page }).include(".hokkaido-execution-preview").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+    expect(accessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, targets: violation.nodes.map((node) => node.target) }))).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+    const after = await privateStoreSnapshot(page)
+    expect(await privatePlanFingerprint(page)).toBe(beforePlan)
+    expect(after.summary[0]?.sourceBundleCount).toBe((before.summary[0]?.sourceBundleCount ?? 0) + 1)
+    expect(basemapRequestCount(page)).toBe(0)
+  })
+
   test("imports the latest private Hokkaido research ZIP and exposes its field index", async ({ page }, testInfo) => {
     test.skip(!latestResearchPackagePath, "Requires the latest local Hokkaido research package path.")
     test.setTimeout(120_000)

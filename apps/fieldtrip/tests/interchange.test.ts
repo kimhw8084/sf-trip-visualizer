@@ -169,6 +169,29 @@ describe("interchange trip package import", () => {
     expect(repeated.trip.sourceBundles).toHaveLength(1)
   })
 
+  it("attaches a compact V16.71 reference slice without merging actions or route checks", () => {
+    const trip = importV11TripZip(packageBytes())
+    const baseline = trip.scenarios[0]
+    const files = {
+      "README_V16_71.md": strToU8("Execution release reference; source-only."),
+      "V16_71_SOURCE_MANIFEST.json": strToU8(JSON.stringify({ originalArchiveSha256: "a".repeat(64) })),
+      "booking_action71.csv": strToU8("slot_id,target,state\naction-1,Sample booking,NOT_SENT_NOT_CONFIRMED"),
+      "route_query_queue71.csv": strToU8("day,row,activity,planned_mode,origin,destination,v1671_fact,v1671_source,v1671_scope,v1671_geometry,v1671_travel_date\n1,1,Sample ride,rail,Station A,Station B,Unknown,source-1,Reference only,NO,"),
+      "route_endpoints69.csv": strToU8("id,origin,destination,origin_lat,origin_lon,dest_lat,dest_lon,quality,origin_source,destination_source\nroute-1,Station A,Station B,45,141,46,142,Candidate only,source-a,source-b"),
+    }
+    const reference = zipSync(files)
+
+    const attached = attachV11ReferencePackage(trip, reference, "V16.71 review slice.zip", "2026-12-01T12:00:00.000Z")
+    expect(attached).toMatchObject({ addedFiles: 5, skippedFiles: 0, alreadyAttached: false })
+    expect(attached.trip.scenarios[0]).toBe(baseline)
+    expect(attached.trip.places).toBe(trip.places)
+    expect(attached.trip.bookings).toBe(trip.bookings)
+    expect(attached.trip.sourceBundles?.[0]?.files.map((file) => file.file).sort()).toEqual([
+      "README_V16_71.md", "V16_71_SOURCE_MANIFEST.json", "booking_action71.csv", "route_endpoints69.csv", "route_query_queue71.csv",
+    ])
+    expect(appStoreSchema.safeParse({ schemaVersion: 1, activeTripId: trip.id, trips: [attached.trip] }).success).toBe(true)
+  })
+
   it("attaches a valid PDF privately without changing the trip plan and deduplicates it", () => {
     const trip = importV11TripZip(packageBytes())
     const baseline = trip.scenarios.find((item) => item.id === trip.baseScenarioId)!
