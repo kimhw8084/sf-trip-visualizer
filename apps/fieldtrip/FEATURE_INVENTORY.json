@@ -566,14 +566,12 @@
       ],
       "baselineBehavior": "Legacy main-only Pages deployment depends on the canonical pipeline, release evidence, asset-rights checks and security/privacy gates.",
       "decision": "preserve legacy deployment; replace candidate deployment later",
-      "migration": "New app lives under apps/fieldtrip on branch codex/fieldtrip-v3. No public candidate release or main merge is performed; private trip details and bookings are absent from source and committed screenshots. Legacy owner-only HTTPS Site version 6 remains unchanged. Candidate owner-only Site version 10 is deployed from isolated Sites source commit 91b3e6077955f84a1b0aa66b04b1d91da46cb449 using app build/test SHA 1cd6b76ccae0c81e02e22748efd130c3b2527758. Its archive contains static app assets and public rail reference data only; trip and map data remain in browser IndexedDB. The pre-existing owner-browser local trip was left untouched. Family access and a real family HTTPS sync endpoint are not configured.",
+      "migration": "Legacy release and owner-only Site version 6 remain unchanged. Candidate Site version 11 is live from Site source commit 9727550a9ee611e725f1df86b4ea0dcece7c6c6d, built from app source/test SHA 483795f0b421fbccf49268b42c1f7588199553ba. The 25-file static archive contains app assets, public rail data and licensed glyph assets only. Browser verification confirms the wrapping fixed-event textarea in the refreshed owner preview and preserved the existing local trip without edits. Site audience remains one owner and zero external visitors; Site version 7 is the rollback point. No private trip or map pack was deployed, no family access or real HTTPS sync endpoint is configured, and there was no public candidate release, production cutover or main merge.",
       "acceptance": [
-        "legacy pipeline fast PASS at the reference SHA",
-        "owner-private HTTPS preview verified with no trip data deployed",
-        "no public candidate release or production cutover",
-        "production migration/rollback approval pending"
+        "Site version 11 owner-only deploy succeeded and the live browser reloaded the current build while preserving local trip state; see evidence/site-preview-483795f-2026-12-01.json",
+        "Upstream GitHub main, legacy Site version 6 and the legacy release workflow remain unchanged; no family audience or public access was added"
       ],
-      "status": "legacy preserved; private app v10 verified; owner-local trip and regional map persist; family access and sync pending"
+      "status": "legacy preserved; private app v11 verified; owner-local trip and regional map persist; family access and sync pending"
     },
     {
       "id": "TRIP-023",
@@ -658,12 +656,12 @@
     "legacyPlannerJavaScript": "19 passed",
     "candidateTestedCommit": "483795f0b421fbccf49268b42c1f7588199553ba",
     "candidateTestedTree": "cfc5fbb91d406b4ca71bda94d22e74eaa8add8a2",
-    "candidateSiteVersion": 10,
-    "candidateSiteVersionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_85beb32379048191a699563d1cd7bb83",
-    "candidateSiteSourceCommit": "91b3e6077955f84a1b0aa66b04b1d91da46cb449",
-    "candidateSiteDeploymentId": "appgdep_6b0e5f4b6b708191b3e7c90d888cb9bc",
-    "candidateSiteEvidence": "evidence/operator-schedule-1cd6b76-2026-12-01.json",
-    "candidateSiteLiveSmoke": "At Site version 10 the deployed owner-private app reloaded and its map canvas and offline regional renderer initialized. The browser's existing local trip was not edited or included in the deployment. The synthetic 390x844 Plan view was screenshot-reviewed after removing the hidden map-only route tray. The archive contains static app output and public rail data only; family access and sync are not configured.",
+    "candidateSiteVersion": 11,
+    "candidateSiteVersionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_b5c84102898c8191ad158355e6bbeab9",
+    "candidateSiteSourceCommit": "9727550a9ee611e725f1df86b4ea0dcece7c6c6d",
+    "candidateSiteDeploymentId": "appgdep_6b0e71cbe3f08191943890e37dcb9915",
+    "candidateSiteEvidence": "evidence/site-preview-483795f-2026-12-01.json",
+    "candidateSiteLiveSmoke": "Site version 11 was deployed owner-only from Site source commit 9727550a9ee611e725f1df86b4ea0dcece7c6c6d using app source/test SHA 483795f0b421fbccf49268b42c1f7588199553ba. After refresh the live fixed-event editor rendered its long reason in a wrapping textarea, and the pre-existing browser-local trip persisted without edits. The audience remains one owner and zero external visitors. The 25-file static archive contains no trip, booking, private map pack, private photo or credential. Site version 7 remains the saved rollback point.",
     "candidateAppTree": "d96263ac2c39b261be4319925ca3c47029315c95",
     "candidateSourceTree": "a43e08aa40ae4ff23341b987aca59635f32a5819",
     "candidateTestTree": "5da0d5c485f4df13bee6303540a73f2a9953c11a",
@@ -677,16 +675,16 @@
     "candidateRegionalMapSupplementalEvidence": "evidence/qualification-483795f-2026-12-01.json",
     "candidatePerformance": "At exact root code/test SHA 1cd6b76ccae0c81e02e22748efd130c3b2527758, seven fresh neutral empty-trip contexts measured Chromium desktop app-ready p50/p95 103/186 ms and map-ready 902/922 ms; iPhone 13 WebKit emulation app-ready 103/112 ms and map-ready 894/917 ms. MapCanvas transfer was 301904/302150 B and total JavaScript transfer was 701316/1017766 B (desktop/mobile). External basemaps were blocked and no throttling was applied. Raw evidence: evidence/performance-smoke-1cd6b76-2026-12-01.json. Host smoke only; physical-device, low-bandwidth, and enforced-budget qualification remain open.",
     "candidatePerformancePrior": "At prior exact code SHA 8fa4b220710869a3548f804e4a5a428d62805f9c, seven fresh empty-trip contexts measured Chromium desktop app-ready p50/p95 94/204 ms and map-ready 893/897 ms; iPhone 13 WebKit emulation app-ready 117/153 ms and map-ready 911/961 ms. MapCanvas transfer was 301904/302150 B and total JavaScript transfer was 698380/1014823 B (desktop/mobile). Basemaps were blocked and no throttling was applied. Raw evidence is in evidence/qualification-map-timeline-8fa4b22-2026-12-01.json.",
-    "candidateDesignReview": "At exact root source/test SHA 483795f0b421fbccf49268b42c1f7588199553ba, the populated V11 mobile map-point inspector at 390x844 was captured and reviewed. Long imported fixed-event context now wraps to two readable lines. The current Hokkaido offline regional map screen was captured and reviewed at 1440x900 and 390x844; private captures were deleted from /tmp. All five map-point browser projects pass axe WCAG 2.2 AA. The predecessor full browser matrix and previous iPhone/WebKit screenshot review remain recorded at SHA 1fcb554f1606f4a2d474182490b56cd5e2a45c8e; physical iPhone/iPad and manual VoiceOver remain outstanding.",
+    "candidateDesignReview": "At exact root source/test SHA 483795f0b421fbccf49268b42c1f7588199553ba, the populated V11 mobile map-point inspector at 390x844 was captured and reviewed. Long imported fixed-event context now wraps to two readable lines. The current Hokkaido offline regional map screen was captured and reviewed at 1440x900 and 390x844; private captures were deleted from /tmp. All five map-point browser projects pass axe WCAG 2.2 AA. The predecessor full browser matrix and previous iPhone/WebKit screenshot review remain recorded at SHA 1fcb554f1606f4a2d474182490b56cd5e2a45c8e; physical iPhone/iPad and manual VoiceOver remain outstanding. The owner-only Site version 11 was refreshed in the live browser; the new wrapping fixed-reason textarea rendered and the pre-existing local trip persisted without edits. Exact deployment evidence: evidence/site-preview-483795f-2026-12-01.json.",
     "legacyFullQualification": "At exact upstream main SHA b6be80c93c47a8d3341be9b15ed0d24e69508e4a and tree 8d7e632b3e502b5a6bcb40603730ff8807bf2b59, the clean detached clone passed the canonical qualification pipeline on Python 3.11.18: 24 of 25 components PASS, zero FAIL, and gate5_field_quality VERIFY_REQUIRED. The remaining external checks are native Safari, a real iPhone/iPad, and independent candidate-bound visual/usability review. This local macOS result does not replace hosted CI or those external checks.",
     "legacyFullQualificationEvidence": "evidence/legacy-main-qualification-b6be80-2026-11-29.json",
     "candidateQ1toQ8": "Not all gates are met. At exact root SHA 483795f0b421fbccf49268b42c1f7588199553ba, build, lint, typecheck, audit, and the local V11/V4 unit suite pass (91 passed, 1 conditional skip). Focused V11 map acceptance passes all 5 map-point browser projects and the Chromium-only network-disabled regional pack test (6 passed, 4 intentional skips, 0 failures). The full V11/V4 browser matrix remains separately qualified at predecessor SHA 1fcb554f1606f4a2d474182490b56cd5e2a45c8e. All 85 V11 route records remain not_verified; transport geometry, venue hours, booking confirmation and family-access facts were not inferred. Family access, secure HTTPS sync, physical-device qualification, provider/operator facts and final Hokkaido source reconciliation remain open. Exact evidence: evidence/qualification-483795f-2026-12-01.json.",
     "candidatePerformanceEvidence": "evidence/performance-smoke-1cd6b76-2026-12-01.json",
     "operatorScheduleEvidence": "evidence/operator-schedule-1cd6b76-2026-12-01.json",
-    "candidateSiteArchiveSha256": "0edd8317a06837b78021c9299de196ac191a2373d2517def8c52f0ae9a6d0be1",
-    "candidateSiteArchiveStoredContentHash": "sha256:30eb16390f9bcdd73a062b42974d8c983f69ab5927be06cb91f590184051037d",
+    "candidateSiteArchiveSha256": "6fc96d81c3f95f3eaa2bf3701cbea18ff00a5d77f9b429c2b3e8eb3223a0e0cb",
+    "candidateSiteArchiveStoredContentHash": "sha256:45c364253981618c9f658144938bb526dac0ae3e548ca703e9dd26c99b99493a",
     "candidateSiteArchiveBytes": 3123200,
-    "candidateSiteAppBuildCommit": "1cd6b76ccae0c81e02e22748efd130c3b2527758",
+    "candidateSiteAppBuildCommit": "483795f0b421fbccf49268b42c1f7588199553ba",
     "candidateQualificationEvidence": "evidence/qualification-483795f-2026-12-01.json"
   }
 }
