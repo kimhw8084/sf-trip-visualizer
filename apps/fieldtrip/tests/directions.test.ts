@@ -69,6 +69,18 @@ describe("external directions", () => {
     expect(url.searchParams.get("destination")).toBe("新千歳空港")
   })
 
+  it("uses a place name when a typed point has no coordinate-field evidence", () => {
+    const destination = place({
+      name: "Airport terminal",
+      localName: "新千歳空港",
+      coordinate: [141.69, 42.78],
+      coordinateKind: "representative_point",
+    })
+    const url = new URL(buildDirectionsUrl(activity(), destination, trip([destination]), "2027-02-09"))
+
+    expect(url.searchParams.get("destination")).toBe("新千歳空港")
+  })
+
   it("preserves explicit HTTPS directions and ignores non-HTTPS custom URLs", () => {
     const destination = place()
     const tripValue = trip([destination])

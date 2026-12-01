@@ -13,7 +13,7 @@ function safeHttpsUrl(value: string | null | undefined): string | null {
 function hasUsableCoordinate(place: Place | undefined, visitDate: string): boolean {
   if (!place?.coordinate || !place.coordinateKind) return false
   const evidence = place.evidence.find((item) => item.field === "coordinate")
-  if (!evidence) return true
+  if (!evidence || (!evidence.sourceName?.trim() && !evidence.sourceUrl)) return false
   if (["stale", "conflict", "unknown"].includes(evidence.status)) return false
   if (evidence.validUntil && visitDate > evidence.validUntil.slice(0, 10)) return false
   return true

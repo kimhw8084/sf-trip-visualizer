@@ -2787,7 +2787,8 @@ test.describe("private local acceptance (package path only)", () => {
       const evidence = (place?.evidence as Array<Record<string, unknown>> | undefined)?.find((item) => item.field === "coordinate")
       const validUntil = typeof evidence?.validUntil === "string" ? evidence.validUntil.slice(0, 10) : null
       const visitDate = String(day.date)
-      const usableCoordinate = Boolean(coordinate && place?.coordinateKind && evidence && !["stale", "conflict", "unknown"].includes(String(evidence.status)) && (!validUntil || visitDate <= validUntil))
+      const coordinateHasSource = Boolean(evidence && ((typeof evidence.sourceName === "string" && evidence.sourceName.trim()) || evidence.sourceUrl))
+      const usableCoordinate = Boolean(coordinate && place?.coordinateKind && coordinateHasSource && !["stale", "conflict", "unknown"].includes(String(evidence?.status)) && (!validUntil || visitDate <= validUntil))
       const label = String(place?.address || place?.localName || place?.name || activity.localTitle || activity.title || "")
       const anchor = document.querySelector<HTMLAnchorElement>(".today-directions-button")!
       const url = new URL(anchor.href)
