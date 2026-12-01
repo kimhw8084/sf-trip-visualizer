@@ -5,6 +5,7 @@ import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import { PMTiles, Protocol } from "pmtiles"
 import type { Feature, FeatureCollection, LineString, Point as GeoJSONPoint } from "geojson"
 import type { DayPlan, Place } from "@/domain/model"
+import { selectedRouteCoordinates, type MapCoordinate } from "@/domain/map-camera"
 import { connectionTiming } from "@/domain/schedule"
 import type { OfflineMapPack } from "@/lib/database"
 import { IndexedDbPackSource } from "@/lib/offline-pmtiles"
@@ -89,6 +90,7 @@ function routeGeoJson(days: DayPlan[], selectedLegId: string | null, selectedAct
 
 function collisionSafeLabelAnchor(map: MapLibreMap | undefined, anchor: [number, number], before: [number, number], after: [number, number], places: Place[], label: string): [number, number] {
   if (!map) return anchor
+  const mapRect = map.getContainer().getBoundingClientRect()
   const center = map.project(anchor)
   const beforePoint = map.project(before)
   const afterPoint = map.project(after)
@@ -97,22 +99,32 @@ function collisionSafeLabelAnchor(map: MapLibreMap | undefined, anchor: [number,
   const length = Math.hypot(dx, dy) || 1
   const normalX = -dy / length
   const normalY = dx / length
-  const halfWidth = Math.min(142, Math.max(48, Math.max(...label.split("\n").map((line) => line.length)) * 3.2))
+  const halfWidth = Math.min(116, Math.max(60, Math.max(...label.split("\n").map((line) => line.length)) * 3.2))
+  const halfHeight = 24
   const placeOffsets = collisionOffsets(map, places)
   const markerPoints = places.map((place, index) => {
     const position = map.project(place.coordinate!)
     return new MapPoint(position.x + placeOffsets[index][0], position.y + placeOffsets[index][1])
   })
-  const offsets = [44, -44, 64, -64]
+  const overlayBoxes = [".map-top-controls", ".map-provider-note", ".map-status", ".map-route-tray", ".time-scrubber", ".map-focus-button", ".maplibregl-ctrl-top-right", ".maplibregl-ctrl-bottom-right", "#plan-pane"]
+    .flatMap((selector) => {
+      const element = document.querySelector<HTMLElement>(selector)
+      if (!element || getComputedStyle(element).display === "none" || getComputedStyle(element).visibility === "hidden") return []
+      const bounds = element.getBoundingClientRect()
+      if (bounds.width === 0 || bounds.height === 0) return []
+      return [{ left: bounds.left - mapRect.left, right: bounds.right - mapRect.left, top: bounds.top - mapRect.top, bottom: bounds.bottom - mapRect.top }]
+    })
+  const offsets = [48, -48, 72, -72, 96, -96, 120, -120]
   const score = (offset: number) => {
     const x = center.x + normalX * offset
     const y = center.y + normalY * offset
-    if (!markerPoints.length) return 0
-    return Math.min(...markerPoints.map((marker) => {
+    const overlayPenalty = overlayBoxes.some((box) => x + halfWidth >= box.left && x - halfWidth <= box.right && y + halfHeight >= box.top && y - halfHeight <= box.bottom) ? 10_000 : 0
+    const markerClearance = markerPoints.length ? Math.min(...markerPoints.map((marker) => {
       const gapX = Math.max(0, Math.abs(marker.x - x) - halfWidth)
-      const gapY = Math.max(0, Math.abs(marker.y - y) - 16)
+      const gapY = Math.max(0, Math.abs(marker.y - y) - halfHeight)
       return Math.hypot(gapX, gapY) - 22
-    }))
+    })) : 0
+    return markerClearance - overlayPenalty
   }
   const offset = offsets.reduce((best, candidate) => score(candidate) > score(best) ? candidate : best)
   return map.unproject(new MapPoint(center.x + normalX * offset, center.y + normalY * offset)).toArray()
@@ -177,6 +189,83 @@ function routeLabelGeoJson(days: DayPlan[], map: MapLibreMap | undefined, select
     }
   }
   return { type: "FeatureCollection", features } as FeatureCollection<GeoJSONPoint>
+}
+
+function syncRouteLabelMarker(
+  map: MapLibreMap,
+  markerRef: { current: Marker | null },
+  days: DayPlan[],
+  selectedLegId: string | null,
+  selectedActivityId: string | null,
+  places: Place[],
+) {
+  const feature = routeLabelGeoJson(days, map, selectedLegId, selectedActivityId, places).features[0]
+  if (!feature || feature.geometry.type !== "Point" || !feature.properties) {
+    markerRef.current?.remove()
+    markerRef.current = null
+    return
+  }
+
+  const [longitude, latitude] = feature.geometry.coordinates
+  const label = String(feature.properties.label ?? "")
+  const color = String(feature.properties.color ?? "#202326")
+  let marker = markerRef.current
+  let element = marker?.getElement()
+  const needsAdd = !marker || !element
+  if (!marker || !element) {
+    element = document.createElement("div")
+    element.className = "map-route-label"
+    element.dataset.testid = "map-selected-route-label"
+    element.setAttribute("role", "note")
+    marker = new Marker({ element, anchor: "center" })
+    markerRef.current = marker
+  }
+  element.textContent = label
+  element.title = label.replace("\n", " · ")
+  element.setAttribute("aria-label", label.replace("\n", " · "))
+  element.style.setProperty("--route-label-color", color)
+  marker.setLngLat([longitude, latitude])
+  if (needsAdd) marker.addTo(map)
+}
+
+function fitMapCoordinates(
+  map: MapLibreMap,
+  coordinates: MapCoordinate[],
+  layoutKey: string,
+  maxZoom: number,
+  target: "route" | "places",
+  offsetAboveMobileOverlays: boolean,
+) {
+  map.resize()
+  const bounds = coordinates.reduce((value, point) => value.extend(point), new LngLatBounds(coordinates[0], coordinates[0]))
+  const southWest = bounds.getSouthWest()
+  const northEast = bounds.getNorthEast()
+  const frame = map.getContainer().closest<HTMLElement>(".map-frame")
+  if (southWest.lng === northEast.lng && southWest.lat === northEast.lat) {
+    if (frame) frame.dataset.cameraTarget = target
+    map.flyTo({ center: coordinates[0], zoom: Math.min(maxZoom, 14), duration: 500 })
+    return
+  }
+
+  const mobile = window.matchMedia("(max-width: 720px)").matches
+  const mapRect = map.getContainer().getBoundingClientRect()
+  const sheetRect = mobile ? document.getElementById("plan-pane")?.getBoundingClientRect() : undefined
+  const providerNoteRect = document.querySelector(".map-provider-note")?.getBoundingClientRect()
+  const scrubberRect = mobile && layoutKey === "map" ? document.querySelector(".time-scrubber")?.getBoundingClientRect() : undefined
+  const routeTrayRect = mobile && layoutKey === "map" ? document.querySelector(".map-route-tray")?.getBoundingClientRect() : undefined
+  const visibleBottom = Math.min(sheetRect?.top ?? mapRect.bottom, scrubberRect?.top ?? mapRect.bottom, routeTrayRect?.top ?? mapRect.bottom)
+  const visibleHeight = Math.max(0, Math.min(mapRect.height, visibleBottom - mapRect.top))
+  const topPadding = providerNoteRect && providerNoteRect.height > 0
+    ? Math.max(mobile ? 24 : 100, providerNoteRect.bottom - mapRect.top + 40)
+    : mobile ? 24 : 100
+  const padding = mobile
+    ? { top: topPadding, right: 24, bottom: mapRect.height - visibleHeight + 34, left: 24 }
+    : { top: topPadding, right: 100, bottom: 180, left: 100 }
+  if (frame) {
+    frame.dataset.cameraTarget = target
+    frame.dataset.cameraPadding = JSON.stringify(padding)
+  }
+  map.fitBounds(bounds, { padding, maxZoom, duration: 500, ...(mobile && offsetAboveMobileOverlays ? { offset: [0, -27] as [number, number] } : {}) })
 }
 
 function makeArrowImage() {
@@ -297,6 +386,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const mapRef = useRef<MapLibreMap | null>(null)
   const lastViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null)
   const markerRefs = useRef<Marker[]>([])
+  const routeLabelMarkerRef = useRef<Marker | null>(null)
   const previewMarkerRef = useRef<Marker | null>(null)
   const selectedLegIdRef = useRef(selectedLegId)
   const selectedActivityIdRef = useRef(selectedActivityId)
@@ -322,6 +412,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   const selectedCoordinateIsVerified = selectedCoordinateEvidence?.status === "verified" && !selectedCoordinateIsStale
   const selectedPlaceZoom = selectedPlace?.coordinate ? Math.min(selectedCoordinateIsVerified ? selectedPlace.coordinateKind === "venue_entrance" ? 17 : 15.5 : 13.5, offlineMapPack?.maxZoom ?? 19) : null
   const selectedRouteId = selectedLegId ?? selectedActivityId
+  const selectedRoute = useMemo(() => selectedRouteCoordinates(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
   const geojson = useMemo(() => routeGeoJson(shownDays, selectedLegId, selectedActivityId), [shownDays, selectedLegId, selectedActivityId])
   const geojsonRef = useRef(geojson)
   const transportActivities = day.activities.filter((activity) => activity.status !== "skipped" && activity.transport)
@@ -417,7 +508,6 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
           { id: "offline-water-labels", type: "symbol", source: "base", "source-layer": "water", minzoom: 8, layout: { "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": 10, "text-padding": 5, "text-optional": true }, paint: { "text-color": dark ? "#aeb9bf" : "#667880", "text-halo-color": dark ? "#25292b" : "#e5e9e8", "text-halo-width": 1.4 } },
         ]
       : offlineMapPack?.tileType === "raster" || onlineBasemap ? [{ id: "base-raster", type: "raster", source: "base", paint: { "raster-opacity": dark ? 0.82 : 1, "raster-saturation": dark ? -0.75 : -0.05, "raster-brightness-min": 0, "raster-brightness-max": dark ? 0.55 : 1 } }] : []
-    const labelsSource: StyleSpecification["sources"][string] = { type: "geojson", data: routeLabelGeoJson(shownDays, undefined, selectedLegId, selectedActivityId, activePlaces) }
     const lastView = lastViewRef.current
     const map = new MapLibreMap({
       container: mapContainer,
@@ -430,12 +520,10 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         sources: {
           ...(baseSource ? { base: baseSource } : {}),
           routes: { type: "geojson", data: geojson },
-          "route-labels": labelsSource,
         },
         layers: [
           { id: "background", type: "background", paint: { "background-color": dark ? "#17191b" : "#e9e8e3" } },
           ...baseLayers,
-          { id: "route-labels", type: "symbol", source: "route-labels", layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-line-height": 1.25, "text-max-width": 22, "text-padding": 10, "text-anchor": "center", "text-allow-overlap": false, "text-ignore-placement": false, "symbol-avoid-edges": true }, paint: { "text-color": dark ? "#f1f0eb" : "#202326", "text-halo-color": dark ? "#242629" : "#ffffff", "text-halo-width": 3 } },
           { id: "route-casing", type: "line", source: "routes", paint: { "line-color": dark ? "#f0f1ef" : "#ffffff", "line-width": ["case", ["==", ["get", "routeId"], selectedRouteId ?? ""], 9, 7], "line-offset": ["get", "offset"], "line-opacity": 0.86, "line-blur": 0.5 } },
           { id: "route-lines", type: "line", source: "routes", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": ["get", "weight"], "line-offset": ["get", "offset"], "line-opacity": ["case", ["==", ["get", "routeId"], selectedRouteId ?? ""], 1, 0.8] } },
           { id: "route-arrows", type: "symbol", source: "routes", layout: { "symbol-placement": "line", "symbol-spacing": 160, "icon-image": "fieldtrip-arrow", "icon-size": 0.72, "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } },
@@ -458,9 +546,8 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     window.addEventListener("resize", resizeMap, { passive: true })
     map.addControl(new NavigationControl({ showCompass: false }), "top-right")
     map.addControl(new AttributionControl({ compact: true }), "bottom-right")
-    const updateOffsetLabels = () => {
-      const labels = map.getSource("route-labels") as GeoJSONSource | undefined
-      labels?.setData(routeLabelGeoJson(shownDaysRef.current, map, selectedLegIdRef.current, selectedActivityIdRef.current, activePlacesRef.current))
+    const updateRouteLabel = () => {
+      syncRouteLabelMarker(map, routeLabelMarkerRef, shownDaysRef.current, selectedLegIdRef.current, selectedActivityIdRef.current, activePlacesRef.current)
     }
     const updateViewport = () => {
       const center = map.getCenter()
@@ -473,12 +560,12 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       const routes = map.getSource("routes") as GeoJSONSource | undefined
       routes?.setData(geojsonRef.current)
       setStatus("ready")
-      updateOffsetLabels()
+      updateRouteLabel()
       updateViewport()
     })
     map.on("movestart", () => setMapIdle(false))
     map.on("idle", () => setMapIdle(true))
-    map.on("moveend", () => { updateOffsetLabels(); updateViewport() })
+    map.on("moveend", () => { updateRouteLabel(); updateViewport() })
     map.on("error", (event) => {
       if (onlineBasemap || event.error?.message?.toLowerCase().includes("tile") || event.error?.message?.toLowerCase().includes("fetch")) setStatus("offline")
       else setStatus((current) => current === "ready" ? current : "error")
@@ -496,6 +583,8 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       resizeObserver.disconnect()
       markerRefs.current.forEach((marker) => marker.remove())
       markerRefs.current = []
+      routeLabelMarkerRef.current?.remove()
+      routeLabelMarkerRef.current = null
       map.remove()
       mapRef.current = null
     }
@@ -544,8 +633,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    const source = map.getSource("route-labels") as GeoJSONSource | undefined
-    source?.setData(routeLabelGeoJson(shownDays, map, selectedLegId, selectedActivityId, activePlaces))
+    if (map.loaded()) syncRouteLabelMarker(map, routeLabelMarkerRef, shownDays, selectedLegId, selectedActivityId, activePlaces)
   }, [selectedLegId, selectedActivityId, shownDays, activePlaces])
 
   useEffect(() => {
@@ -553,7 +641,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     const points = activePlaces.flatMap((place) => place.coordinate ? [place.coordinate] : [])
     const layoutChanged = layoutKeyRef.current !== layoutKey
     layoutKeyRef.current = layoutKey
-    if (!map || points.length === 0) return
+    if (!map || selectedRoute || points.length === 0) return
     const fitActivePlaces = () => {
       map.resize()
       if (selectedPlace?.coordinate && selectedPlaceZoom !== null) {
@@ -564,20 +652,7 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
         map.flyTo({ center: points[0], zoom: 14, duration: 500 })
         return
       }
-      const bounds = points.reduce((value, point) => value.extend(point as [number, number]), new LngLatBounds(points[0], points[0]))
-      const mobile = window.matchMedia("(max-width: 720px)").matches
-      const mapRect = map.getContainer().getBoundingClientRect()
-      const sheetRect = mobile ? document.getElementById("plan-pane")?.getBoundingClientRect() : undefined
-      const providerNoteRect = mobile ? document.querySelector(".map-provider-note")?.getBoundingClientRect() : undefined
-      const scrubberRect = mobile && layoutKey === "map" ? document.querySelector(".time-scrubber")?.getBoundingClientRect() : undefined
-      const routeTrayRect = mobile && layoutKey === "map" ? document.querySelector(".map-route-tray")?.getBoundingClientRect() : undefined
-      const visibleBottom = Math.min(sheetRect?.top ?? mapRect.bottom, scrubberRect?.top ?? mapRect.bottom, routeTrayRect?.top ?? mapRect.bottom)
-      const visibleHeight = Math.max(0, Math.min(mapRect.height, visibleBottom - mapRect.top))
-      const topPadding = providerNoteRect && providerNoteRect.height > 0 ? Math.max(24, providerNoteRect.bottom - mapRect.top + 34) : 24
-      const padding = mobile
-        ? { top: topPadding, right: 24, bottom: mapRect.height - visibleHeight + 34, left: 24 }
-        : { top: 100, right: 100, bottom: 180, left: 100 }
-      map.fitBounds(bounds, { padding, maxZoom: 14, duration: 500, ...(mobile ? { offset: [0, -27] as [number, number] } : {}) })
+      fitMapCoordinates(map, points, layoutKey, 14, "places", true)
     }
     const fitWhenReady = () => {
       if (map.loaded()) fitActivePlaces()
@@ -606,13 +681,24 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
     }
     fitWhenReady()
     return () => { map.off("idle", fitWhenReady) }
-  }, [activePlaces, day.id, layoutKey, selectedPlace?.coordinate, selectedPlaceZoom])
+  }, [activePlaces, day.id, layoutKey, offlineMapPack?.maxZoom, selectedPlace?.coordinate, selectedPlaceZoom, selectedRoute])
 
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !selectedPlace?.coordinate || selectedPlaceZoom === null) return
+    if (!map || !selectedRoute) return
+    const fitSelectedRoute = () => fitMapCoordinates(map, selectedRoute, layoutKey, Math.min(14, offlineMapPack?.maxZoom ?? 14), "route", false)
+    if (window.matchMedia("(max-width: 720px)").matches && layoutKey === "map") {
+      const timer = window.setTimeout(fitSelectedRoute, 280)
+      return () => window.clearTimeout(timer)
+    }
+    fitSelectedRoute()
+  }, [layoutKey, offlineMapPack?.maxZoom, selectedActivityId, selectedLegId, selectedRoute])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || selectedRoute || !selectedPlace?.coordinate || selectedPlaceZoom === null) return
     map.flyTo({ center: selectedPlace.coordinate, zoom: selectedPlaceZoom, duration: 450 })
-  }, [selectedActivityId, selectedPlace?.id, selectedPlace?.coordinate, selectedPlaceZoom])
+  }, [selectedActivityId, selectedPlace?.id, selectedPlace?.coordinate, selectedPlaceZoom, selectedRoute])
 
   useEffect(() => {
     const map = mapRef.current
@@ -684,15 +770,11 @@ export function MapCanvas({ day, allDays, layoutKey, places, selectedActivityId,
       map.setPaintProperty("offline-water-labels", "text-color", dark ? "#aeb9bf" : "#667880")
       map.setPaintProperty("offline-water-labels", "text-halo-color", dark ? "#25292b" : "#e5e9e8")
     }
-    if (map.getLayer("route-labels")) {
-      map.setPaintProperty("route-labels", "text-color", dark ? "#f1f0eb" : "#202326")
-      map.setPaintProperty("route-labels", "text-halo-color", dark ? "#242629" : "#ffffff")
-    }
     if (map.getLayer("route-casing")) map.setPaintProperty("route-casing", "line-color", dark ? "#f0f1ef" : "#ffffff")
   }, [dark])
 
   return (
-    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom} data-map-dimensions={mapDimensions} data-has-route-tray={day.activities.length > 0 || day.legs.length > 0}>
+    <section className="map-frame" aria-label="Trip map" data-map-center={mapViewport.center} data-map-zoom={mapViewport.zoom} data-map-dimensions={mapDimensions} data-has-route-tray={day.activities.length > 0 || day.legs.length > 0} data-selected-route-geometry={selectedRoute ? "true" : "false"}>
       <div ref={container} className="map-canvas" />
       {selectedPlace?.coordinate && selectedPlaceZoom !== null && <button
         type="button"

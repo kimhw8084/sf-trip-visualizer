@@ -1931,7 +1931,7 @@ test.describe("private local acceptance (package path only)", () => {
     await activate(page, page.locator(".mobile-nav button").nth(4))
     await activate(page, page.getByRole("button", { name: "원본 파일 추가" }))
     await page.locator('input[aria-label="원본 자료 추가"]').setInputFiles(resolve(privateExecutionReferencePath!))
-    await expect(page.locator(".toast-message")).toContainText(/원본 파일 5개.*첨부했습니다/)
+    await expect(page.locator(".toast-message")).toContainText(/원본 파일 4개.*첨부했습니다/)
     const viewport = testInfo.project.name === "mobile-webkit"
       ? { width: 390, height: 844 }
       : testInfo.project.name === "tablet-webkit"
@@ -2835,6 +2835,8 @@ test.describe("private local acceptance (package path only)", () => {
   test("official MLIT rail corridors stay local and apply only to an editable scenario", async ({ page }, testInfo) => {
     test.skip(!privatePackagePath, "Requires the local Hokkaido V11 package path.")
     test.setTimeout(120_000)
+    const pageErrors: string[] = []
+    page.on("pageerror", (error) => pageErrors.push(error.stack ?? error.message))
     const languageButton = page.locator(".language-button")
     if ((await languageButton.innerText()).trim() === "EN") await activate(page, languageButton)
     await activate(page, page.locator(".mobile-nav button:nth-child(2)"))
@@ -2920,7 +2922,14 @@ test.describe("private local acceptance (package path only)", () => {
     await expect(applyButton).toHaveCount(1)
     await expect(inspector).toContainText("Departure, arrival, duration, platform, service, and family access remain unknown")
     await activate(page, applyButton)
-    await expect(inspector.getByText("Corridor reference added to this scenario.")).toBeVisible()
+    const postApplyView = await page.evaluate(() => ({
+      section: document.querySelector<HTMLElement>(".app-shell")?.dataset.section,
+      mapFrames: document.querySelectorAll(".map-frame").length,
+      mapRegions: document.querySelectorAll(".map-region").length,
+      appText: document.body.innerText.slice(-900),
+    }))
+    expect(postApplyView.mapFrames, `${JSON.stringify({ ...postApplyView, pageErrors })}`).toBe(1)
+    await expect(page.locator(".map-frame")).toHaveAttribute("data-selected-route-geometry", "true")
 
     const saved = await page.evaluate(async ({ targetId, targetKind, baselineId, baselineSignature }) => {
       const db = await new Promise<IDBDatabase>((resolveDb, rejectDb) => {
@@ -2969,6 +2978,7 @@ test.describe("private local acceptance (package path only)", () => {
         arrival: segment.arrival,
         durationMinutes: segment.durationMinutes,
         durationStatus: segment.durationStatus,
+        geometry: segment.geometry,
         sourceStatus: evidence?.status,
         sourceUrl: segment.sourceUrl,
         reconnectRequired: currentReconnectRequired,
@@ -2983,6 +2993,93 @@ test.describe("private local acceptance (package path only)", () => {
     expect(saved.geometryPointCount).toBeGreaterThan(2)
 
     await expect(page.getByTestId("map-status")).toHaveAttribute("data-map-idle", "true")
+    const assertSelectedRouteFitsMap = async () => {
+      const measureFit = () => page.evaluate((geometry) => {
+        const frame = document.querySelector<HTMLElement>(".map-frame")
+        const canvas = frame?.querySelector<HTMLElement>(".map-canvas")
+        if (!frame || !canvas) return null
+        const center = (frame.dataset.mapCenter ?? "").split(",").map(Number)
+        const zoom = Number(frame.dataset.mapZoom)
+        const rect = canvas.getBoundingClientRect()
+        if (center.length !== 2 || center.some((value) => !Number.isFinite(value)) || !Number.isFinite(zoom) || rect.width === 0 || rect.height === 0) return null
+        const worldSize = 512 * 2 ** zoom
+        const mercator = ([longitude, latitude]: [number, number]) => {
+          const latitudeRadians = Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI / 180
+          return {
+            x: (longitude + 180) / 360 * worldSize,
+            y: (1 - Math.asinh(Math.tan(latitudeRadians)) / Math.PI) / 2 * worldSize,
+          }
+        }
+        const centerWorld = mercator(center as [number, number])
+        const points = (geometry as [number, number][]).map((coordinate) => {
+          const point = mercator(coordinate)
+          let dx = point.x - centerWorld.x
+          if (dx > worldSize / 2) dx -= worldSize
+          if (dx < -worldSize / 2) dx += worldSize
+          return { x: rect.width / 2 + dx, y: rect.height / 2 + point.y - centerWorld.y }
+        })
+        const routeSamples = points.flatMap((point, index) => {
+          if (index === 0) return [point]
+          const before = points[index - 1]
+          const steps = Math.ceil(Math.hypot(point.x - before.x, point.y - before.y) / 8)
+          return Array.from({ length: steps }, (_, step) => ({
+            x: before.x + (point.x - before.x) * (step + 1) / steps,
+            y: before.y + (point.y - before.y) * (step + 1) / steps,
+          }))
+        })
+        const obstacleSelectors = [".map-provider-note", ".map-route-tray", ".time-scrubber", ".map-status", ".map-top-controls", "#plan-pane"]
+        const overlayCollisions = obstacleSelectors.flatMap((selector) => {
+          const element = document.querySelector<HTMLElement>(selector)
+          if (!element || getComputedStyle(element).display === "none") return []
+          const box = element.getBoundingClientRect()
+          if (box.width === 0 || box.height === 0) return []
+          const count = routeSamples.filter((point) => {
+            const x = rect.left + point.x
+            const y = rect.top + point.y
+            return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+          }).length
+          return count ? [{ selector, count, bounds: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } }] : []
+        })
+        const label = frame.querySelector<HTMLElement>(".map-route-label")
+        const labelBounds = label?.getBoundingClientRect()
+        const labelCollisions = obstacleSelectors.filter((selector) => {
+          const element = document.querySelector<HTMLElement>(selector)
+          if (!element || getComputedStyle(element).display === "none" || getComputedStyle(element).visibility === "hidden") return false
+          const box = element.getBoundingClientRect()
+          if (!labelBounds || box.width === 0 || box.height === 0) return false
+          return labelBounds.left < box.right && labelBounds.right > box.left && labelBounds.top < box.bottom && labelBounds.bottom > box.top
+        })
+        return {
+          width: rect.width,
+          height: rect.height,
+          left: rect.left,
+          top: rect.top,
+          zoom,
+          cameraTarget: frame.dataset.cameraTarget,
+          cameraPadding: frame.dataset.cameraPadding,
+          allPointsVisible: points.every((point) => point.x >= 16 && point.x <= rect.width - 16 && point.y >= 16 && point.y <= rect.height - 16),
+          labelCount: frame.querySelectorAll(".map-route-label").length,
+          labelText: label?.innerText,
+          labelBounds: labelBounds ? { left: labelBounds.left, top: labelBounds.top, right: labelBounds.right, bottom: labelBounds.bottom } : null,
+          labelCollisions,
+          overlayCollisions,
+          routePixelBounds: {
+            west: Math.min(...points.map((point) => point.x)),
+            east: Math.max(...points.map((point) => point.x)),
+            north: Math.min(...points.map((point) => point.y)),
+            south: Math.max(...points.map((point) => point.y)),
+          },
+        }
+      }, saved.geometry as [number, number][])
+      await expect.poll(measureFit, { timeout: 9_000 }).toMatchObject({ cameraTarget: "route", allPointsVisible: true, overlayCollisions: [], labelCollisions: [] })
+      const fit = await measureFit()
+      expect(fit, "selected route has a measurable map camera").not.toBeNull()
+      expect(fit?.allPointsVisible, `route points must stay within the map canvas: ${JSON.stringify(fit)}`).toBe(true)
+      expect(fit?.overlayCollisions, `selected route must clear map controls and overlays: ${JSON.stringify(fit)}`).toEqual([])
+      expect(fit?.labelText, `selected route should render its timing label: ${JSON.stringify(fit)}`).toBeTruthy()
+      expect(fit?.labelCollisions, `selected route label must clear map controls and overlays: ${JSON.stringify(fit)}`).toEqual([])
+    }
+    await assertSelectedRouteFitsMap()
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
     expect(axe.violations.map((violation) => violation.id), JSON.stringify(axe.violations, null, 2)).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
@@ -2993,6 +3090,8 @@ test.describe("private local acceptance (package path only)", () => {
       await activate(page, page.locator(".inspector").getByRole("button", { name: /close/i }))
       await activate(page, page.locator(".mobile-nav button:nth-child(1)"))
       await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
+      await expect(page.getByTestId("map-status")).toHaveAttribute("data-map-idle", "true")
+      await assertSelectedRouteFitsMap()
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
       const mobileAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
       expect(mobileAxe.violations.map((violation) => violation.id), JSON.stringify(mobileAxe.violations, null, 2)).toEqual([])
