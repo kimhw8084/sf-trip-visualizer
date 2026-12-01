@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "candidateCodeTestCommit": "67e14e8a466126b13686f68ba5849329ad3aee03",
+  "repoTree": "ce6f66d3c0c715efe979223173b5a67ab4e90699",
+  "appTree": "03cd9fb07deeb59424e1943dd12bc3a120f47ad8",
+  "sourceTree": "6af5b5e04cd0351c50a06ed3cf89610ac7d904d4",
+  "testTree": "97797265d2b0eff0e6700cf7a64fd5370d60c654",
+  "branch": "codex/fieldtrip-v3",
+  "change": "Hardens on-demand Sapporo MLIT rail/metro review against unresolved imported segment place IDs: exact linked non-skipped activity endpoints are used as fallback and canonical endpoint IDs are persisted when a corridor is applied. A selected corridor remains unverified reference geometry in a working scenario; the immutable baseline and existing geometry remain unchanged. No operating schedules, access or live status are inferred.",
+  "checks": {
+    "typecheck": { "status": "passed" },
+    "lint": { "status": "passed" },
+    "productionBuild": {
+      "status": "passed_with_chunk_warning",
+      "observedChunks": "Entry bundle approximately 753.69 kB minified / 236.56 kB gzip; MapCanvas approximately 1,104.52 kB and MapLibre worker approximately 550.21 kB.",
+      "warning": "Entry, MapCanvas and MapLibre worker exceed the configured 500 kB chunk threshold."
+    },
+    "unitTests": {
+      "privateHokkaidoV11": { "passed": 104, "skipped": 5, "failed": 0 },
+      "focusedMlitRail": { "passed": 6, "skipped": 1, "failed": 0 }
+    },
+    "playwright": {
+      "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
+      "fullPrivateV11Run": { "scheduled": 285, "passed": 193, "conditionalSkips": 92, "failed": 0 },
+      "focusedDayReviewRun": { "scheduled": 5, "passed": 5, "conditionalSkips": 0, "failed": 0 },
+      "coverage": [
+        "The five V11 dates produce exactly three official corridor matches",
+        "A V11 cross-browser regression deliberately makes all ten eligible single-segment rail/metro segment endpoint IDs unresolved; explicit linked activity endpoints recover the exact original canonical endpoint pairs and still produce three matches",
+        "Review is read-only until a match is explicitly applied",
+        "Applying one corridor creates or updates a working scenario and preserves the immutable baseline byte-for-byte",
+        "Corridor reference is stored as unverified; departure, arrival and duration remain unknown",
+        "The private itinerary and source records are not sent to a provider"
+      ]
+    },
+    "accessibility": {
+      "status": "passed_for_reviewed_surface",
+      "scope": "WCAG 2.2 AA Axe check of the rendered V11 plan and expanded day-level corridor review in the five-project run. A day-index contrast failure found during review was fixed by keeping the number neutral and using the day accent on its ring."
+    }
+  },
+  "renderedReview": {
+    "fixture": "V11 was loaded from the user-supplied local archive for browser acceptance. The deployed owner-tab visual review used that browser's existing local trip; private details are omitted from this evidence.",
+    "desktop": "The deployed v17 owner tab was reloaded and the day-level review expanded in the live browser. It showed one exact corridor match in the existing browser-local trip. Screenshot inspected in-session; no private image retained.",
+    "mobile": "The focused cross-browser test includes mobile WebKit. This increment does not claim a new separate mobile screenshot review; the prior 390x844 layout review remains tied to its earlier exact SHA.",
+    "privateHokkaidoScreenshotsRetained": false,
+    "physicalDevices": "Not tested on physical iPhone or iPad."
+  },
+  "deployment": {
+    "status": "succeeded",
+    "siteVersion": 17,
+    "versionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_5f5207374d688191a4899fbdedb57139",
+    "deploymentId": "appgdep_6b0ec34555408191bc61624d61f08905",
+    "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "siteSourceCommit": "0b85f84c7ce17f7f1265acedf6257692ce3389a3",
+    "rootSourceSnapshotCommit": "67e14e8a466126b13686f68ba5849329ad3aee03",
+    "appCodeTestCommit": "67e14e8a466126b13686f68ba5849329ad3aee03",
+    "archive": {
+      "format": "tar",
+      "localBytes": 980780,
+      "localSha256": "4d75832cfea498f175e60a31bb5e790706eca5946061267448e71f0fafb4d219",
+      "fileCount": 33,
+      "contents": "Static app output, public MLIT Sapporo rail reference data and licensed map glyphs only. No private itinerary, booking data, private source archive, regional map pack or secrets."
+    },
+    "browserSmoke": {
+      "status": "passed",
+      "method": "Reloaded the existing owner tab over HTTPS after deployment, waited for local trip hydration, and expanded the day-level rail review without applying a route.",
+      "observations": {
+        "appTitle": "Fieldtrip · family travel OS",
+        "appHydrated": true,
+        "dayReviewVisible": true,
+        "exactCorridorMatchesVisible": 1,
+        "existingTripDataRemainedLocal": true
+      },
+      "privateScreenshotRetained": false
+    },
+    "audience": {
+      "mode": "custom",
+      "allowedOwnerCount": 1,
+      "allowedGroupCount": 0,
+      "externalVisitorCount": 0
+    },
+    "rollback": {
+      "immediatePreviousSiteVersion": 16,
+      "savedRollbackSiteVersion": 7
+    }
+  },
+  "privacy": {
+    "privateHokkaidoV11": "Used only from the local user-supplied archive for tests and rendered review; not copied into the repository, committed screenshots, build, preview archive or evidence details.",
+    "privateTripOrBookingDataInRepositoryOrDeployment": false,
+    "familyAccessOrRealSyncEndpointConfigured": false
+  },
+  "releaseBoundary": {
+    "legacyProductionSiteVersion": 6,
+    "legacyReleasePipelineChanged": false,
+    "upstreamMainChanged": false,
+    "mainMerged": false,
+    "productionCutover": false,
+    "familyAccessConfigured": false,
+    "realFamilySyncEndpointConfigured": false
+  },
+  "remaining": [
+    "The Hokkaido itinerary, route geometry, operating schedules, operator/access rules and venue source reconciliation remain incomplete. Three corridor matches are not itinerary route coverage.",
+    "The owner-only candidate is not family-ready; family access, real HTTPS sync, physical-device review and recovery procedures remain open.",
+    "V4 Markdown, latest research, field-book, regional PMTiles and a third unrelated trip were not configured in this qualification.",
+    "Performance was not rerun for this increment; the latest measurement is tied to an older exact SHA.",
+    "Large entry, MapCanvas and MapLibre worker chunks still exceed the 500 kB warning threshold."
+  ]
+}
