@@ -1,0 +1,101 @@
+{
+  "dateUtc": "2026-12-01",
+  "rootCodeTestSha": "1cd6b76ccae0c81e02e22748efd130c3b2527758",
+  "branch": "codex/fieldtrip-v3",
+  "checks": {
+    "productionBuild": "passed",
+    "lint": "passed",
+    "typecheck": "passed via production build",
+    "unit": {
+      "passed": 89,
+      "skipped": 3,
+      "scheduled": 92
+    },
+    "browserMatrix": {
+      "projects": [
+        "chromium",
+        "tablet-webkit",
+        "firefox",
+        "desktop-webkit",
+        "mobile-webkit"
+      ],
+      "scheduled": 265,
+      "passed": 193,
+      "skipped": 72,
+      "failed": 0
+    }
+  },
+  "privateInputQualification": {
+    "inputs": [
+      "User-supplied Hokkaido V11 private ZIP (local path only)",
+      "Hokkaido V4 acceptance table extracted from the supplied handoff ZIP to /tmp"
+    ],
+    "unitRun": "Full 16-file suite: 89 passed, 3 skipped, 0 failed. V11 schema/import, unknown facts, baseline/branch behavior, V4 import and official MLIT corridor matches were enabled.",
+    "browserRun": "Five projects: 193 passed, 72 conditional skips, 0 failed out of 265. V11 source attachment/import, V4 acceptance import/attachment, route unknowns, Today guidance and branch-only official rail matching were enabled.",
+    "screenshotAndTracePolicy": "Private package mode disables automatic screenshots and traces; only synthetic-fixture screenshots are retained.",
+    "otherTrip": "General workflows use the synthetic Portland fixture; no separate third private trip dataset was configured in this run."
+  },
+  "syntheticOnlyBrowserMatrix": {
+    "projects": [
+      "chromium",
+      "tablet-webkit",
+      "firefox",
+      "desktop-webkit",
+      "mobile-webkit"
+    ],
+    "scheduled": 265,
+    "passed": 138,
+    "skipped": 127,
+    "failed": 0,
+    "note": "This separate run had no private input paths configured."
+  },
+  "operatorScheduleFacts": {
+    "syntheticWorkflow": "passed in all five browser projects",
+    "contracts": [
+      "HTTPS provenance is recorded independently per field",
+      "fare can use its own source",
+      "blank arrival and ride duration remain unknown",
+      "saving from an immutable baseline creates a working scenario",
+      "baseline, itinerary window, route geometry and live status remain unchanged"
+    ],
+    "privateTripExercise": "The user-supplied Hokkaido V11 ZIP was read via a local-only path and imported into isolated unit/browser test stores; the live owner browser's existing trip was not edited. Route-specific values are intentionally omitted from this report and repository.",
+    "mobileReview": "At 390x844, the post-fix rendered Plan view exposed the map-only route tray behind the compact sheet and colliding with the time scrubber. The route tray is now hidden in mobile Plan mode. The exact-SHA mobile WebKit test asserts this state and captures the synthetic Portland view at evidence/screenshots/mobile-plan-route-tray-hidden.png; that screenshot contains no private itinerary."
+  },
+  "ownerPrivatePreview": {
+    "version": 10,
+    "versionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_85beb32379048191a699563d1cd7bb83",
+    "deploymentId": "appgdep_6b0e5f4b6b708191b3e7c90d888cb9bc",
+    "status": "succeeded",
+    "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "sourceCommitSha": "91b3e6077955f84a1b0aa66b04b1d91da46cb449",
+    "rootAppBuildSha": "1cd6b76ccae0c81e02e22748efd130c3b2527758",
+    "archive": {
+      "format": "tar",
+      "fileCount": 25,
+      "sizeBytes": 3123200,
+      "sha256": "0edd8317a06837b78021c9299de196ac191a2373d2517def8c52f0ae9a6d0be1",
+      "storedContentHash": "sha256:30eb16390f9bcdd73a062b42974d8c983f69ab5927be06cb91f590184051037d"
+    },
+    "audience": "owner-only; one allowed account; zero external visitors",
+    "rollbackVersion": 7,
+    "browserSmoke": "Reloaded the deployed owner-private preview and visually confirmed its map canvas and offline regional renderer initialize. The browser had an existing local trip; it was not edited or transmitted. Separately, the synthetic 390x844 mobile Plan screenshot was inspected after the route-tray fix. No private itinerary, booking, or screenshot was retained in the repository or deployment archive."
+  },
+  "privacy": {
+    "operatorScheduleTestFixturesAreSynthetic": true,
+    "privateTripValuesInRepository": false,
+    "privateTripDataInPreviewArchive": false,
+    "privateScreenshotsCommitted": false,
+    "siteAudienceChanged": false,
+    "existingBrowserLocalTripChanged": false
+  },
+  "knownLimits": [
+    "The private-data browser run enabled V11 and V4 paths; 72 checks remained conditional skips. A separate run without private paths had 127 skips. V16.38 research files, the Hokkaido regional PMTiles pack, and physical-device checks were not configured for this exact SHA.",
+    "The build still warns about the application (~776.9 KB), map renderer (~1102.8 KB), and worker (~550.2 KB) bundles exceeding 500 KB.",
+    "Performance was not rerun at this SHA; the previous measurement applies only to its recorded SHA.",
+    "Physical-device storage, manual VoiceOver, and reliable family synchronization remain unqualified."
+  ],
+  "rootTree": "dafa6ee05a44eb9feb75d39cd5022995c0c811e3",
+  "appTree": "13f55a786280906ec0aacfaf07bb664780fd44c8",
+  "sourceTree": "3d31cb6422787fd663c21e08a8988b79e263b506",
+  "testTree": "cafd5011e59015067cc6afaca8ceb2ba65b0cf0e"
+}
