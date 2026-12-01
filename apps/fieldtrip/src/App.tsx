@@ -197,6 +197,7 @@ export default function App() {
   const [damagedOfflineMapPack, setDamagedOfflineMapPack] = useState<OfflineMapPack | null>(null)
   const [mapPackStatus, setMapPackStatus] = useState("")
   const [focusOfflineMapSection, setFocusOfflineMapSection] = useState(false)
+  const [morePanelReady, setMorePanelReady] = useState(false)
   const [isInstallingMapPack, setIsInstallingMapPack] = useState(false)
   const [isFamilySyncing, setIsFamilySyncing] = useState(false)
   const [search, setSearch] = useState("")
@@ -247,7 +248,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (section !== "more" || !damagedOfflineMapPack) return
+    if (section !== "more" || !damagedOfflineMapPack || !morePanelReady) return
     const frame = window.requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-testid="offline-map-recovery-details"]')?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -255,10 +256,10 @@ export default function App() {
       })
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [section, damagedOfflineMapPack])
+  }, [section, damagedOfflineMapPack, morePanelReady])
 
   useEffect(() => {
-    if (section !== "more" || !focusOfflineMapSection) return
+    if (section !== "more" || !focusOfflineMapSection || !morePanelReady) return
     const frame = window.requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-testid="offline-map-section"]')?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -267,7 +268,7 @@ export default function App() {
       setFocusOfflineMapSection(false)
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [section, focusOfflineMapSection])
+  }, [section, focusOfflineMapSection, morePanelReady])
 
   const activeTrip = store?.trips.find((trip) => trip.id === store.activeTripId) ?? null
   const scenario = activeTrip?.scenarios.find((item) => item.id === activeTrip.activeScenarioId) ?? null
@@ -1708,7 +1709,7 @@ export default function App() {
           </div>
         </> : section === "today" ? <TodayPanel day={selectedDay} activity={nextActivity} locale={activeTrip.locale} onSelect={openSelectedActivity} onDone={(activity) => handleActivityStatus(activity, "done")} onDelay={handleDelay} onSkip={(activity) => handleActivityStatus(activity, "skipped")} />
           : section === "bookings" ? <BookingsPanel trip={activeTrip} locale={activeTrip.locale} onAddBooking={() => setModal("booking")} onAddCost={() => setModal("cost")} totals={knownTotals} unknownCount={unknownCostCount} />
-            : <Suspense fallback={<div className="panel-loading" role="status">{activeTrip.locale === "ko" ? "여행 도구 불러오는 중…" : "Loading trip tools…"}</div>}><MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} isFamilySyncing={isFamilySyncing} onFamilySync={syncFamilyCopy} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onAddSourceFile={() => sourceFileRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} /> </Suspense>}
+            : <Suspense fallback={<div className="panel-loading" role="status">{activeTrip.locale === "ko" ? "여행 도구 불러오는 중…" : "Loading trip tools…"}</div>}><MorePanel trip={activeTrip} store={store} locale={activeTrip.locale} offlineMapPack={offlineMapPack} damagedOfflineMapPack={damagedOfflineMapPack} mapPackStatus={mapPackStatus} isInstallingMapPack={isInstallingMapPack} isFamilySyncing={isFamilySyncing} onFamilySync={syncFamilyCopy} onInstallMapPack={installOfflineMapPack} onRemoveMapPack={() => void uninstallOfflineMapPack()} onNew={() => { setModal("trip"); setModalError("") }} onDuplicate={duplicateTrip} onArchive={archiveTrip} onExport={exportBackup} onExportEncrypted={(passphrase) => void exportEncryptedBackup(passphrase)} onImport={() => importRef.current?.click()} onAddSourceFile={() => sourceFileRef.current?.click()} onPrint={() => window.print()} onTheme={setTheme} theme={theme} routeProviderEndpoint={routeProviderEndpoint} onSaveRouteProviderEndpoint={saveRouteProviderEndpoint} onExploreAlternative={(plan) => { setPendingAlternative(plan.id); setModalError(""); setModal("alternative") }} onReady={setMorePanelReady} /> </Suspense>}
         {!hasSelection && toast && <div className="toast-message" role="status">{toast}</div>}
       </aside>
 
