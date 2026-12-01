@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-01",
+  "root_code_test_sha": "1aebd249bad6bd350b51c31be773325793499ac7",
+  "root_code_tree": "7d7f344336a10f7e3c90611ddf993abec38b3af3",
+  "branch": "codex/fieldtrip-v3",
+  "test_file": "tests/e2e/workflows.spec.ts",
+  "test_title": "a damaged offline map can be removed without losing the trip",
+  "projects": {
+    "chromium": {
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "mobile-webkit": {
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "fixture": "Synthetic Portland family weekend and synthetic PMTiles; no private trip package used as test data.",
+  "checks": [
+    "install a synthetic local map pack, corrupt a stored chunk, and reload",
+    "show repair status while preserving the timeline and active trip",
+    "open repair details within the viewport and remove the damaged map",
+    "return to the offline itinerary with the same active trip after removal"
+  ],
+  "private_data_used": false,
+  "new_screenshots_retained": false,
+  "limitations": "This does not corrupt or repair the user-supplied Hokkaido pack and does not qualify physical-device or multi-tab recovery."
+}

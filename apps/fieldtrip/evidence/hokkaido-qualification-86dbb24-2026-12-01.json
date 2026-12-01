@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "candidateCodeTestCommit": "86dbb24f964e423f87263d1653cd1057df08d8c3",
+  "candidateTree": "0f192c25a0b2fb08f8bab2b4db4bffc6e03327e6",
+  "branch": "codex/fieldtrip-v3",
+  "fixtureHandling": {
+    "hokkaidoV4": "The user-provided handoff acceptance table was extracted to /tmp as a private draft fixture. It is explicitly unverified and is not represented as the original full V4 release.",
+    "hokkaidoV11": "Imported and exercised from a local-only user archive.",
+    "latestResearch": "The user-provided V16.22 research package was used for import and meal-index checks.",
+    "executionRelease": "The 245.6 MB V16.71 release exceeds the app 100 MB ZIP limit. Browser acceptance used a private 9,018-byte, four-file source-only ZIP made from its supplied README and three CSV files; none was added to the repository.",
+    "regionalMap": "The user-provided Hokkaido PMTiles file was installed and exercised locally; its contents were not copied to the repository or preview archive."
+  },
+  "checks": {
+    "lint": {
+      "status": "passed"
+    },
+    "typecheck": {
+      "status": "passed"
+    },
+    "unit": {
+      "status": "passed",
+      "passed": 103,
+      "skipped": 5,
+      "failed": 0
+    },
+    "productionBuild": {
+      "status": "passed",
+      "warnings": [
+        "minified JavaScript chunks exceed 500 kB: app 785.58 kB, MapCanvas 1,104.49 kB, MapLibre worker 550.21 kB"
+      ]
+    },
+    "playwright": {
+      "status": "passed_with_conditional_skips",
+      "total": 270,
+      "passed": 215,
+      "skipped": 55,
+      "failed": 0,
+      "projects": [
+        "chromium",
+        "tablet-webkit",
+        "firefox",
+        "webkit",
+        "mobile-webkit"
+      ],
+      "coverage": [
+        "V4 handoff fixture import and V11 source-only attachment",
+        "V11 and V16.22 package import/attachment",
+        "V16.71 booking-action and route-check source preview",
+        "private Sapporo MLIT corridor selection with branch-only apply",
+        "selected-route camera framing and timing-label collision checks",
+        "offline regional map reload and synthetic damaged-pack recovery",
+        "a11y WCAG 2.2 AA and responsive overflow checks"
+      ]
+    }
+  },
+  "focusedBrowserChecks": {
+    "v16_22_and_v16_71": {
+      "passed": 15,
+      "failed": 0,
+      "projects": 5
+    },
+    "v4_handoff_acceptance": {
+      "passed": 10,
+      "failed": 0,
+      "projects": 5
+    },
+    "selectedRouteCamera": {
+      "passed": 5,
+      "failed": 0,
+      "projects": 5
+    }
+  },
+  "renderedReview": {
+    "desktop": "1440x900 private Sapporo route view inspected; sourced route line fully framed and timing label clear of map overlays.",
+    "mobile": "390x844 private Sapporo route view inspected after mobile sheet layout settled; route and label remained visible without overlay collisions.",
+    "privateScreenshots": "Used only from /tmp for review; no private trip screenshot was added to the repository."
+  },
+  "ingestionChecks": {
+    "v16_22": {
+      "days": 5,
+      "activities": 133,
+      "places": 65,
+      "routeRecords": 85,
+      "geometryPromoted": 0,
+      "evidenceRecords": 348,
+      "bookingRecords": 13,
+      "confirmedBookings": 0,
+      "fieldRecords": 968,
+      "priceRecords": 455,
+      "mealSlots": 80,
+      "mealCandidates": 314
+    },
+    "v16_71SourceOnly": {
+      "bookingActions": 6,
+      "routeChecks": 25,
+      "endpointCandidates": 7,
+      "geometryPromoted": 0,
+      "bookingChanges": 0
+    },
+    "v4HandoffDraft": {
+      "days": 5,
+      "sourcePreserved": true,
+      "unverifiedFactsPreserved": true,
+      "mapPinsCreated": 0,
+      "routeGeometryCreated": 0
+    }
+  },
+  "performance": {
+    "evidence": "performance-smoke-86dbb24-2026-12-01.json",
+    "measurement": "Seven fresh contexts per scenario, no throttling, external OSM tiles blocked.",
+    "chromiumDesktop1440": {
+      "appReadyMsP50P95": [
+        95,
+        181
+      ],
+      "mapReadyMsP50P95": [
+        898,
+        902
+      ],
+      "mapChunkTransferBytes": 302560,
+      "totalJsTransferBytes": 704871
+    },
+    "webkitIphone13Emulation": {
+      "appReadyMsP50P95": [
+        95,
+        143
+      ],
+      "mapReadyMsP50P95": [
+        489,
+        961
+      ],
+      "mapChunkTransferBytes": 302806,
+      "totalJsTransferBytes": 1021322
+    },
+    "physicalDevice": "not measured"
+  },
+  "privacy": {
+    "privateTripDataInRepository": false,
+    "privateTripDataInBuildArchive": false,
+    "familyAccessChanged": false,
+    "realFamilySyncPerformed": false,
+    "ownerSiteAudience": "custom owner-only, one allowed account, zero external visitors"
+  },
+  "limitations": [
+    "Hokkaido V4 source was the unverified acceptance-table fixture, not a separate original V4 package.",
+    "55 conditional browser cases were skipped.",
+    "No real family device, physical iPhone/iPad, live traffic feed, or real family sync endpoint was qualified.",
+    "Full itinerary reconciliation and private booking confirmation remain outstanding."
+  ]
+}
