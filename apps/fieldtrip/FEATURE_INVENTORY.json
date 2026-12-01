@@ -440,16 +440,20 @@
       "baselineBehavior": "Optional Google Routes integration uses a configured key and route privacy guards; external map navigation is available. It is not required to run the legacy local map.",
       "decision": "keep optional provider pattern",
       "implementationPaths": [
+        "apps/fieldtrip/src/components/MlitRailDayReview.tsx",
+        "apps/fieldtrip/src/domain/mlit-rail.ts",
         "apps/fieldtrip/src/domain/valhalla.ts",
         "apps/fieldtrip/src/App.tsx",
         "apps/fieldtrip/src/components/MapCanvas.tsx",
         "apps/fieldtrip/src/domain/schedule.ts"
       ],
-      "migration": "Candidate external-navigation links work without a paid API key. A locally configured HTTPS or localhost Valhalla endpoint is stored on-device without credentials; both stop coordinates are sent only after explicit request. The response is marked reference geometry and any duration an estimate; it does not fill departure/arrival, boarding/exit, operator rules or live status. External CORS requirements are stated. The actual Hokkaido package remains unroutable until both endpoint coordinates have sourced values.",
+      "migration": "Candidate external-navigation links work without a paid API key. A locally configured HTTPS or localhost Valhalla endpoint is stored on-device without credentials; both stop coordinates are sent only after explicit request. The response is marked reference geometry and any duration an estimate; it does not fill departure/arrival, boarding/exit, operator rules or live status. External CORS requirements are stated. The Sapporo day review also matches eligible one-segment rail/metro legs against the bundled official MLIT N02-25 dataset by exact station, line and operator data. It loads on demand, stays local, shows its license and data cutoff, and applies each chosen corridor only to an editable scenario. The immutable baseline and existing geometry are protected. Corridor matching does not establish service, schedule, access or live status. V11 has three exact corridor candidates; remaining routes are not inferred.",
       "acceptance": [
         "tests/valhalla.test.ts: endpoint/response validation and polyline6 decoding",
         "tests/interchange.test.ts: explicit unverified operator status remains unverified",
-        "tests/e2e/workflows.spec.ts: synthetic route request, scenario branch, unchanged schedule/operator facts and accessibility across five browser projects; local V11 test confirms Hokkaido route action remains disabled with no network request"
+        "tests/e2e/workflows.spec.ts: synthetic route request, scenario branch, unchanged schedule/operator facts and accessibility across five browser projects; local V11 test confirms Hokkaido route action remains disabled with no network request",
+        "tests/mlit-rail.test.ts: day-level V11 matching returns three exact route candidates on 千歳線/函館線",
+        "tests/e2e/workflows.spec.ts: V11 day-level review finds exactly three matches, adds one only to a working scenario, preserves immutable baseline, records unknown times/duration and unverified geometry, and passes WCAG 2.2 AA"
       ],
       "status": "partial"
     },
