@@ -3187,8 +3187,20 @@ test.describe("private local acceptance (package path only)", () => {
       }
       await activate(page, page.locator(".mobile-nav button").nth(0))
       await expect(page.locator(".app-shell")).toHaveAttribute("data-section", "map")
+      await expect(page.locator(".timeline")).toBeVisible()
+      await expect(page.locator(".timeline .activity-card").first()).toBeVisible()
       await expect(page.locator(".map-route-tray")).toBeVisible()
       await expect(page.getByTestId("map-route-geometry-status")).toContainText(/0 of \d+ connections have geometry|경로 0\/\d+개 지도화/)
+      await page.waitForTimeout(220)
+      const grip = page.locator(".sheet-grip")
+      const gripBox = await grip.boundingBox()
+      expect(gripBox).not.toBeNull()
+      await page.mouse.move(gripBox!.x + gripBox!.width / 2, gripBox!.y + gripBox!.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(gripBox!.x + gripBox!.width / 2, gripBox!.y - 100, { steps: 6 })
+      await page.mouse.up()
+      await expect(page.locator(".app-shell")).toHaveAttribute("data-sheet", "expanded")
+      await expect(page.locator(".timeline .activity-card").first()).toBeVisible()
       await expect(localStatus).toHaveAttribute("data-map-idle", "true", { timeout: 30_000 })
       if (process.env.FIELDTRIP_PRIVATE_MAP_REVIEW_SCREENSHOT) {
         const assertCanvasMatchesContainer = async () => {

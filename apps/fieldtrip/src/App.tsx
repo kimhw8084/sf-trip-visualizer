@@ -1627,12 +1627,11 @@ export default function App() {
                 <button className="text-button" onClick={() => { chooseScenario(activeTrip.baseScenarioId); setDiffOpen(false) }}><RotateCcw size={13} /> {t("restoreBaseline")}</button>
               </>}
             </section>}
-            {section === "plan" && selectedDay.activities.length > 0 && <div className="timeline-toolbar">
+            {(section === "plan" || section === "map") && selectedDay.activities.length > 0 && <div className="timeline-toolbar">
               <label className="search-field"><Search size={14} /><input aria-label={t("search")} value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("search")} /></label>
               <button className="icon-button quiet" type="button" title={t("addActivity")} aria-label={t("addActivity")} onClick={() => setModal("activity")}><Plus size={18} /></button>
             </div>}
-            {section === "map" && <div className="map-view-note"><MapPin size={15} /> {t("dayMap")} · {t("plannedOnly")}</div>}
-            {section === "plan" && <div className="timeline" aria-label={t("itinerary")}>
+            {(section === "plan" || section === "map") && <div className="timeline" aria-label={t("itinerary")}>
               {visibleActivities.map((activity, index) => {
                 const previous = [...selectedDay.activities.slice(0, selectedDay.activities.indexOf(activity))].reverse().find((item) => item.status !== "skipped")
                 const leg = previous ? selectedDay.legs.find((item) => item.fromActivityId === previous.id && item.toActivityId === activity.id) : null
