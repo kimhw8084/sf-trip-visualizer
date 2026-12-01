@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-01",
+  "root_code_test_sha": "1aebd249bad6bd350b51c31be773325793499ac7",
+  "root_code_tree": "7d7f344336a10f7e3c90611ddf993abec38b3af3",
+  "branch": "codex/fieldtrip-v3",
+  "test": "keeps regional map tiles and imported place markers on this device without network",
+  "run_started_at_utc": "2026-12-01T08:37:58.366Z",
+  "duration_ms": 11186,
+  "project": "chromium",
+  "passed": 1,
+  "skipped": 0,
+  "failed": 0,
+  "local_inputs": {
+    "trip": "user-provided Hokkaido V11 package, local automated browser test only",
+    "regional_map": "user-provided Hokkaido PMTiles pack, local automated browser test only",
+    "private_data_uploaded": false
+  },
+  "assertions": [
+    "the five-day Hokkaido map initially has source-backed place markers for every day",
+    "the licensed PMTiles pack installs into browser-local storage and the service worker controls the app shell",
+    "after networking is disabled and the page reloads, all five per-day marker counts are unchanged",
+    "the selected-day timeline, first activity, route tray, and explicit unknown route-geometry status remain available",
+    "no additional basemap request is observed after going offline"
+  ],
+  "screenshot_handling": "The existing tracked screenshot fixture was restored after the test; no new private screenshot is retained."
+}
