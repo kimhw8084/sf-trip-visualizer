@@ -1,0 +1,85 @@
+{
+  "candidate_commit": "8fa4b220710869a3548f804e4a5a428d62805f9c",
+  "candidate_tree": "c16f858e013e353ea5d7eb7605663e2f6d2c01a9",
+  "app_tree": "d4ac743f62508250b371376001ed7171b1e71e55",
+  "app_source_tree": "808f4c884f1a4a0eb2051c6e20b9b82eef458644",
+  "app_test_tree": "31e2cb01e1e0701f73b03045255767cb252e1fc2",
+  "generated_at": "2026-12-01T03:32:09Z",
+  "change": "The mobile Map sheet removes repeated trip/day headings and summary metrics, keeps readiness visible, and exposes the first itinerary activity in the expanded sheet. The route map, date strip, and planned-time scrubber remain available.",
+  "checks": {
+    "lint": "passed",
+    "typecheck": "passed",
+    "production_build": "passed; Vite reports large chunks (application 763 KB, MapCanvas 1,103 KB, worker 550 KB before gzip)",
+    "unit_tests": "87 passed, 2 conditional skips with local V11 and V16.38 packages configured",
+    "focused_mobile_webkit": "2 passed: keyboard sheet expansion/collapse and compact Sapporo dates at 390px and 320px",
+    "full_browser_matrix": {
+      "projects": ["Chromium", "tablet WebKit", "Firefox", "desktop WebKit", "mobile WebKit"],
+      "scheduled": 260,
+      "passed": 190,
+      "conditional_skips": 70,
+      "failed": 0,
+      "configured_private_inputs": ["V11 package", "V16.38 Sapporo package", "V16.39 routebook PDF", "Hokkaido regional PMTiles pack"],
+      "not_configured_optional_inputs": ["V4 Markdown source", "bundled field-book ZIP"],
+      "duration": "3.6 minutes"
+    },
+    "private_offline_map": "1 Chromium pass at this exact candidate SHA; five dates and day-specific markers remain available after installing the local pack, taking the browser offline, and reloading. Route geometry is explicit as unknown."
+  },
+  "visual_review": {
+    "desktop_viewport": "1440x900",
+    "mobile_viewport": "390x844",
+    "result": "Rendered private Sapporo map and expanded mobile timeline screenshots were inspected from a local Playwright run. Screenshots remain outside the repository in /tmp. The installed regional tiles and sourced place markers render; the selected day reports zero measured route connections.",
+    "committed_visual_fixture": "evidence/screenshots/mobile-map-sheet-expanded.png",
+    "private_screenshots_committed": false
+  },
+  "performance_smoke": {
+    "rounds": 7,
+    "app_data": "neutral empty first-run draft; no trip or private data",
+    "basemap": "blocked",
+    "throttling": "none",
+    "chromium_desktop_1440": {
+      "app_ready_ms_p50_p95": [94, 204],
+      "map_ready_ms_p50_p95": [893, 897],
+      "map_chunk_transfer_bytes_p50_p95": [301904, 301904],
+      "total_js_transfer_bytes_p50_p95": [698380, 698380]
+    },
+    "webkit_iphone_13_emulation": {
+      "app_ready_ms_p50_p95": [117, 153],
+      "map_ready_ms_p50_p95": [911, 961],
+      "map_chunk_transfer_bytes_p50_p95": [302150, 302150],
+      "total_js_transfer_bytes_p50_p95": [1014823, 1014823]
+    },
+    "limit": "Unthrottled host smoke; not physical-device or low-bandwidth qualification."
+  },
+  "site_preview": {
+    "version_number": 7,
+    "version_id": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_09f493e655548191b07677be0b3cfc7d",
+    "site_source_commit": "b5c666cd37ae821c80c599cbfa365152daa76a4d",
+    "deployment_id": "appgdep_6b0e3f24d3408191b9a5c61af2863d19",
+    "status": "succeeded",
+    "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "audience": "owner-only custom access; one allowed owner account, zero groups and zero external visitors",
+    "archive": {
+      "format": "tar",
+      "content_hash": "sha256:d5a72c6b8dbf2f36c155eedc244ad72aac5e690d9fccb2da44a338aae3f6eab4",
+      "size_bytes": 3102720,
+      "file_count": 25,
+      "contents": "Static app build, app manifest, and public MLIT rail reference data; no private trip, booking, photo, credential, or regional map-pack data."
+    },
+    "owner_browser_smoke": {
+      "result": "passed",
+      "trip_persisted_locally": true,
+      "trip_dates": 5,
+      "selected_day": 3,
+      "selected_day_activities": 37,
+      "selected_day_route_connections": 36,
+      "selected_day_measured_geometries": 0,
+      "map_timeline_synchronized": true,
+      "map_pack_status": "offline regional map available locally",
+      "trip_or_map_data_uploaded": false
+    },
+    "family_access_configured": false,
+    "family_sync_provider_configured": false,
+    "legacy_production_changed": false,
+    "public_repository_main_changed": false
+  }
+}

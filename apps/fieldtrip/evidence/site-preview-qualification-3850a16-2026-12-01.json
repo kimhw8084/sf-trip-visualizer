@@ -1,0 +1,29 @@
+{
+  "candidateRootCommit": "f82a9a59b2548159167abeced56bcd6d228dc496",
+  "candidateRootTree": "e77e38e9f46ac8e1db7fa4e41fbe2578d1eb9c15",
+  "siteProjectId": "appgprj_6b0c881a38248191b3dcdc1a91787979",
+  "siteSourceCommit": "3850a16cc3aa762a9625556a4eb8c43c7b13d46a",
+  "versionNumber": 6,
+  "versionId": "appgprj_6b0c881a38248191b3dcdc1a91787979~appgver_1c13d3627f288191905ab20e21386c16",
+  "deploymentId": "appgdep_6b0e33ccd6ec8191835fd93f13d0917d",
+  "status": "succeeded",
+  "url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+  "audience": "owner-only custom access; one allowed account, zero groups",
+  "browserSmoke": {
+    "result": "passed",
+    "session": "The owner-authenticated browser loaded the deployed Site version 6.",
+    "localImport": "The private V16.38 Sapporo package was imported as a separate local trip in browser IndexedDB. The visible trip title remains V13 because that title is embedded trip data, not a package revision identifier.",
+    "tripDates": 5,
+    "selectedDay": 2,
+    "synchronizedViews": "Changing to day 2 updated both the itinerary and Map route-reference context to day 2. Zero of 49 active-day connections had measured geometry; route geometry stayed explicitly unknown.",
+    "language": "English UI; Japanese source place labels remain as provided.",
+    "priorLocalTripPreserved": true,
+    "privateScreenshotsCommitted": false
+  },
+  "archiveScope": "Static build output with public application assets and public MLIT rail reference data. No itinerary, booking, photo, private regional map, credential or other trip data was uploaded.",
+  "familyAccessConfigured": false,
+  "familySyncProviderConfigured": false,
+  "legacyProductionChanged": false,
+  "publicRepositoryMainChanged": false,
+  "rollback": "Keep the candidate Site version separate; the root app branch remains codex/fieldtrip-v3 and upstream GitHub main is unchanged."
+}
