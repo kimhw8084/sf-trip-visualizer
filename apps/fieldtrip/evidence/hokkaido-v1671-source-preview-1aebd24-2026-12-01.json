@@ -1,0 +1,113 @@
+{
+  "date": "2026-12-01",
+  "root_code_test_sha": "1aebd249bad6bd350b51c31be773325793499ac7",
+  "root_branch": "codex/fieldtrip-v3",
+  "trip_data_scope": {
+    "v11_package": "local automated browser test input only",
+    "v16_71_release": "local source-only curation and automated browser test input only",
+    "booking_actions": 6,
+    "route_checks": 25,
+    "endpoint_candidates": 7,
+    "geometry_created": false,
+    "booking_confirmations_created": false,
+    "private_trip_data_in_repository_or_site_archive": false,
+    "v16_71_slice_uploaded_to_site": false
+  },
+  "checks": {
+    "unit": {
+      "passed": 102,
+      "skipped": 3,
+      "failed": 0,
+      "total": 105
+    },
+    "playwright_v16_71_source_attachment": {
+      "projects": [
+        "chromium",
+        "firefox",
+        "webkit",
+        "tablet-webkit",
+        "mobile-webkit"
+      ],
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0,
+      "assertions": [
+        "V11 plan fingerprint unchanged inside isolated test store",
+        "source library displays 6 booking, 25 route, and 7 endpoint rows",
+        "all booking actions stay unconfirmed and route geometry stays unavailable",
+        "candidate coordinates do not create map pins or lines",
+        "zero basemap requests and no horizontal overflow",
+        "axe WCAG 2.2 AA checks on rendered source views"
+      ]
+    },
+    "lint": "pass",
+    "typecheck": "pass",
+    "production_build": "pass; chunk-size warnings remain for main app, MapCanvas and map worker",
+    "dependency_audit": "npm ci audited 477 packages; 0 vulnerabilities",
+    "playwright_full_hokkaido_matrix": {
+      "root_code_test_sha": "1aebd249bad6bd350b51c31be773325793499ac7",
+      "run_started_at_utc": "2026-12-01T08:30:04.188Z",
+      "duration_ms": 160259,
+      "unique_specs": 54,
+      "projects": {
+        "chromium": {
+          "passed": 44,
+          "skipped": 10,
+          "failed": 0
+        },
+        "tablet-webkit": {
+          "passed": 37,
+          "skipped": 17,
+          "failed": 0
+        },
+        "firefox": {
+          "passed": 38,
+          "skipped": 16,
+          "failed": 0
+        },
+        "webkit": {
+          "passed": 37,
+          "skipped": 17,
+          "failed": 0
+        },
+        "mobile-webkit": {
+          "passed": 42,
+          "skipped": 12,
+          "failed": 0
+        }
+      },
+      "passed": 198,
+      "skipped": 72,
+      "failed": 0,
+      "inputs": "User V11 package, separately extracted Hokkaido V4 acceptance table, and bounded V16.71 source-only slice; all supplied through local paths to isolated browser tests.",
+      "private_data_uploaded": false
+    }
+  },
+  "rendered_review": {
+    "source_preview_viewports": [
+      "1440x900 desktop",
+      "390x844 mobile"
+    ],
+    "live_owner_preview_reloaded": true,
+    "existing_local_five_day_trip_visible_after_reload": true,
+    "app_state_controls_clicked_in_live_trip": false,
+    "private_screenshots_retained": false
+  },
+  "deployment": {
+    "site_url": "https://fieldtrip-family-travel-os-candidate.kimhw8084.chatgpt.site",
+    "site_version": 12,
+    "site_source_commit": "7e641f817f725480096f635e453d41b7971a5ac8",
+    "deployment_id": "appgdep_6b0e81d6ec288191886b2f76d01f95b9",
+    "status": "succeeded",
+    "audience": "owner-only",
+    "external_visitors": 0,
+    "stored_archive_bytes": 3133440,
+    "stored_archive_sha256": "sha256:3c85258c150bd419bd4888ab38e235f9de3d1e493652d9dbfd3a4fbbc2c5790d",
+    "local_archive_bytes": 974926,
+    "local_archive_sha256": "72d6a74135695cb78847d815bb1f6578b7b6e39b99e8bc93480e4b8fa8ce334d",
+    "archive_contents": "static app build, public MLIT Sapporo rail reference, licensed glyphs and hosting manifest; no trip or booking bundle",
+    "previous_version": 11,
+    "saved_rollback_version": 7,
+    "legacy_production_unchanged": true
+  }
+}
