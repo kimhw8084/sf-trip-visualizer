@@ -16,13 +16,14 @@
       "warning": "Entry, MapCanvas and MapLibre worker exceed the configured 500 kB chunk threshold."
     },
     "unitTests": {
-      "privateHokkaidoV11": { "passed": 104, "skipped": 5, "failed": 0 },
+      "privateHokkaidoV11AndV4": { "passed": 105, "skipped": 4, "failed": 0 },
       "focusedMlitRail": { "passed": 6, "skipped": 1, "failed": 0 }
     },
     "playwright": {
       "projects": ["chromium", "tablet-webkit", "firefox", "webkit", "mobile-webkit"],
       "fullPrivateV11Run": { "scheduled": 285, "passed": 193, "conditionalSkips": 92, "failed": 0 },
       "focusedDayReviewRun": { "scheduled": 5, "passed": 5, "conditionalSkips": 0, "failed": 0 },
+      "focusedV4AndV11FamilyHandoffRun": { "scheduled": 15, "passed": 15, "conditionalSkips": 0, "failed": 0 },
       "coverage": [
         "The five V11 dates produce exactly three official corridor matches",
         "A V11 cross-browser regression deliberately makes all ten eligible single-segment rail/metro segment endpoint IDs unresolved; explicit linked activity endpoints recover the exact original canonical endpoint pairs and still produce three matches",
@@ -30,6 +31,12 @@
         "Applying one corridor creates or updates a working scenario and preserves the immutable baseline byte-for-byte",
         "Corridor reference is stored as unverified; departure, arrival and duration remain unknown",
         "The private itinerary and source records are not sent to a provider"
+      ],
+      "familyHandoffCoverage": [
+        "The supplied Hokkaido V4 acceptance table imports as a private, unverified five-day draft",
+        "Attaching V11 sources to V4 keeps the draft and the separately imported typed V11 trip distinct",
+        "V4 and V11 are included in one encrypted trip-library snapshot; sync plus portable encrypted backup restore to clean browser profiles preserves the full store hash",
+        "The test WebDAV server is temporary loopback HTTP only; no remote family provider, family account or physical device was used"
       ]
     },
     "accessibility": {
@@ -84,7 +91,9 @@
     }
   },
   "privacy": {
-    "privateHokkaidoV11": "Used only from the local user-supplied archive for tests and rendered review; not copied into the repository, committed screenshots, build, preview archive or evidence details.",
+    "privateHokkaidoV11": "Used only from the local user-supplied archive for browser/unit tests; not copied into the repository, committed screenshots, build, preview archive or evidence details. The live preview visual inspection used the existing browser-local trip instead.",
+    "privateHokkaidoV4": "The acceptance Markdown was extracted from the user-supplied handoff ZIP to /tmp for private unit/browser tests; it is not committed, deployed, or retained in the evidence details.",
+    "familyTransferTest": "The WebDAV endpoint was bound to 127.0.0.1 inside Playwright and served test ciphertext only. The test passphrase is a test constant; no remote family service or actual family device received data.",
     "privateTripOrBookingDataInRepositoryOrDeployment": false,
     "familyAccessOrRealSyncEndpointConfigured": false
   },
@@ -100,7 +109,7 @@
   "remaining": [
     "The Hokkaido itinerary, route geometry, operating schedules, operator/access rules and venue source reconciliation remain incomplete. Three corridor matches are not itinerary route coverage.",
     "The owner-only candidate is not family-ready; family access, real HTTPS sync, physical-device review and recovery procedures remain open.",
-    "V4 Markdown, latest research, field-book, regional PMTiles and a third unrelated trip were not configured in this qualification.",
+    "The focused V4+V11 handoff tests passed, but latest research, field-book, regional PMTiles, a family-operated provider and physical family devices were not configured in this qualification.",
     "Performance was not rerun for this increment; the latest measurement is tied to an older exact SHA.",
     "Large entry, MapCanvas and MapLibre worker chunks still exceed the 500 kB warning threshold."
   ]
